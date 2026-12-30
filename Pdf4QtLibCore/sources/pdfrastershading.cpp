@@ -323,6 +323,31 @@ public:
                std::all_of(m_functions.cbegin(), m_functions.cend(), [this, outputCount](const PDFFunctionPtr& function) { return function && function->getInputVariableCount() == m_inputCount && function->getOutputVariableCount() == outputCount; });
     }
 
+    /// Can the functions be computed in the ends and in the middle of their domains?
+    bool isApplicable() const
+    {
+        if (!hasFunction())
+        {
+            return true;
+        }
+
+        const std::vector<PDFReal>& domain = m_functions.front()->getDomain();
+        std::array<float, PDFColor::MAXIMUM_SIZE> color = { };
+        for (const PDFReal ratio : { 0.0, 0.5, 1.0 })
+        {
+            std::array<PDFReal, 2> inputs = { };
+            for (size_t i = 0; i < m_inputCount; ++i)
+            {
+                inputs[i] = domain[2 * i] * (1.0 - ratio) + domain[2 * i + 1] * ratio;
+            }
+            if (!applyFunctions(inputs.data(), 1, color.data()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
     size_t getComponentCount() const { return m_componentCount; }
     bool hasFunction() const { return !m_functions.empty(); }
@@ -569,10 +594,12 @@ public:
     explicit PDFRasterShadingSource(Parameters&& parameters);
 
     virtual PDFRasterComponents::Mask getComponents() const override { return m_parameters.colors->getConversion().getComponents(); }
+    virtual PDFRasterComponents::Mask getPaintedComponents() const override { return getComponents(); }
     virtual bool hasShape() const override { return !m_parameters.background && (m_clips || !m_parameters.isShapeFull); }
     virtual bool hasOpacity() const override { return false; }
     virtual bool hasAlpha() const override { return false; }
     virtual QRect getBounds() const override { return m_parameters.background ? m_parameters.page : m_bounds; }
+    virtual bool isMovable() const override { return !m_clips || m_clips->isMovable(m_clip); }
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
@@ -581,6 +608,7 @@ protected:
     struct Tile
     {
         QRect area;
+        QPointF offset;                         ///< Rows::offset
         int count = 0;                          ///< Pixels of a row for the kernels, a multiple of 16
         float* shape = nullptr;                 ///< Rows of \p count values: the coverage of the clips, multiplied by the shape of the type; nullptr = 1
         int* indices = nullptr;                 ///< Rows of \p count indices of the colors, 0 = no color
@@ -591,6 +619,9 @@ protected:
         /// Is the pixel under a clip not painted?
         bool isEmpty(int x, int y) const { return shape && shape[qsizetype(y) * count + x] == 0.0f; }
         int* getIndices(int y) const { return indices + qsizetype(y) * count; }
+
+        /// Position of the corner of the pixel [x, y] of the tile in the page of the source
+        QPointF getPosition(int x, int y) const { return QPointF(area.left() + x - offset.x(), area.top() + y - offset.y()); }
     };
 
     /// Computes the indices of the colors of the pixels in the area. The shape is initialized.
@@ -648,6 +679,7 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
 
     Tile tile;
     tile.area = rows.area;
+    tile.offset = rows.offset;
     tile.count = PDFGraphicsKernelMemory::getRowLength(rows.area.width(), sizeof(float));
     tile.memory = &memory;
     const size_t pixelCount = size_t(tile.count) * size_t(rows.area.height());
@@ -660,13 +692,14 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
         plane.data = shape;
         plane.rowLength = tile.count;
         plane.area = rows.area;
-        fill = m_clips->getCoverage(m_clip, plane, renderer.getWorkspace());
+        const bool isMoved = rows.offset.x() != 0.0 || rows.offset.y() != 0.0;
+        fill = isMoved ? m_clips->getCoverage(m_clip, plane, rows.offset, renderer.getWorkspace()) : m_clips->getCoverage(m_clip, plane, renderer.getWorkspace());
     }
     if (shape && fill != PDFRasterFill::Partial)
     {
         kernel.fill(shape, fill == PDFRasterFill::Full ? 1.0f : 0.0f, int(pixelCount));
     }
-    tile.shape = fill == PDFRasterFill::Partial || !m_parameters.isShapeFull ? shape : nullptr;
+    tile.shape = fill != PDFRasterFill::Full || !m_parameters.isShapeFull ? shape : nullptr;
 
     // The colors, each one once
     tile.indices = memory.takeIntegers(pixelCount);
@@ -755,7 +788,8 @@ protected:
                 }
 
                 // The center of a pixel on the edge can be out of the domain
-                const QPointF point = m_toDomain.map(tile.area.left() + x + 0.5, tile.area.top() + y + 0.5);
+                const QPointF position = tile.getPosition(x, y);
+                const QPointF point = m_toDomain.map(position.x() + 0.5, position.y() + 0.5);
                 indices[x] = tile.table->addInputs(std::clamp(point.x(), m_domain.left(), m_domain.right()), std::clamp(point.y(), m_domain.top(), m_domain.bottom()));
             }
         }
@@ -817,7 +851,7 @@ private:
         for (int y = 0; y < rowCount; ++y)
         {
             int* indices = tile.getIndices(y);
-            const PDFReal rowParameter = m_parameter + (tile.area.top() + y + 0.5) * m_parameterY;
+            const PDFReal rowParameter = m_parameter + (tile.getPosition(0, y).y() + 0.5) * m_parameterY;
             if (isOneColumn)
             {
                 std::fill_n(indices, tile.count, tile.table->addInput(getInput(limit(rowParameter))));
@@ -827,7 +861,7 @@ private:
             {
                 // The rows are the same only without the shape
                 const bool isEmpty = !isOneRow && tile.isEmpty(x, y);
-                indices[x] = isEmpty ? 0 : tile.table->addInput(getInput(limit(rowParameter + (tile.area.left() + x + 0.5) * m_parameterX)));
+                indices[x] = isEmpty ? 0 : tile.table->addInput(getInput(limit(rowParameter + (tile.getPosition(x, y).x() + 0.5) * m_parameterX)));
             }
         }
     }
@@ -845,12 +879,11 @@ private:
                     continue;
                 }
 
-                const PDFReal pixelX = tile.area.left() + x;
-                const PDFReal pixelY = tile.area.top() + y;
-                PDFReal parameter = m_geometry.getParameter(m_toShading.map(pixelX + 0.5, pixelY + 0.5));
+                const QPointF position = tile.getPosition(x, y);
+                PDFReal parameter = m_geometry.getParameter(m_toShading.map(position.x() + 0.5, position.y() + 0.5));
                 if (!PDFShadingGeometry::isPainted(parameter))
                 {
-                    parameter = getParameterOnEdge(pixelX, pixelY);
+                    parameter = getParameterOnEdge(position);
                 }
                 if (!PDFShadingGeometry::isPainted(parameter))
                 {
@@ -868,7 +901,7 @@ private:
     }
 
     /// Returns the parameter of the painted point that is the nearest one to the center of a pixel, whose center is not painted
-    PDFReal getParameterOnEdge(PDFReal x, PDFReal y) const
+    PDFReal getParameterOnEdge(const QPointF& position) const
     {
         constexpr int COUNT = 8;
         PDFReal result = PDFShadingGeometry::NOT_PAINTED;
@@ -878,7 +911,7 @@ private:
             const PDFReal sampleX = (i % COUNT + 0.5) / COUNT;
             const PDFReal sampleY = (i / COUNT + 0.5) / COUNT;
             const PDFReal distance = (sampleX - 0.5) * (sampleX - 0.5) + (sampleY - 0.5) * (sampleY - 0.5);
-            const PDFReal parameter = distance < nearest ? m_geometry.getParameter(m_toShading.map(x + sampleX, y + sampleY)) : PDFShadingGeometry::NOT_PAINTED;
+            const PDFReal parameter = distance < nearest ? m_geometry.getParameter(m_toShading.map(position.x() + sampleX, position.y() + sampleY)) : PDFShadingGeometry::NOT_PAINTED;
             if (PDFShadingGeometry::isPainted(parameter))
             {
                 nearest = distance;
@@ -911,11 +944,13 @@ public:
         setBounds(m_mesh->getBounds());
     }
 
+    virtual qint64 getWork(const QRect& bounds) const override { return m_mesh->getWork(bounds); }
+
 protected:
     virtual qint64 getTileMemorySize(int tileSize) const override
     {
-        // The items, both parameters and the samples, and a value for each row
-        return (5 * qint64(tileSize) * tileSize + tileSize) * qint64(sizeof(float));
+        // The items, both parameters, the samples and the marks, and two values for each row
+        return (6 * qint64(tileSize) * tileSize + 2 * tileSize) * qint64(sizeof(float));
     }
 
     virtual void computeTile(Tile& tile) const override
@@ -925,12 +960,14 @@ protected:
         const size_t pixelCount = size_t(tile.count) * size_t(tile.area.height());
         PDFRasterShadingMesh::Pixels pixels;
         pixels.area = tile.area;
+        pixels.offset = tile.offset;
         pixels.rowLength = tile.count;
         pixels.items = memory.takeIntegers(pixelCount);
         pixels.u = memory.takeFloats(pixelCount);
         pixels.v = memory.takeFloats(pixelCount);
         pixels.samples = reinterpret_cast<quint64*>(memory.takeIntegers(2 * pixelCount));
-        pixels.rows = memory.takeIntegers(size_t(tile.area.height()));
+        pixels.marks = memory.takeIntegers(pixelCount);
+        pixels.rows = memory.takeIntegers(2 * size_t(tile.area.height()));
         m_mesh->draw(pixels);
 
         // An item of one color has the same index in more pixels one after another
@@ -1078,6 +1115,11 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
     {
         return createEmpty(PDFTranslationContext::tr("The function of a shading has a wrong number of inputs or outputs."));
     }
+    if (!colors->isApplicable())
+    {
+        // It is painted, the function can fail only for some inputs
+        m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The function of a shading has an error."));
+    }
     if (!colors->getConversion().isPainted())
     {
         return std::make_shared<PDFRasterEmptyShadingSource>();
@@ -1087,22 +1129,16 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
     parameters.page = QRect(QPoint(0, 0), m_request.settings->size);
 
     const PDFColor& background = pattern->getOriginalBackgroundColor();
-    if (!shading.isOperator && background.size() > 0)
+    if (!shading.isOperator && background.size() == colors->getComponentCount())
     {
-        if (background.size() == colors->getComponentCount())
+        // A background with another number of components is refused, when the pattern is read
+        std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE> components = { };
+        for (size_t i = 0; i < background.size(); ++i)
         {
-            std::array<PDFColorComponent, PDFColor::MAXIMUM_SIZE> components = { };
-            for (size_t i = 0; i < background.size(); ++i)
-            {
-                components[i] = background[i];
-            }
-            colors->limitColors(components.data(), 1);
-            parameters.background = colors->getConversion().getTints(components.data());
+            components[i] = background[i];
         }
-        else
-        {
-            m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The background of a shading has a wrong number of components."));
-        }
+        colors->limitColors(components.data(), 1);
+        parameters.background = colors->getConversion().getTints(components.data());
     }
 
     // A shading without /BBox has the default rectangle; one without an area at another place clips everything

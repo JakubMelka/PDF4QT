@@ -40,7 +40,7 @@ namespace pdf
 /// **Shape.** The edge of the painted area is smooth. It has the exact area of the pixel for the types 1 to 3 (the domain, the ends of a shading that is not
 /// extended) and for /BBox, and the part of 64 samples for a mesh (PDFRasterShadingMesh). With /Background, the shape is 1 everywhere and
 /// the shading is mixed with the background by its own shape, so both are one object (11.6.7).
-class PDFRasterShadingFactory
+class PDF4QTLIBCORESHARED_EXPORT PDFRasterShadingFactory
 {
 public:
     PDFRasterShadingFactory() = delete;

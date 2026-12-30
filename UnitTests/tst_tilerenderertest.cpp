@@ -147,7 +147,10 @@ public:
 
     virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override
     {
+        // The settings are valid only during the call
+        lastMaskSettings = *request.settings;
         lastMaskRequest = request;
+        lastMaskRequest.settings = nullptr;
         ++maskCount;
         return std::make_shared<TileRendererTestMask>(maskFill, &maskTileCount);
     }
@@ -157,6 +160,7 @@ public:
     pdf::PDFRasterFill maskFill = pdf::PDFRasterFill::Partial;
     mutable Request lastRequest;
     mutable MaskRequest lastMaskRequest;
+    mutable pdf::PDFRasterDrawListSettings lastMaskSettings;
     mutable int maskCount = 0;
     mutable int maskTileCount = 0;
     mutable int rowCount = 0;
@@ -1310,17 +1314,32 @@ void TileRendererTest::softMask()
         factory.maskFill = pdf::PDFRasterFill(fill);
         Settings settings = tree.createSettings();
         settings.sourceFactory = &factory;
+        settings.tileSize = 64;
+        settings.inks = { "Orange" };
+        settings.maximumDepth = 33;
+        settings.shortcuts = isGroup ? Settings::Shortcuts(Settings::AllShortcuts & ~Settings::SkipCovered) : Settings::Shortcuts(Settings::AllShortcuts);
+        // Nothing in the page is hidden by it
+        settings.filter.hiddenContents = pdf::PDFRasterContentFilter::Text;
+        settings.filter.hiddenColors = pdf::PDFRasterContentFilter::Spot;
         const RasterTestTree::Image image = drawScene(scene, settings);
         QVERIFY(image.errors.empty());
         QCOMPARE(factory.maskCount, 1);
-        QVERIFY(factory.lastMaskRequest.scene == &scene && factory.lastMaskRequest.softMask == 0);
-        QVERIFY(factory.lastMaskRequest.settings == &settings && factory.lastMaskRequest.clips);
+        QVERIFY(factory.lastMaskRequest.scene == &scene && factory.lastMaskRequest.softMask == 0 && factory.lastMaskRequest.clips);
+
+        // The filter of the content is not for the mask: a mask without some of its objects would change the visible ones. All others are the same.
+        const Settings& maskSettings = factory.lastMaskSettings;
+        QCOMPARE(maskSettings.filter.hiddenContents, pdf::PDFRasterContentFilter::Contents());
+        QCOMPARE(maskSettings.filter.hiddenColors, pdf::PDFRasterContentFilter::Colors());
+        QVERIFY(maskSettings.size == settings.size && maskSettings.toDevice == settings.toDevice && maskSettings.tileSize == settings.tileSize && maskSettings.cms == settings.cms);
+        QVERIFY(maskSettings.pageColorSpace == settings.pageColorSpace && maskSettings.pageIntent == settings.pageIntent && maskSettings.inks == settings.inks && maskSettings.shortcuts == settings.shortcuts);
+        QVERIFY(maskSettings.sourceFactory == settings.sourceFactory && maskSettings.operationControl == settings.operationControl && maskSettings.maximumDepth == settings.maximumDepth);
+        QVERIFY(maskSettings.maximumElementCount == settings.maximumElementCount && maskSettings.maximumWork == settings.maximumWork && maskSettings.maximumMemory == settings.maximumMemory);
         for (int x = 0; x < 64; ++x)
         {
             const double mask = factory.maskFill == pdf::PDFRasterFill::Partial ? x / 64.0 : factory.maskFill == pdf::PDFRasterFill::Full ? 1.0 : 0.0;
             const double alpha = isAlphaShape ? 1.0 : mask;
-            QVERIFY(std::abs(double(image.values[size_t(x) * 2 + 1]) - alpha) < 1e-6);
-            QVERIFY(alpha == 0.0 || std::abs(double(image.values[size_t(x) * 2]) - mask / alpha) < 1e-6);
+            QVERIFY(std::abs(double(image.values[size_t(x * image.channelCount) + 2]) - alpha) < 1e-6);
+            QVERIFY(alpha == 0.0 || std::abs(double(image.values[size_t(x * image.channelCount)]) - mask / alpha) < 1e-6);
         }
     }
 }
