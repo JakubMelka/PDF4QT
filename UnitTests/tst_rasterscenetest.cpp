@@ -817,6 +817,7 @@ private slots:
     void hugeNumbers();
     void limits_data();
     void limits();
+    void memoryOfMaskLevel();
     void depth();
     void depthOfCellsAndMasks();
     void nestedPatterns();
@@ -2269,6 +2270,29 @@ void RasterSceneTest::limits_data()
     limits = PDFRasterSceneLimits();
     limits.maximumOperatorCount = 5;
     QTest::newRow("operators") << limits << QByteArray("1 0 9 9 re f 2 0 9 9 re f q Q 3 0 9 9 re f") << QString("1 2") << QString("The page has too many operators, the rest of it is not painted.");
+}
+
+void RasterSceneTest::memoryOfMaskLevel()
+{
+    // The level of a mask, which is much more detailed than its image, belongs to the memory of the scene. When there is no memory for it, the image is
+    // recorded without the level.
+    RasterTestPage page;
+    const QByteArray mask = page.addImageObject({ 400, 400, 8, "/DeviceGray", std::vector<unsigned int>(160000, 100), QByteArray() });
+    page.add(page.addImage({ 10, 10, 8, "/DeviceGray", std::vector<unsigned int>(100, 0), "/SMask " + mask }) + " Do");
+    const PDFDocument document = page.build();
+    constexpr size_t SIZE = 160000 + 100;
+    const auto getImageSize = [&document](size_t memory)
+    {
+        PDFRasterSceneLimits limits;
+        limits.maximumMemory = memory;
+        const RecordedScene recorded = RecordedScene::record(document, nullptr, limits);
+        return recorded.errors.isEmpty() && recorded.scene->images.size() == 1 && recorded.scene->items.size() == 1 ? recorded.scene->images.front()->getMemorySize() : qint64(-1);
+    };
+
+    // 100 x 100 and 25 x 25 samples with 16 bits
+    constexpr size_t LEVEL_SIZE = 2 * (10000 + 625);
+    QCOMPARE(getImageSize(10 * SIZE), qint64(SIZE + LEVEL_SIZE));
+    QCOMPARE(getImageSize(SIZE + LEVEL_SIZE / 2), qint64(SIZE));
 }
 
 void RasterSceneTest::limits()

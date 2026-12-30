@@ -134,6 +134,56 @@ private:
     PDFDecodedImagePlanePointer m_plane;
 };
 
+/// Images joined by their common sides, for example the strips of a scan. Strips thinner than a pixel cannot be painted one by one: more of them
+/// are in one pixel, and with an alpha under 1 their coverages do not add up, so stripes would be visible. All of them are painted as one
+/// object, a pixel has the mean of what the strips have in it. So nothing is lost and nothing is painted twice.
+///
+/// Only the images that would make the same picture as one image are joined: with the same parameters of the compositing, without masks of their
+/// own, stencil masks with the same color. Otherwise each of them is painted alone with its exact area.
+class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageStrips
+{
+public:
+    explicit PDFRasterImageStrips(const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings) : m_scene(scene), m_settings(settings) { }
+
+    /// Adds the next painted image
+    /// \returns false, if it is not joined to the previous one; then it is not added
+    bool add(const PDFRasterItem& item);
+
+    /// Is there a strip that has no middle of a pixel?
+    bool hasThinStrip() const { return m_isThinRow || m_isThinColumn; }
+
+    /// Are the strips one above another? Else they are side by side.
+    bool isRow() const { return m_axis == Axis::Row; }
+
+    /// The area of all of them on the device. Its sides are rounded as those of an image (PDFRasterImageFactory::createShape), but a strip at the
+    /// side does not disappear by it, for example a line under a photograph: then the side is exact.
+    QRectF getBox() const;
+
+private:
+    enum class Axis
+    {
+        Unknown,    ///< Only one image
+        Row,
+        Column
+    };
+
+    bool isEqual(const PDFRasterItem& item) const;
+
+    /// Sets the direction, if the box is joined to the last one in it
+    bool join(const QRectF& box, Axis axis);
+
+    const PDFRasterScene& m_scene;
+    const PDFRasterDrawListSettings& m_settings;
+    const PDFRasterItem* m_first = nullptr;
+    QRectF m_box;
+    QRectF m_firstBox;
+    QRectF m_last;
+    Axis m_axis = Axis::Unknown;
+    bool m_isReversed = false;      ///< The next one is above or to the left
+    bool m_isThinRow = false;
+    bool m_isThinColumn = false;
+};
+
 /// Images and stencil masks of the tile renderer (roadmap/transparency-renderer-speed.md, 5.7, Images)
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageFactory
 {
@@ -149,20 +199,15 @@ public:
     /// (10.7.4), so the strips of a scan have no pale line between them, and no pixel belongs to two of them. The sides of a clip, which is a
     /// rectangle, are rounded in the same way, because the strips are often clipped by their own outlines. PDFPainterClip::drawImage does the
     /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area;
-    /// isHiddenStrip is asked before for a strip of a larger image. It is decided from the matrix, so it does not depend on the tiles.
+    /// strips of a larger image are painted together (PDFRasterImageStrips). It is decided from the matrix, so it does not depend on the tiles.
     /// \param toDevice From the unit square to the device
     /// \param page The whole picture
     /// \param clips Clips
     /// \param clip Clip of the image; 0, if it is a part of the shape already
     static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip);
 
-    /// Images painted before and after an image: the matrix from the unit square to the device of the n-th next one, for a negative number of
-    /// a previous one; nothing, if it is not an image
-    using NeighborFunction = std::function<std::optional<QTransform>(int)>;
-
-    /// Is the image a strip thinner than a pixel, whose neighbors paint the pixel? A scan can be divided into thousands of strips. Only the
-    /// strip with the middle of a pixel paints it then: with their exact areas too, the others would make stripes in a transparent image.
-    static bool isHiddenStrip(const QTransform& toDevice, const NeighborFunction& getNeighbor);
+    /// The area of an image without the rounding
+    static PDFRasterShape createExactShape(const QTransform& toDevice, const QRect& page);
 };
 
 }   // namespace pdf

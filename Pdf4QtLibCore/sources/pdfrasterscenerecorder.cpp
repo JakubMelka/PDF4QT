@@ -876,7 +876,13 @@ bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image,
             return true;
         }
 
-        const PDFDecodedImagePointer decodedImage = std::make_shared<const PDFDecodedImage>(image);
+        // The levels of its mask are a part of the memory of the scene too
+        const PDFDecodedImagePointer decodedImage = std::make_shared<const PDFDecodedImage>(image, qint64(m_limits.maximumMemory - m_memory));
+        const qint64 levelMemory = decodedImage->getMemorySize() - imageData.getData().size() - image.getSoftMaskData().getData().size();
+        if (!allocate(size_t(std::max(levelMemory, qint64(0)))))
+        {
+            return true;
+        }
         if (decodedImage->isMatteInvalid())
         {
             reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("The matte color of an image does not agree with its color space, it is not used."));

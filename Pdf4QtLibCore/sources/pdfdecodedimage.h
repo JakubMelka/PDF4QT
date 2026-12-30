@@ -31,6 +31,7 @@
 #include <QSize>
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -288,7 +289,9 @@ public:
     };
 
     /// Shares the samples of the image, nothing is copied. Throws PDFException, if the samples do not agree with the color space.
-    explicit PDFDecodedImage(const PDFImage& image);
+    /// \param image Image
+    /// \param maximumLevelMemory Bytes for the levels of a mask that is much more detailed than the image: they are the weights of its colors
+    explicit PDFDecodedImage(const PDFImage& image, qint64 maximumLevelMemory = std::numeric_limits<qint64>::max());
     ~PDFDecodedImage();
 
     PDFDecodedImage(const PDFDecodedImage&) = delete;
@@ -374,7 +377,7 @@ private:
 
     static std::shared_ptr<PDFDecodedImagePlane> createPlane(const PDFImageData& data);
     static std::shared_ptr<PDFDecodedImagePlane> createMask(const PDFImageData& data, bool isStencil);
-    void createColors();
+    void createColors(qint64 maximumLevelMemory);
 
     PDFDecodedImagePlanePointer getPlane(Part& part, double reductionX, double reductionY, const PDFOperationControl* operationControl) const;
     LevelCost getCost(const Part& part, double reductionX, double reductionY) const;

@@ -66,13 +66,6 @@ public:
     /// Contains the interval the middle of a pixel?
     static bool isMiddleInside(double begin, double end) { return getRoundedSide(begin) < getRoundedSide(end); }
 
-    static bool isNear(double first, double second)
-    {
-        // The numbers of the matrices are rounded by the producers
-        constexpr double TOLERANCE = 0.05;
-        return std::abs(first - second) < TOLERANCE;
-    }
-
     /// The area of an image parallel to the axes, else nothing
     static std::optional<QRectF> getParallelBox(const QTransform& toDevice)
     {
@@ -783,6 +776,311 @@ void PDFRasterImageSource::getColorRows(const Rows& rows, const Region& region, 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+//  PDFRasterImageStrips
+// ---------------------------------------------------------------------------------------------------------------------
+
+bool PDFRasterImageStrips::isEqual(const PDFRasterItem& item) const
+{
+    // Each strip can have a clip by its own outline, the clips are checked by the draw list
+    PDFRasterState state = item.state;
+    state.clip = m_first->state.clip;
+    if (item.type != m_first->type || !(state == m_first->state))
+    {
+        return false;
+    }
+    if (item.type == PDFRasterItem::Type::StencilMask)
+    {
+        return item.fill.colorSpace == m_first->fill.colorSpace && item.fill.color == m_first->fill.color && item.fill.isDefaultCmyk == m_first->fill.isDefaultCmyk;
+    }
+    if (!m_settings.isOverprintUsed || !item.state.overprint.overprintFilling)
+    {
+        return true;
+    }
+
+    // With the overprint the kept components have to be the same
+    const auto getSpace = [this](const PDFRasterItem& image) { return m_scene.images[size_t(image.image)]->getSampleColorSpace()->getColorSpace(); };
+    const PDFAbstractColorSpace::ColorSpace space = getSpace(item);
+    const bool isDevice = space == PDFAbstractColorSpace::ColorSpace::DeviceGray || space == PDFAbstractColorSpace::ColorSpace::DeviceRGB || space == PDFAbstractColorSpace::ColorSpace::DeviceCMYK;
+    return isDevice && space == getSpace(*m_first);
+}
+
+bool PDFRasterImageStrips::join(const QRectF& box, Axis axis)
+{
+    // The numbers of the matrices are rounded by the producers. The common side is not found by a distance, which is a large part of a strip.
+    constexpr double TOLERANCE = 0.05;
+    constexpr double RELATIVE_TOLERANCE = 0.25;
+    using Sides = std::pair<double, double>;
+    const auto getRows = [](const QRectF& rectangle) { return Sides(rectangle.top(), rectangle.bottom()); };
+    const auto getColumns = [](const QRectF& rectangle) { return Sides(rectangle.left(), rectangle.right()); };
+    const bool isRowAxis = axis == Axis::Row;
+    const Sides last = isRowAxis ? getRows(m_last) : getColumns(m_last);
+    const Sides next = isRowAxis ? getRows(box) : getColumns(box);
+    const Sides common = isRowAxis ? getColumns(m_box) : getRows(m_box);
+    const Sides nextCommon = isRowAxis ? getColumns(box) : getRows(box);
+    const double tolerance = std::min(TOLERANCE, RELATIVE_TOLERANCE * std::min(last.second - last.first, next.second - next.first));
+    if (std::max(std::abs(common.first - nextCommon.first), std::abs(common.second - nextCommon.second)) >= TOLERANCE)
+    {
+        return false;
+    }
+
+    const bool isBehind = std::abs(next.first - last.second) < tolerance;
+    const bool isBefore = std::abs(next.second - last.first) < tolerance;
+    if (m_axis == Axis::Unknown ? !isBehind && !isBefore : !(m_isReversed ? isBefore : isBehind))
+    {
+        return false;
+    }
+    m_isReversed = m_axis == Axis::Unknown ? isBefore : m_isReversed;
+    m_axis = axis;
+    return true;
+}
+
+bool PDFRasterImageStrips::add(const PDFRasterItem& item)
+{
+    using Helper = PDFRasterImageHelper;
+
+    const bool isImage = item.type == PDFRasterItem::Type::Image && item.image >= 0 && size_t(item.image) < m_scene.images.size() && m_scene.images[size_t(item.image)]->getMaskType() == PDFDecodedImage::MaskType::None;
+    const bool isStencil = item.type == PDFRasterItem::Type::StencilMask && item.fill.type == PDFRasterPaint::Type::Color;
+    const std::optional<QRectF> box = isImage || isStencil ? Helper::getParallelBox(item.matrix * m_settings.toDevice) : std::nullopt;
+    if (!box)
+    {
+        return false;
+    }
+    if (m_first && (!isEqual(item) || !((m_axis != Axis::Column && join(*box, Axis::Row)) || (m_axis != Axis::Row && join(*box, Axis::Column)))))
+    {
+        return false;
+    }
+
+    m_isThinRow = (m_isThinRow || !Helper::isMiddleInside(box->top(), box->bottom())) && m_axis != Axis::Column;
+    m_isThinColumn = (m_isThinColumn || !Helper::isMiddleInside(box->left(), box->right())) && m_axis != Axis::Row;
+    m_box = m_first ? m_box.united(*box) : *box;
+    m_firstBox = m_first ? m_firstBox : *box;
+    m_last = *box;
+    m_first = m_first ? m_first : &item;
+    return true;
+}
+
+QRectF PDFRasterImageStrips::getBox() const
+{
+    using Helper = PDFRasterImageHelper;
+
+    std::pair<double, double> rows = Helper::getRoundedSides(m_box.top(), m_box.bottom());
+    std::pair<double, double> columns = Helper::getRoundedSides(m_box.left(), m_box.right());
+    const QRectF& before = m_isReversed ? m_last : m_firstBox;
+    const QRectF& behind = m_isReversed ? m_firstBox : m_last;
+    constexpr double TOLERANCE = 1e-6;
+    if (m_axis == Axis::Row)
+    {
+        rows.first = before.bottom() <= rows.first + TOLERANCE ? m_box.top() : rows.first;
+        rows.second = behind.top() >= rows.second - TOLERANCE ? m_box.bottom() : rows.second;
+    }
+    else
+    {
+        columns.first = before.right() <= columns.first + TOLERANCE ? m_box.left() : columns.first;
+        columns.second = behind.left() >= columns.second - TOLERANCE ? m_box.right() : columns.second;
+    }
+    return QRectF(QPointF(columns.first, rows.first), QPointF(columns.second, rows.second));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  PDFRasterImageStripSource
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Joined images as one source: a pixel is the mean of the strips by their parts in it
+class PDFRasterImageStripSource : public PDFRasterSource
+{
+public:
+    explicit PDFRasterImageStripSource(const PDFRasterSourceFactory::Request& request);
+
+    /// False for a canceled operation
+    bool isComplete() const { return m_isComplete; }
+
+    virtual PDFRasterComponents::Mask getComponents() const override { return m_components; }
+    virtual PDFRasterComponents::Mask getPaintedComponents() const override { return m_strips.front().source->getPaintedComponents(); }
+    virtual bool hasShape() const override { return m_hasShape; }
+    virtual bool hasOpacity() const override { return false; }
+    virtual bool hasAlpha() const override { return false; }
+    virtual qint64 getWork(const QRect& bounds) const override;
+    virtual qint64 getLimitedWork(const QRect& bounds) const override { Q_UNUSED(bounds); return 0; }
+    virtual qint64 getMemorySize(int tileSize) const override;
+    virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
+
+private:
+    struct Strip
+    {
+        std::shared_ptr<const PDFRasterImageSource> source;
+        double begin = 0.0;         ///< Sides on the device
+        double end = 0.0;
+    };
+
+    /// Pixels touched by a strip between the two pixels
+    static std::pair<int, int> getPixels(const Strip& strip, int begin, int end) { return { std::max(int(std::floor(std::max(strip.begin, double(begin)))), begin), std::min(int(std::ceil(std::min(strip.end, double(end)))), end) }; }
+
+    /// Calls the function for the strips that touch the pixels
+    template<typename Function>
+    void visitStrips(int begin, int end, Function function) const;
+
+    std::vector<Strip> m_strips;    ///< Sorted by their beginning
+    double m_maximumLength = 0.0;
+    bool m_isRow = true;
+    bool m_hasShape = false;
+    bool m_isComplete = true;
+    PDFRasterComponents::Mask m_components = 0;
+};
+
+PDFRasterImageStripSource::PDFRasterImageStripSource(const PDFRasterSourceFactory::Request& request)
+{
+    PDFRasterImageStrips strips(*request.scene, *request.settings);
+    std::for_each(request.strips.cbegin(), request.strips.cend(), [&strips](const PDFRasterItem* item) { strips.add(*item); });
+    m_isRow = strips.isRow();
+    m_strips.reserve(request.strips.size());
+    PDFRasterSourceFactory::Request stripRequest = request;
+    stripRequest.strips.clear();
+    for (const PDFRasterItem* item : request.strips)
+    {
+        const QTransform toDevice = item->matrix * request.settings->toDevice;
+        const QRectF box = toDevice.mapRect(QRectF(0.0, 0.0, 1.0, 1.0));
+        stripRequest.item = item;
+        Strip strip;
+        strip.source = std::make_shared<const PDFRasterImageSource>(stripRequest, toDevice);
+        strip.begin = m_isRow ? box.top() : box.left();
+        strip.end = m_isRow ? box.bottom() : box.right();
+        m_isComplete = m_isComplete && strip.source->isComplete();
+        m_hasShape = m_hasShape || strip.source->hasShape();
+        m_components |= strip.source->getComponents();
+        m_maximumLength = std::max(m_maximumLength, strip.end - strip.begin);
+        m_strips.push_back(std::move(strip));
+    }
+    std::stable_sort(m_strips.begin(), m_strips.end(), [](const Strip& first, const Strip& second) { return first.begin < second.begin; });
+}
+
+template<typename Function>
+void PDFRasterImageStripSource::visitStrips(int begin, int end, Function function) const
+{
+    // A strip that ends in the pixels begins at most the longest one before them
+    const double first = begin - m_maximumLength;
+    auto it = std::partition_point(m_strips.cbegin(), m_strips.cend(), [first](const Strip& strip) { return strip.begin < first; });
+    for (; it != m_strips.cend() && it->begin < end; ++it)
+    {
+        const std::pair<int, int> pixels = getPixels(*it, begin, end);
+        if (it->end > begin && pixels.first < pixels.second)
+        {
+            function(*it, pixels.first, pixels.second);
+        }
+    }
+}
+
+qint64 PDFRasterImageStripSource::getWork(const QRect& bounds) const
+{
+    qint64 work = 0;
+    visitStrips(m_isRow ? bounds.top() : bounds.left(), m_isRow ? bounds.top() + bounds.height() : bounds.left() + bounds.width(), [&](const Strip& strip, int first, int last)
+    {
+        work += strip.source->getWork(m_isRow ? QRect(bounds.left(), first, bounds.width(), last - first) : QRect(first, bounds.top(), last - first, bounds.height()));
+    });
+    return work;
+}
+
+qint64 PDFRasterImageStripSource::getMemorySize(int tileSize) const
+{
+    // The colors and the shape of a strip, the parts of the strips and their sums
+    qint64 size = 0;
+    for (const Strip& strip : m_strips)
+    {
+        size = std::max(size, strip.source->getMemorySize(tileSize));
+    }
+    return size + (std::popcount(m_components) + 1) * PDFRasterImageHelper::getRowSize(qint64(tileSize) * tileSize) + 2 * PDFRasterImageHelper::getRowSize(tileSize);
+}
+
+void PDFRasterImageStripSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const
+{
+    using Mark = PDFGraphicsKernelMemory::Mark;
+
+    PDFGraphicsKernelMemory& memory = renderer.getMemory();
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const Mark mark = memory.getMark();
+    const int count = PDFRasterImageHelper::getPaddedCount(rows.area.width());
+    const int height = rows.area.height();
+    const int sideCount = m_isRow ? height : count;
+    float* parts = memory.takeFloats(Mark(count));
+    float* sums = memory.takeFloats(Mark(sideCount));
+    std::fill_n(sums, sideCount, 0.0f);
+
+    // Planes of the target and of a strip
+    constexpr size_t PLANE_COUNT = size_t(PDFRasterComponents::MAXIMUM) + 1;
+    constexpr size_t SHAPE = PLANE_COUNT - 1;
+    std::array<float*, PLANE_COUNT> targets = { };
+    std::array<float*, PLANE_COUNT> planes = { };
+    for (size_t i = 0; i < PLANE_COUNT; ++i)
+    {
+        targets[i] = i == SHAPE ? rows.shape : rows.colors[i];
+        planes[i] = targets[i] ? memory.takeFloats(Mark(count) * Mark(height)) : nullptr;
+        for (int y = 0; y < height && targets[i]; ++y)
+        {
+            kernel.fill(targets[i] + qsizetype(y) * rows.rowLength, 0.0f, count);
+        }
+    }
+
+    const int origin = m_isRow ? rows.area.top() : rows.area.left();
+    visitStrips(origin, origin + sideCount, [&](const Strip& strip, int first, int last)
+    {
+        // The left side of an area is a multiple of 16
+        const int begin = m_isRow ? first : origin + (first - origin) / PDFRasterImageHelper::KERNEL_COUNT * PDFRasterImageHelper::KERNEL_COUNT;
+        Rows stripRows;
+        stripRows.area = m_isRow ? QRect(rows.area.left(), first, rows.area.width(), last - first) : QRect(begin, rows.area.top(), last - begin, height);
+        stripRows.rowLength = PDFRasterImageHelper::getPaddedCount(stripRows.area.width());
+        const PDFRasterComponents::Mask components = strip.source->getComponents();
+        std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
+        for (size_t i = 0; i < colors.size(); ++i)
+        {
+            colors[i] = (components >> i) & 1 ? planes[i] : nullptr;
+        }
+        stripRows.colors = colors.data();
+        stripRows.shape = planes[SHAPE];
+        strip.source->getRows(stripRows, renderer);
+
+        const auto getPart = [&strip](int pixel) { return float(std::max(std::min(strip.end, pixel + 1.0) - std::max(strip.begin, double(pixel)), 0.0)); };
+        std::fill_n(parts, stripRows.rowLength, 0.0f);
+        for (int pixel = first; pixel < last; ++pixel)
+        {
+            const float part = getPart(pixel);
+            sums[pixel - origin] += part;
+            parts[m_isRow ? 0 : pixel - begin] = part;
+        }
+        for (size_t i = 0; i < PLANE_COUNT; ++i)
+        {
+            if (!targets[i] || (i != SHAPE && !colors[i]))
+            {
+                continue;
+            }
+            for (int y = 0; y < stripRows.area.height(); ++y)
+            {
+                float* plane = planes[i] + qsizetype(y) * stripRows.rowLength;
+                float* target = targets[i] + qsizetype(stripRows.area.top() - rows.area.top() + y) * rows.rowLength + (stripRows.area.left() - rows.area.left());
+                if (!m_isRow)
+                {
+                    kernel.multiplyBy(plane, parts, stripRows.rowLength);
+                }
+                kernel.addScaled(target, plane, m_isRow ? getPart(first + y) : 1.0f, stripRows.rowLength);
+            }
+        }
+    });
+
+    // The mean. A side of the joined images is rounded, so the pixels at the sides are only partly under the strips.
+    for (size_t i = 0; i < PLANE_COUNT; ++i)
+    {
+        for (int y = 0; y < height && targets[i]; ++y)
+        {
+            for (int x = 0; x < count && (y == 0 || m_isRow); ++x)
+            {
+                const float sum = sums[m_isRow ? y : x];
+                parts[x] = sum > 0.0f ? 1.0f / sum : 0.0f;
+            }
+            kernel.multiplyBy(targets[i] + qsizetype(y) * rows.rowLength, parts, count);
+        }
+    }
+    memory.release(mark);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 //  PDFRasterImageFactory
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -793,6 +1091,12 @@ std::shared_ptr<const PDFRasterSource> PDFRasterImageFactory::createSource(const
     {
         request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("An image is not valid."));
         return nullptr;
+    }
+
+    if (!request.strips.empty())
+    {
+        const std::shared_ptr<const PDFRasterImageStripSource> strips = std::make_shared<const PDFRasterImageStripSource>(request);
+        return strips->isComplete() ? strips : nullptr;
     }
 
     const std::shared_ptr<const PDFRasterImageSource> source = std::make_shared<const PDFRasterImageSource>(request, item.matrix * request.settings->toDevice);
@@ -830,51 +1134,9 @@ PDFRasterShape PDFRasterImageFactory::createShape(const QTransform& toDevice, co
     return shape;
 }
 
-bool PDFRasterImageFactory::isHiddenStrip(const QTransform& toDevice, const NeighborFunction& getNeighbor)
+PDFRasterShape PDFRasterImageFactory::createExactShape(const QTransform& toDevice, const QRect& page)
 {
-    using Helper = PDFRasterImageHelper;
-
-    // The strips are joined as long as there is no middle of a pixel in them, that is at most a pixel of them
-    constexpr int MAXIMUM_NEIGHBOR_COUNT = 256;
-    const std::optional<QRectF> box = Helper::getParallelBox(toDevice);
-    for (const bool isRow : { false, true })
-    {
-        const auto getSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.top(), rectangle.bottom()) : std::pair<double, double>(rectangle.left(), rectangle.right()); };
-        const auto getOtherSides = [isRow](const QRectF& rectangle) { return isRow ? std::pair<double, double>(rectangle.left(), rectangle.right()) : std::pair<double, double>(rectangle.top(), rectangle.bottom()); };
-        if (!box || Helper::isMiddleInside(getSides(*box).first, getSides(*box).second))
-        {
-            continue;
-        }
-
-        auto [begin, end] = getSides(*box);
-        const std::pair<double, double> common = getOtherSides(*box);
-        for (const int step : { -1, 1 })
-        {
-            for (int i = 1; i <= MAXIMUM_NEIGHBOR_COUNT; ++i)
-            {
-                const std::optional<QTransform> neighbor = getNeighbor(i * step);
-                const std::optional<QRectF> neighborBox = neighbor ? Helper::getParallelBox(*neighbor) : std::nullopt;
-                if (!neighborBox || !Helper::isNear(getOtherSides(*neighborBox).first, common.first) || !Helper::isNear(getOtherSides(*neighborBox).second, common.second))
-                {
-                    break;
-                }
-
-                const std::pair<double, double> sides = getSides(*neighborBox);
-                const bool isBefore = Helper::isNear(sides.second, begin);
-                if (!isBefore && !Helper::isNear(sides.first, end))
-                {
-                    break;
-                }
-                begin = std::min(begin, sides.first);
-                end = std::max(end, sides.second);
-                if (Helper::isMiddleInside(begin, end))
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    return PDFRasterImageSampler::isInvertible(toDevice) ? PDFRasterImageHelper::createRectangle(QRectF(0.0, 0.0, 1.0, 1.0), toDevice, page) : PDFRasterShape();
 }
 
 }   // namespace pdf
