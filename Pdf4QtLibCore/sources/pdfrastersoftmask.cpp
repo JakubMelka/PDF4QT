@@ -361,7 +361,7 @@ PDFRasterFill PDFRasterGroupMask::getValues(const PDFRasterPlane& plane, const Q
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     PDFGraphicsKernelMemory& memory = renderer.getMemory();
     PDFTileRenderer nestedRenderer(*m_drawList, renderer);
-    PDFTileRenderer::GroupPlanes planes = nestedRenderer.takePlanes(plane.area);
+    PDFTileRenderer::GroupPlanes planes = nestedRenderer.takePlanes(plane.area, m_drawList->getGroup(0).components, false);
     if (m_drawList->getGroup(0).isBackdropUsed)
     {
         // The group is composited with the opaque color /BC (11.5.3)

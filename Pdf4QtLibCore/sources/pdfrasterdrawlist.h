@@ -323,6 +323,9 @@ struct PDFRasterDrawListRoot
     /// Only the alpha of the group is needed. The colors and the blend modes have no influence on it (11.5.2).
     bool isAlphaOnly = false;
 
+    /// Has the group to give its shape also when it is opaque? Another cell of the same pattern is not opaque.
+    bool isShapeNeeded = false;
+
     QRectF boundingBox;                                 ///< Cell
     std::shared_ptr<const PDFRasterClips> clips;        ///< Of the list around: a soft mask has the same ones, a cell has a common budget with them
     PDFRasterNesting nesting;
@@ -483,6 +486,9 @@ struct PDFRasterPreparation
 {
     /// Every list costs as much as this number of elements
     static constexpr qint64 LIST_COST = 32;
+
+    /// A list of a cell has an index of all clips of the scene, so many of them cost as much as an element
+    static constexpr qint64 CLIPS_OF_ELEMENT = 256;
 
     qint64 elementCount = 0;
     bool isTooLarge = false;

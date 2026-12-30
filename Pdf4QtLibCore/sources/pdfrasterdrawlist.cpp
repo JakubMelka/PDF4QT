@@ -417,6 +417,7 @@ void PDFRasterDrawListBuilder::build()
     }
 
     m_preparation->elementCount += m_root.kind != PDFRasterDrawListRoot::Kind::Page ? PDFRasterPreparation::LIST_COST : 0;
+    m_preparation->elementCount += m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? qint64(m_scene.clips.size()) / PDFRasterPreparation::CLIPS_OF_ELEMENT : 0;
     if (m_preparation->elementCount > m_settings.maximumElementCount)
     {
         m_preparation->isTooLarge = true;
@@ -465,7 +466,7 @@ void PDFRasterDrawListBuilder::build()
     group.bounds = m_visible;
     group.space = context.space;
     group.isKnockout = rootGroup.knockout;
-    group.isShapeUsed = m_root.kind == PDFRasterDrawListRoot::Kind::Cell && !m_list.m_isOpaque;
+    group.isShapeUsed = m_root.isShapeNeeded || (m_root.kind == PDFRasterDrawListRoot::Kind::Cell && !m_list.m_isOpaque);
     group.isBackdropUsed = m_root.isBackdrop && !(isShortcut(Shortcut::IsolateNormal) && isNormalOnly(nodes));
     m_list.m_groups.push_back(group);
     flatten(0, std::move(nodes));
