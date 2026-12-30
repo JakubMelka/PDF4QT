@@ -318,6 +318,7 @@ bool PDFTileRenderer::drawTile(int tile, const PDFOperationControl* operationCon
     }
     result.colors = colors.data();
     result.alpha = page.alpha;
+    result.shape = page.shape;
     result.isEmpty = isEmpty;
     result.memory = m_memory;
     m_sink.addTile(result);

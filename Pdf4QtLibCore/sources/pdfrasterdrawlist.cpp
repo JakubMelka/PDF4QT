@@ -476,7 +476,7 @@ void PDFRasterDrawListBuilder::build()
     group.bounds = m_visible;
     group.space = context.space;
     group.isKnockout = rootGroup.knockout;
-    group.isShapeUsed = m_root.kind == PDFRasterDrawListRoot::Kind::Cell && !m_list.m_isOpaque;
+    group.isShapeUsed = m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? !m_list.m_isOpaque : m_settings.isPageShapeUsed && m_root.kind == PDFRasterDrawListRoot::Kind::Page;
     group.isBackdropUsed = m_root.isBackdrop && !(isShortcut(Shortcut::IsolateNormal) && isNormalOnly(nodes));
     m_list.m_groups.push_back(group);
     flatten(0, std::move(nodes));

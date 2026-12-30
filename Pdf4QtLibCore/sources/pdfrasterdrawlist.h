@@ -298,6 +298,9 @@ struct PDFRasterDrawListSettings
     /// painted by its alternate space (8.6.6.4). The draw list of a soft mask has none (11.6.5.1).
     std::vector<QByteArray> inks;
 
+    /// The shape of the page group is needed too (PDFRasterTile::shape)
+    bool isPageShapeUsed = false;
+
     Shortcuts shortcuts = AllShortcuts;
     const PDFRasterSourceFactory* sourceFactory = nullptr;  ///< Used only during the creation
     const PDFOperationControl* operationControl = nullptr;  ///< Used only during the creation; a canceled list is not valid
