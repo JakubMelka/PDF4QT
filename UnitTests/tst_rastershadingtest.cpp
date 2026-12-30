@@ -53,6 +53,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <thread>
 #include <vector>
 
 using namespace pdftest;
@@ -139,13 +140,16 @@ public:
     }
 
     /// Draws the page, or its part. The rest of the values is zero then.
-    std::vector<float> draw(const QRect& part = QRect()) const
+    std::vector<float> draw(const QRect& part = QRect()) const { return draw(*drawList, part); }
+    std::vector<float> draw(const pdf::PDFRasterDrawList& list, const QRect& part = QRect()) const
     {
-        pdf::PDFRasterFloatSink sink(*drawList);
-        pdf::PDFTileRenderer renderer(*drawList, sink);
+        pdf::PDFRasterFloatSink sink(list);
+        pdf::PDFTileRenderer renderer(list, sink);
         renderer.draw(part.isNull() ? QRect(QPoint(0, 0), settings.size) : part);
         return sink.getValues();
     }
+
+    const pdf::PDFDocument& getDocument() const { return m_document; }
 
     pdf::PDFRasterDrawListSettings settings;
     pdf::PDFRasterScenePointer scene;
@@ -220,6 +224,14 @@ private slots:
     void functionBased();
     void functions_data();
     void functions();
+    void interpolatedColors_data();
+    void interpolatedColors();
+    void interpolatedJumps_data();
+    void interpolatedJumps();
+    void interpolatedPeaks();
+    void exactColors_data();
+    void exactColors();
+    void memoryOfInterpolation();
     void colorSpaces_data();
     void colorSpaces();
     void limitedColors_data();
@@ -310,6 +322,30 @@ private:
     static void addMeshRows();
 
     static constexpr int SIZE = Image::SIZE;
+
+    /// The largest error of the interpolated colors of the types 2 and 3 (10.7.3)
+    static constexpr double INTERPOLATION_ERROR = 1.0 / 1024.0;
+
+    /// Every color computed exactly, for the tests of the geometry with a smaller tolerance
+    static pdf::PDFRasterShadingLimits getExactLimits()
+    {
+        pdf::PDFRasterShadingLimits limits;
+        limits.isInterpolated = false;
+        return limits;
+    }
+
+    /// The largest difference of two pictures
+    static double getDifference(const std::vector<float>& first, const std::vector<float>& second)
+    {
+        double difference = first.size() == second.size() ? 0.0 : std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < std::min(first.size(), second.size()); ++i)
+        {
+            // Not a number is not a small difference
+            const double value = std::abs(double(first[i]) - double(second[i]));
+            difference = value <= difference ? difference : std::isnan(value) ? std::numeric_limits<double>::infinity() : value;
+        }
+        return difference;
+    }
 
     /// The color of a point of the page, or nothing, where it is not painted
     using Shading = std::function<std::optional<Color>(double x, double y)>;
@@ -576,9 +612,10 @@ void RasterShadingTest::axial()
     const QTransform inverse = matrix.inverted();
     const QByteArray entries = "/ShadingType 2 /ColorSpace /DeviceRGB /Domain [3 5] /Coords [" + RasterTestPage::numbers({ start.x(), start.y(), end.x(), end.y() }) + "]" + getExtend(extend) +
                                " /Function << /FunctionType 3 /Domain [3 5] /Bounds [] /Encode [0 1] /Functions [" + RasterTestPage::createExponentialFunction({ 1.0, 0.2, 0.0 }, { 0.0, 0.8, 1.0 }, 2.0) + "] >>";
-    const Image image([&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading(entries) + " sh"); });
+    const Page::Write write = [&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading(entries) + " sh"); };
+    const Image image(write, getExactLimits());
     const QPointF axis = end - start;
-    const QString failure = compare(image, [&](double x, double y) -> std::optional<Color>
+    const Shading shading = [&](double x, double y) -> std::optional<Color>
     {
         const double s = QPointF::dotProduct(inverse.map(QPointF(x, y)) - start, axis) / QPointF::dotProduct(axis, axis);
         if ((s < 0.0 && !(extend & 1)) || (s > 1.0 && !(extend & 2)))
@@ -586,8 +623,11 @@ void RasterShadingTest::axial()
             return std::nullopt;
         }
         return getGradient(std::clamp(s, 0.0, 1.0));
-    }, 1.0e-5);
-    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    };
+    for (const QString& failure : { compare(image, shading, 1.0e-5), compare(Image(write), shading, INTERPOLATION_ERROR) })
+    {
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
 
     // The exact area on the ends, not that of the points: 40.25 and 150.5
     if (!isTurned && extend == 0 && start.x() == 40.25)
@@ -632,13 +672,13 @@ void RasterShadingTest::radial()
     const QTransform matrix = isTurned ? QTransform(0.8, 0.6, -0.5, 0.75, 30, -10) : QTransform();
     const QTransform inverse = matrix.inverted();
     const QByteArray entries = "/ShadingType 3 /ColorSpace /DeviceRGB /Coords [" + RasterTestPage::numbers(std::vector<double>(coordinates.cbegin(), coordinates.cend())) + "]" + getExtend(extend) + getGradientFunction();
-    const Image image([&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading(entries) + " sh"); });
+    const Page::Write write = [&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading(entries) + " sh"); };
 
     const double dx = coordinates[3] - coordinates[0];
     const double dy = coordinates[4] - coordinates[1];
     const double r0 = coordinates[2];
     const double dr = coordinates[5] - r0;
-    const QString failure = compare(image, [&](double pageX, double pageY) -> std::optional<Color>
+    const Shading shading = [&](double pageX, double pageY) -> std::optional<Color>
     {
         // |p - s d| = r0 + s dr, so a s^2 - 2 b s + c = 0
         const QPointF point = inverse.map(QPointF(pageX, pageY));
@@ -665,8 +705,11 @@ void RasterShadingTest::radial()
             }
         }
         return std::nullopt;
-    }, 2.0e-5, 0.1);
-    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    };
+    for (const QString& failure : { compare(Image(write, getExactLimits()), shading, 2.0e-5, 0.1), compare(Image(write), shading, INTERPOLATION_ERROR, 0.1) })
+    {
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
 }
 
 void RasterShadingTest::radialEdge()
@@ -799,6 +842,311 @@ void RasterShadingTest::functions()
         }
     }, 1.0e-5);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::interpolatedColors_data()
+{
+    QTest::addColumn<int>("space");
+    QTest::addColumn<int>("group");
+    static const char* const spaces[] = { "gray", "RGB", "CMYK", "Lab", "ICC RGB", "Separation", "DeviceN" };
+    static const char* const groups[] = { "gray", "RGB", "CMYK", "ICC RGB", "ICC CMYK" };
+    for (int space = 0; space < 7; ++space)
+    {
+        for (int group = 0; group < 5; ++group)
+        {
+            QTest::addRow("%s in %s", spaces[space], groups[group]) << space << group;
+        }
+    }
+}
+
+void RasterShadingTest::interpolatedColors()
+{
+    // The colors of the types 2 and 3 are linear between exact ones (10.7.3), the error of every component of every pixel is at most 1 / 1024
+    QFETCH(int, space);
+    QFETCH(int, group);
+    std::mt19937 random(uint(100 * space + group));
+    const auto getRandom = [&random](double minimum, double maximum) { return minimum + (maximum - minimum) * double(random() % 100001) / 100000.0; };
+
+    // The range of each component of the color space
+    const std::pair<double, double> unit(0.0, 1.0);
+    std::vector<std::pair<double, double>> ranges(size_t(std::array{ 1, 3, 4, 3, 3, 1, 4 }[size_t(space)]), unit);
+    if (space == 3)
+    {
+        ranges = { { 0.0, 100.0 }, { -100.0, 100.0 }, { -100.0, 100.0 } };
+    }
+
+    // A component of a color, also a bit out of its range
+    const auto getColor = [&]()
+    {
+        std::vector<double> color;
+        for (const auto& [minimum, maximum] : ranges)
+        {
+            color.push_back(minimum + (maximum - minimum) * getRandom(-0.2, 1.2));
+        }
+        return color;
+    };
+    const auto getExponential = [&]()
+    {
+        constexpr std::array EXPONENTS = { 1.0, 0.5, 2.2, 6.0 };
+        return RasterTestPage::createExponentialFunction(getColor(), getColor(), EXPONENTS[random() % EXPONENTS.size()]);
+    };
+    const auto createFunction = [&](RasterTestPage& page, int kind) -> QByteArray
+    {
+        QByteArray range = " /Range [";
+        for (const auto& [minimum, maximum] : ranges)
+        {
+            range += RasterTestPage::numbers({ minimum, maximum }) + " ";
+        }
+        range += "]";
+        switch (kind)
+        {
+            case 0:
+                return getExponential();
+            case 1:
+            {
+                std::vector<double> bounds = { getRandom(0.05, 0.95), getRandom(0.05, 0.95), getRandom(0.05, 0.95) };
+                std::sort(bounds.begin(), bounds.end());
+                return "<< /FunctionType 3 /Domain [0 1] /Bounds [" + RasterTestPage::numbers(bounds) + "] /Encode [0 1 1 0 0.2 0.7 0 1] /Functions [" + getExponential() + getExponential() + getExponential() + getExponential() + "] >>";
+            }
+            case 2:
+            {
+                const size_t size = 2 + random() % 30;
+                QByteArray samples;
+                for (size_t i = 0; i < size * ranges.size(); ++i)
+                {
+                    samples.append(char(random() % 256));
+                }
+                return page.addStream("/FunctionType 0 /Domain [0 1] /BitsPerSample 8 /Size [" + QByteArray::number(qulonglong(size)) + "]" + range, samples);
+            }
+            case 3:
+            case 4:
+            {
+                // Waves, the second kind has a jump too
+                QByteArray program = "{ ";
+                for (const std::vector<double> middle = getColor(); const double value : middle)
+                {
+                    program += "dup " + RasterTestPage::number(getRandom(50.0, 2500.0)) + " mul sin " + RasterTestPage::number(space == 3 ? 40.0 : 0.4) + " mul " + RasterTestPage::number(value) + " add ";
+                    if (kind == 4)
+                    {
+                        program += "1 index " + RasterTestPage::number(getRandom(0.0, 1.0)) + " gt { neg } if ";
+                    }
+                    program += "exch ";
+                }
+                return page.addStream("/FunctionType 4 /Domain [0 1]" + range, program + "pop }");
+            }
+            default:
+            {
+                // One function for each component
+                QByteArray result = "[";
+                for (size_t i = 0; i < ranges.size(); ++i)
+                {
+                    result += RasterTestPage::createExponentialFunction({ getColor()[i] }, { getColor()[i] }, getRandom(1.0, 3.0));
+                }
+                return result + "]";
+            }
+        }
+    };
+
+    static const pdf::PDFCMSPointer cms = []()
+    {
+        RasterTestPage empty;
+        return RasterTestDrawer::createColorManagement(empty.build(), RasterTestDrawOptions::ColorManagement::LittleCms);
+    }();
+    double error = 0.0;
+    for (int i = 0; i < 12; ++i)
+    {
+        const int kind = i % 6;
+        const Page page([&](RasterTestPage& p)
+        {
+            p.setGroup("/CS " + (group == 0 ? QByteArray("/DeviceGray") : group == 1 ? QByteArray("/DeviceRGB") : group == 2 ? QByteArray("/DeviceCMYK") :
+                                 group == 3 ? p.createIccBased(RasterTestProfiles::createWideRgb(), 3) : p.createIccBased(RasterTestProfiles::createCmyk(false, true), 4)));
+            const QByteArray spaceText = space == 0 ? QByteArray("/DeviceGray") : space == 1 ? QByteArray("/DeviceRGB") : space == 2 ? QByteArray("/DeviceCMYK") :
+                                         space == 3 ? QByteArray("[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>]") : space == 4 ? p.createIccBased(RasterTestProfiles::createRgb(2.2), 3) :
+                                         space == 5 ? RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0.0, 0.5, 1.0, 0.1 }) :
+                                                      p.createDeviceN({ "Orange", "Violet", "Black", "Green" }, { { 0, 0.5, 1, 0 }, { 0.5, 1, 0, 0 }, { 0, 0, 0, 1 }, { 1, 0, 0.8, 0.1 } });
+            const bool isRadial = random() % 2 == 0;
+            std::vector<double> coordinates;
+            for (int j = 0; j < 2; ++j)
+            {
+                coordinates.insert(coordinates.end(), { getRandom(-50.0, 250.0), getRandom(-50.0, 250.0) });
+                if (isRadial)
+                {
+                    coordinates.push_back(getRandom(0.0, 150.0));
+                }
+            }
+            static const char* const domains[] = { "[0 1]", "[1 0]", "[0.1 0.8]" };
+            static const char* const intents[] = { "Perceptual", "RelativeColorimetric", "Saturation", "AbsoluteColorimetric" };
+            p.add(QByteArray("/") + intents[random() % 4] + " ri " + p.addShading("/ShadingType " + QByteArray(isRadial ? "3" : "2") + " /ColorSpace " + spaceText + " /Coords [" + RasterTestPage::numbers(coordinates) + "] /Domain " + domains[random() % 3] +
+                                                                                 getExtend(random() % 4) + " /Function " + createFunction(p, kind)) + " sh");
+        }, QSize(300, 300));
+        QVERIFY2(page.errors.empty(), qPrintable(page.errors.empty() ? QString() : page.errors.front().message));
+
+        // The planes of the inks are interpolated too
+        pdf::PDFRasterDrawListSettings settings = page.settings;
+        settings.cms = cms;
+        if (space >= 5 && i >= 6)
+        {
+            settings.inks = { "Orange", "Violet", "Green" };
+        }
+        const RasterShadingTestFactory exactFactory(getExactLimits());
+        const pdf::PDFRasterDrawList interpolated(*page.scene, settings);
+        settings.sourceFactory = &exactFactory;
+        const pdf::PDFRasterDrawList exact(*page.scene, settings);
+        const double difference = getDifference(page.draw(interpolated), page.draw(exact));
+        QVERIFY2(difference <= INTERPOLATION_ERROR, qPrintable(QString("%1, function %2: %3 / 1024").arg(i).arg(kind).arg(1024.0 * difference)));
+        error = std::max(error, difference);
+    }
+
+    // They are not all exact
+    QVERIFY(error > 0.0);
+}
+
+void RasterShadingTest::interpolatedJumps_data()
+{
+    QTest::addColumn<QList<double>>("bounds");
+    QTest::addColumn<bool>("isPostScript");
+    QTest::addColumn<bool>("isReversed");
+
+    // A quarter is a node of the interpolation. Two bounds are nearer than any point where the error is tested, which is only known from a stitching function.
+    for (const bool isReversed : { false, true })
+    {
+        const char* const suffix = isReversed ? ", reversed" : "";
+        QTest::addRow("stitching%s", suffix) << QList<double>{ 0.25, 0.333, 0.7001 } << false << isReversed;
+        QTest::addRow("stitching, narrow parts%s", suffix) << QList<double>{ 0.2, 0.2001, 0.51, 0.5102, 0.75, 0.75004, 0.9 } << false << isReversed;
+        QTest::addRow("PostScript%s", suffix) << QList<double>{ 0.25, 0.333, 0.7001 } << true << isReversed;
+    }
+}
+
+void RasterShadingTest::interpolatedJumps()
+{
+    // A function with constant parts: no pixel has a color between two of them
+    QFETCH(QList<double>, bounds);
+    QFETCH(bool, isPostScript);
+    QFETCH(bool, isReversed);
+    const auto getPartColor = [](qsizetype part) { return Color{ part % 2 == 0 ? 0.0 : 1.0, 0.1 * double(part), 0.5 }; };
+    const auto write = [&](const QByteArray& entries)
+    {
+        return Page::Write([&, entries](RasterTestPage& page)
+        {
+            QByteArray function;
+            if (isPostScript)
+            {
+                // Each part replaces the color of the previous ones
+                function = RasterTestPage::numbers(getPartColor(0)) + " ";
+                for (qsizetype i = 0; i < bounds.size(); ++i)
+                {
+                    function += "3 index " + RasterTestPage::number(bounds[i]) + " ge { pop pop pop " + RasterTestPage::numbers(getPartColor(i + 1)) + " } if ";
+                }
+                function = page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", "{ " + function + "4 3 roll pop }");
+            }
+            else
+            {
+                for (qsizetype i = 0; i <= bounds.size(); ++i)
+                {
+                    function += RasterTestPage::createExponentialFunction(getPartColor(i), getPartColor(i));
+                }
+                function = "<< /FunctionType 3 /Domain [0 1] /Bounds [" + RasterTestPage::numbers(std::vector<double>(bounds.cbegin(), bounds.cend())) + "] /Encode [" + QByteArray("0 1 ").repeated(bounds.size() + 1) + "] /Functions [" + function + "] >>";
+            }
+            page.add(page.addShading(entries + " /ColorSpace /DeviceRGB /Extend [true true] /Domain " + (isReversed ? "[1 0]" : "[0 1]") + " /Function " + function) + " sh");
+        });
+    };
+    const auto getExpected = [&](double parameter)
+    {
+        const double input = std::clamp(isReversed ? 1.0 - parameter : parameter, 0.0, 1.0);
+        return getPartColor(std::upper_bound(bounds.cbegin(), bounds.cend(), input) - bounds.cbegin());
+    };
+
+    const QPointF start(13.3, 21.7);
+    const QPointF axis(151.1, 133.9);
+    const QString axial = compare(Image(write("/ShadingType 2 /Coords [" + RasterTestPage::numbers({ start.x(), start.y(), start.x() + axis.x(), start.y() + axis.y() }) + "]")),
+                                  [&](double x, double y) -> std::optional<Color> { return getExpected(QPointF::dotProduct(QPointF(x, y) - start, axis) / QPointF::dotProduct(axis, axis)); }, 1.0e-6);
+    QVERIFY2(axial.isEmpty(), qPrintable(axial));
+    const QString radial = compare(Image(write("/ShadingType 3 /Coords [91.3 87.1 3 91.3 87.1 113.7]")),
+                                   [&](double x, double y) -> std::optional<Color> { return getExpected((std::hypot(x - 91.3, y - 87.1) - 3.0) / 110.7); }, 1.0e-6);
+    QVERIFY2(radial.isEmpty(), qPrintable(radial));
+}
+
+void RasterShadingTest::interpolatedPeaks()
+{
+    // A PostScript function is not known, but a peak wider than the distance of two nodes (1 / 512 for this axis of 180 pixels) is always found: 1 in it, 0 out of it
+    std::mt19937 random(11);
+    const QPointF start(11.3, 40.7);
+    const QPointF axis(150.0, 99.5);
+    for (int i = 0; i < 40; ++i)
+    {
+        const double begin = 0.01 + 0.95 * double(random() % 100001) / 100000.0;
+        const double end = begin + 1.01 / 512.0;
+        const Page::Write write = [&](RasterTestPage& page)
+        {
+            page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceGray /Extend [true true] /Coords [" + RasterTestPage::numbers({ start.x(), start.y(), start.x() + axis.x(), start.y() + axis.y() }) + "] /Function " +
+                                     page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ dup " + QByteArray::number(begin, 'f', 9) + " ge exch " + QByteArray::number(end, 'f', 9) + " lt and { 1 } { 0 } ifelse }")) + " sh");
+        };
+        const QString failure = compare(Image(write), [&](double x, double y) -> std::optional<Color>
+        {
+            const double parameter = QPointF::dotProduct(QPointF(x, y) - start, axis) / QPointF::dotProduct(axis, axis);
+            return Color(3, parameter >= begin && parameter < end ? 1.0 : 0.0);
+        }, 1.0e-6);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
+}
+
+void RasterShadingTest::exactColors_data()
+{
+    QTest::addColumn<QByteArray>("entries");
+    QTest::addColumn<QByteArray>("program");
+    QTest::addColumn<bool>("isAllExact");
+    const QByteArray axial = "/ShadingType 2 /Coords [13 17 171 93] ";
+    QTest::newRow("smooth") << axial << QByteArray("{ dup mul }") << false;
+
+    // Nearly every value is another one, so no interval can be interpolated
+    QTest::newRow("noise") << axial << QByteArray("{ 1234567 mul sin 2 div 0.5 add }") << true;
+    QTest::newRow("steep start") << axial << QByteArray("{ dup 0.05 lt { sqrt } if }") << false;
+
+    // An error of the function: the stack is empty
+    QTest::newRow("error") << axial << QByteArray("{ dup 0.52 gt { dup 0.97 lt { pop pop } if } if }") << false;
+
+    // Shadings that have too few colors
+    QTest::newRow("parallel to the rows") << QByteArray("/ShadingType 2 /Coords [13 17 171 17] ") << QByteArray("{ dup mul }") << true;
+    QTest::newRow("parallel to the columns") << QByteArray("/ShadingType 2 /Coords [13 17 13 170] ") << QByteArray("{ dup mul }") << true;
+    QTest::newRow("short") << QByteArray("/ShadingType 2 /Extend [true true] /Coords [50 60 60 70] ") << QByteArray("{ dup mul }") << true;
+    QTest::newRow("empty domain") << QByteArray("/ShadingType 2 /Coords [13 17 171 93] /Domain [0.3 0.3] ") << QByteArray("{ dup mul }") << true;
+}
+
+void RasterShadingTest::exactColors()
+{
+    // Where the interpolation is not precise enough, the bits are those of the exact computation
+    QFETCH(QByteArray, entries);
+    QFETCH(QByteArray, program);
+    QFETCH(bool, isAllExact);
+    const Page::Write write = [&](RasterTestPage& page) { page.add(page.addShading(entries + "/ColorSpace /DeviceGray /Function " + page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", program)) + " sh"); };
+    const Page page(write);
+    const Page exactPage(write, QSize(SIZE, SIZE), 128, getExactLimits());
+    QVERIFY(page.errors.empty() && exactPage.errors.empty());
+    const double difference = getDifference(page.draw(), exactPage.draw());
+    QVERIFY2(difference <= INTERPOLATION_ERROR, qPrintable(QString::number(1024.0 * difference)));
+    QCOMPARE(difference == 0.0, isAllExact);
+}
+
+void RasterShadingTest::memoryOfInterpolation()
+{
+    // The colors of a page without the memory for them are exact, without an error. The memory of a shading does not grow with its length.
+    for (const double length : { 200.0, 1.0e7 })
+    {
+        const Page::Write write = [length](RasterTestPage& page) { page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Extend [true true] /Coords [" + RasterTestPage::numbers({ -0.7 * length, -0.3 * length, 0.7 * length, 0.4 * length }) + "]" + getGradientFunction()) + " sh"); };
+        const Page page(write);
+        const std::vector<float> exact = Page(write, QSize(SIZE, SIZE), 128, getExactLimits()).draw();
+        const auto isExact = [&](qint64 memory)
+        {
+            pdf::PDFRasterDrawListSettings settings = page.settings;
+            settings.maximumPreparationMemory = memory;
+            const pdf::PDFRasterDrawList list(*page.scene, settings);
+            const std::vector<float> values = page.draw(list);
+            return list.isValid() && list.getErrors().empty() && list.getElementCount() == 1 && getDifference(values, exact) <= INTERPOLATION_ERROR ? std::optional(values == exact) : std::nullopt;
+        };
+        QCOMPARE(isExact(1000), std::optional(true));
+        QCOMPARE(isExact(80 * 1024), std::optional(false));
+        QCOMPARE(isExact(page.settings.maximumPreparationMemory), std::optional(false));
+    }
 }
 
 void RasterShadingTest::colorSpaces_data()
@@ -956,7 +1304,7 @@ void RasterShadingTest::boundingBox()
     const QByteArray boxText = " /BBox [" + RasterTestPage::numbers({ box.left(), box.top(), box.right(), box.bottom() }) + "]";
     for (const bool isExtended : { true, false })
     {
-        const Image image([&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [40 0 80 0]" + getExtend(isExtended ? 3 : 0) + boxText + getGradientFunction()) + " sh"); });
+        const Image image([&](RasterTestPage& page) { page.add(RasterTestPage::concat(matrix) + page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [40 0 80 0]" + getExtend(isExtended ? 3 : 0) + boxText + getGradientFunction()) + " sh"); }, getExactLimits());
         const QString failure = compare(image, [&](double x, double y) -> std::optional<Color>
         {
             const double t = (inverse.map(QPointF(x, y)).x() - 40.0) / 40.0;
@@ -2252,6 +2600,14 @@ void RasterShadingTest::sameBits_data()
         page.add("/Pattern cs " + page.addShadingPattern("/ShadingType 1 /ColorSpace /DeviceRGB /Background [0.1 0.2 0.3] /Matrix [50 20 -30 40 120 30] /Function " +
                                                          page.addStream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", "{ 2 copy mul sqrt }")) + " scn 90 10 90.4 70.3 re f");
     });
+    QTest::newRow("interpolated colors") << Page::Write([](RasterTestPage& page)
+    {
+        // A smooth shading, one with a jump, and one with a steep start
+        const QByteArray space = page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.5, 1, 0, 0 } });
+        page.add(page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [3 7 151 183] /Function " + RasterTestPage::createExponentialFunction({ 0.1, 1.0 }, { 0.9, 0.2 }, 3.0)) + " sh ");
+        page.add(page.addShading("/ShadingType 3 /ColorSpace " + space + " /Coords [60 140 10 140 130 45.7] /Function " + page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1]", "{ dup 0.4 gt { dup 0.3 mul exch } { dup } ifelse }")) + " sh ");
+        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceRGB /BBox [100 10 190 90] /Coords [100 10 190 70] /Function " + RasterTestPage::createExponentialFunction({ 1.0, 0.2, 0.0 }, { 0.0, 0.8, 1.0 }, 0.3)) + " sh ");
+    });
     addMeshRows();
 }
 
@@ -2266,6 +2622,33 @@ void RasterShadingTest::sameBits()
     for (const int tileSize : { 64, 256 })
     {
         QVERIFY(Page(write, size, tileSize).draw() == expected);
+    }
+
+    // More threads draw the tiles at once, and nothing is computed before
+    {
+        const Page common(write, size, 64);
+        std::vector<std::vector<float>> values(6);
+        std::vector<std::thread> threads;
+        for (std::vector<float>& threadValues : values)
+        {
+            threads.emplace_back([&common, &threadValues]() { threadValues = common.draw(); });
+        }
+        for (std::thread& thread : threads)
+        {
+            thread.join();
+        }
+        for (const std::vector<float>& threadValues : values)
+        {
+            QVERIFY(threadValues == expected);
+        }
+    }
+
+    // The last tiles are drawn first
+    {
+        const Page reversed(write, size, 64);
+        reversed.draw(QRect(300, 300, 101, 97));
+        reversed.draw(QRect(100, 100, 300, 200));
+        QVERIFY(reversed.draw() == expected);
     }
 
     // Many more rows of tiles than columns
@@ -2344,7 +2727,9 @@ void RasterShadingTest::memoryOfSources()
     const Page page([](RasterTestPage& p)
     {
         const QByteArray space = p.createDeviceN({ "A", "B", "C", "D", "E" }, { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 }, { 0.5, 0.5, 0, 0 } });
-        p.add(p.addShading("/ShadingType 2 /ColorSpace " + space + " /BBox [1.5 1.5 199 199] /Coords [13 17 171 93] /Extend [true true] /Function " + RasterTestPage::createExponentialFunction({ 0, 0.1, 0.2, 0.3, 0.4 }, { 1, 0.5, 0, 0, 1 })) + " sh ");
+        // A function that cannot be interpolated, so the memory of the exact colors is used together with that of the interpolation
+        p.add(p.addShading("/ShadingType 2 /ColorSpace " + space + " /BBox [1.5 1.5 199 199] /Coords [13 17 171 93] /Extend [true true] /Function " +
+                           p.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1 0 1]", "{ 1234567 mul sin 2 div 0.5 add dup dup 0.5 mul dup dup }")) + " sh ");
         RasterTestMeshData mesh;
         addPatch(mesh, getStraightPoints({ QPointF(0, 0), QPointF(10, 200), QPointF(200, 180), QPointF(190, 0) }), { { 0, 0.1, 0.2, 0.3, 0.4 }, { 1, 0, 1, 0, 1 }, { 0, 0, 0, 0, 0 }, { 1, 1, 0, 0, 0 } });
         p.add(p.addMeshShading("/ShadingType 6 /ColorSpace " + space, mesh, 5) + " sh ");

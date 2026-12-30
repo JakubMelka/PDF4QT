@@ -801,6 +801,26 @@ public:
                 page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(10.0 + 29.0 * (i % 20), 10.0 + 41.0 * (i / 20), 25.0, 37.0)) + "f");
             }
         });
+        add("400 small shadings", 0, [](RasterTestPage& page)
+        {
+            // Each one is used once, so nothing prepared for one of them is of use for the others
+            page.setGroup("/CS /DeviceRGB");
+            for (int i = 0; i < 400; ++i)
+            {
+                const QRectF rect(10.0 + 29.0 * (i % 20), 10.0 + 41.0 * (i / 20), 25.0, 37.0);
+                const QByteArray coordinates = i % 2 == 0 ? "/ShadingType 2 /Coords [" + RasterTestPage::numbers({ rect.left(), rect.top(), rect.right(), rect.bottom() })
+                                                          : "/ShadingType 3 /Coords [" + RasterTestPage::numbers({ rect.center().x(), rect.center().y(), 0.0, rect.center().x(), rect.center().y(), 23.0 });
+                page.add("q " + RasterTestPage::rect(rect) + "W n " + page.addShading(coordinates + "] /ColorSpace /DeviceRGB /Function " + RasterTestPage::createExponentialFunction({ 1.0, 0.0, 0.001 * i }, { 0.0, 1.0, 0.5 }, 2.0)) + " sh Q ");
+            }
+        });
+        add("shadings in a pattern and in a mask", 0, [gradient](RasterTestPage& page)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            const QByteArray cell = page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [8 8 0 8 8 7.5] /Function " + gradient) + " sh";
+            const QByteArray mask = page.addForm(page.addShading("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 595 842] /Function " + RasterTestPage::createExponentialFunction({ 0.0 }, { 1.0 })) + " sh", "/Group << /S /Transparency /CS /DeviceGray >>");
+            page.add("/Pattern cs " + page.addTilingPattern(cell, QRectF(0, 0, 16, 16), 16.3, 16.7) + " scn 0 0 595 421 re f ");
+            page.add(page.addMaskState(page.createSoftMask("Luminosity", mask)) + " gs 0.2 0.4 0.8 rg 0 400 595 442 re f");
+        });
         add("overprint of 2000 objects", 0, [](RasterTestPage& page)
         {
             // Black, gray, CMYK with zeros and spot colors over a colored background

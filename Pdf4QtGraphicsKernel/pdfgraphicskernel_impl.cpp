@@ -202,7 +202,7 @@ private:
     static void reduceColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count);
     static void combine3(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT coefficients, int count);
     static void combine4(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT source3, const float* PDF4QT_RESTRICT coefficients, int count);
-    static void lookup(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const float* PDF4QT_RESTRICT table, int size, int count);
+    static void interpolate(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT table, const float* PDF4QT_RESTRICT position, int count);
     static void combine(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, const float* PDF4QT_RESTRICT coefficients, int count);
     static float sum(const float* PDF4QT_RESTRICT source, int count);
 };
@@ -1630,16 +1630,14 @@ void PDF4QT_KERNEL_CLASS::combine4(float* PDF4QT_RESTRICT target, const float* P
     }
 }
 
-void PDF4QT_KERNEL_CLASS::lookup(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const float* PDF4QT_RESTRICT table, int size, int count)
+void PDF4QT_KERNEL_CLASS::interpolate(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT table, const float* PDF4QT_RESTRICT position, int count)
 {
-    PDF4QT_CHECK_ROWS(1, target, source);
-    const float scale = static_cast<float>(size - 1);
-    const float last = static_cast<float>(size - 2);
+    PDF4QT_CHECK_ROWS(1, target, position);
     const int end = count & ROW_MASK;
     for (int start = 0; start < end; start += BLOCK_SIZE) // NOT VECTORIZED: a loop over the blocks
     {
         const int blockSize = min(end - start, BLOCK_SIZE);
-        const float* PDF4QT_RESTRICT sourceBlock = source + start;
+        const float* PDF4QT_RESTRICT positionBlock = position + start;
         float* PDF4QT_RESTRICT targetBlock = target + start;
         int index[BLOCK_SIZE];
         float fraction[BLOCK_SIZE];
@@ -1647,10 +1645,9 @@ void PDF4QT_KERNEL_CLASS::lookup(float* PDF4QT_RESTRICT target, const float* PDF
         float upper[BLOCK_SIZE];
         for (int i = 0; i < blockSize; ++i)
         {
-            const float position = min(max(sourceBlock[i], 0.0f), 1.0f) * scale;
-            const int integer = static_cast<int>(min(position, last));
+            const int integer = static_cast<int>(positionBlock[i]);
             index[i] = integer;
-            fraction[i] = position - static_cast<float>(integer);
+            fraction[i] = positionBlock[i] - static_cast<float>(integer);
         }
         for (int i = 0; i < blockSize; ++i) // NOT VECTORIZED: reads by an index
         {
@@ -1787,7 +1784,7 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .combine3 = combine3,
     .combine4 = combine4,
     .combine = combine,
-    .lookup = lookup,
+    .interpolate = interpolate,
     .sum = sum,
 };
 

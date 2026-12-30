@@ -331,9 +331,9 @@ struct PDFGraphicsKernelTable
     void (*combine4)(float* target, const float* source0, const float* source1, const float* source2, const float* source3, const float* coefficients, int count);
     void (*combine)(float* target, const float* const* sources, int sourceCount, const float* coefficients, int count);
 
-    /// Table with linear interpolation: position = source limited to 0 ... 1 (not a number is 0) * (size - 1). The table
-    /// has 2 to 65536 values, it is not aligned.
-    void (*lookup)(float* target, const float* source, const float* table, int size, int count);
+    /// Table with linear interpolation: target[i] = table[p] + (table[p + 1] - table[p]) * (position[i] - p), where p is the whole
+    /// part of position[i]. The positions are not negative and p + 1 is in the table, which is not aligned.
+    void (*interpolate)(float* target, const float* table, const float* position, int count);
 
     // ---------------------------------------------------------------------------------------------
     // Sums
