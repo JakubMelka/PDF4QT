@@ -454,7 +454,10 @@ void DefaultColorSpacesTest::compareScene(const PDFDocument& document, const Squ
         {
             const PDFRasterPaint& paint = item.fill.type == PDFRasterPaint::Type::Color ? item.fill : item.strokePaint;
             colorSpace = paint.colorSpace;
-            color = paint.color;
+            for (size_t i = 0; i < paint.color.size(); ++i)
+            {
+                color.push_back(paint.color[i]);
+            }
             box = item.matrix.mapRect(item.path->bounds);
         }
         else if (item.type == PDFRasterItem::Type::Image)

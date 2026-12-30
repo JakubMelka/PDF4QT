@@ -82,6 +82,9 @@ Section 8: Issues
  - 8.6.5.8 default rendering intent is perceptual instead of relative colorimetric
  - 8.6.5.9 Black point compensation is user setting, graphic state setting
    is not respected (it is ignored)
+ - 8.6.6.5 A DeviceN color space with more than 32 colorants (a limit of Annex C)
+   is refused with a rendering error, also as a part of another color space
+   (owner 2026-12-29)
  - 8.6.7 Overprint not implemented
  - 8.6.7 Output Preview and Ink Coverage apply the nonzero overprint mode (OPM 1)
    to a stencil mask (an image mask, 8.9.6.2) as to a fill: the mask has no

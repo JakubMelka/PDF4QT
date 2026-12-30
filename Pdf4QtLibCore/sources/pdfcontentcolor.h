@@ -23,6 +23,7 @@
 #ifndef PDFCONTENTCOLOR_H
 #define PDFCONTENTCOLOR_H
 
+#include "pdfcolor.h"
 #include "pdfcontentnode.h"
 #include "pdfcontentstate.h"
 #include "pdfglobal.h"
@@ -218,7 +219,7 @@ struct PDFContentColorComponentInfo
 struct PDF4QTLIBCORESHARED_EXPORT PDFContentColorSpace
 {
     /// The most components of a space (ISO 32000-2, 8.6.6.5: a DeviceN space has at most 32 colorants)
-    static constexpr size_t MAXIMUM_COMPONENTS = 32;
+    static constexpr size_t MAXIMUM_COMPONENTS = PDFColor::MAXIMUM_SIZE;
 
     PDFContentColorFamily family = PDFContentColorFamily::Unknown;
     QByteArray deviceSpace;                                             ///< "DeviceGray", "DeviceRGB" or "DeviceCMYK" (PDFContentColorValue::deviceSpace); empty otherwise

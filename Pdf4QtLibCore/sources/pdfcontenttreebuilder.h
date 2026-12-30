@@ -123,9 +123,8 @@ struct PDFContentBuildResult
 ///    also one, which names a stream again): above 512 MB the content is not read - the
 ///    container is empty and read-only, with an issue ContentSizeLimit (a container keeps every
 ///    byte of its content, and /Contents can name one stream any number of times);
-///  - the dash array of a state of a node: 128 elements, and a color of a state: 32 components
-///    (a DeviceN space has as many as the content names colorants). The content, in which
-///    a longer value is in effect (set by d, /D of gs, a color operator), is one Opaque node
+///  - the dash array of a state of a node: 128 elements. The content, in which
+///    a longer one is in effect (set by d, /D of gs), is one Opaque node
 ///    with an issue StateLimit, from the operation, which sets it - or from the outermost open
 ///    node around it -, up to the operation, after which the value is within the limit again and
 ///    every bracket opened in between is closed (the states are compared after every operation

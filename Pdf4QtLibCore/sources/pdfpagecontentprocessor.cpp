@@ -3600,9 +3600,14 @@ void PDFPageContentProcessor::operatorColorSetStrokingColorN()
         if (operandCount > 0)
         {
             PDFColorSpacePointer uncoloredColorSpace = patternColorSpace->getUncoloredPatternColorSpace();
-            PDFColor uncoloredPatternColor;
+            const size_t componentCount = operandCount - 1;
+            if (componentCount > PDFColor::MAXIMUM_SIZE)
+            {
+                throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Invalid color component count. Provided %1, the maximum is %2.").arg(componentCount).arg(PDFColor::MAXIMUM_SIZE));
+            }
 
-            for (size_t i = 0; i < operandCount - 1; ++i)
+            PDFColor uncoloredPatternColor;
+            for (size_t i = 0; i < componentCount; ++i)
             {
                 uncoloredPatternColor.push_back(readOperand<PDFReal>(i));
             }
@@ -3681,9 +3686,14 @@ void PDFPageContentProcessor::operatorColorSetFillingColorN()
         if (operandCount > 0)
         {
             PDFColorSpacePointer uncoloredColorSpace = patternColorSpace->getUncoloredPatternColorSpace();
-            PDFColor uncoloredPatternColor;
+            const size_t componentCount = operandCount - 1;
+            if (componentCount > PDFColor::MAXIMUM_SIZE)
+            {
+                throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Invalid color component count. Provided %1, the maximum is %2.").arg(componentCount).arg(PDFColor::MAXIMUM_SIZE));
+            }
 
-            for (size_t i = 0; i < operandCount - 1; ++i)
+            PDFColor uncoloredPatternColor;
+            for (size_t i = 0; i < componentCount; ++i)
             {
                 uncoloredPatternColor.push_back(readOperand<PDFReal>(i));
             }
@@ -5827,6 +5837,12 @@ PDFPageContentProcessor::PDFSoftMaskDefinition PDFPageContentProcessor::PDFSoftM
     }
 
     std::vector<PDFReal> backdropColor = loader.readNumberArrayFromDictionary(softMask, "BC");
+    if (backdropColor.size() > PDFColor::MAXIMUM_SIZE)
+    {
+        // As a color with a wrong number of components, the mask is used with the default one
+        processor->reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid backdrop color of soft mask - it has %1 components, the maximum is %2.").arg(backdropColor.size()).arg(PDFColor::MAXIMUM_SIZE));
+        backdropColor.clear();
+    }
     result.m_backdropColor = PDFAbstractColorSpace::convertToColor(backdropColor);
     if (result.m_backdropColor.empty() && result.m_transparencyGroup.colorSpacePointer)
     {

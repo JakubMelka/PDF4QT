@@ -1055,33 +1055,10 @@ private:
     ///          dictionary (the processor takes the page then)
     static PDFObject createInheritedResources(const PDFDocument* document, const PDFObject& pageResources, const PDFObject& callerResources);
 
-    /// The most components of a color of a state of a node (PDF_MAX_COLOR_COMPONENTS, the number
-    /// of colorants the library takes elsewhere, PDF 1.7 Annex C). A DeviceN space has as many
-    /// components as the content names colorants (/DeviceN with any number of names), and a
-    /// state keeps its colors by value: the components are copied with every new state and
-    /// compared after every operation, as the dash array was - the content, in which a longer
-    /// color is in effect, is an opaque node, as for MAXIMUM_DASH_LENGTH.
-    static constexpr size_t MAXIMUM_COLOR_COMPONENTS = PDF_MAX_COLOR_COMPONENTS;
-
     /// The state of the processor has a value, which the states of the nodes do not take: a dash
-    /// array longer than MAXIMUM_DASH_LENGTH, a color of more than MAXIMUM_COLOR_COMPONENTS
+    /// array longer than MAXIMUM_DASH_LENGTH. (A color has at most PDFColor::MAXIMUM_SIZE components,
+    /// the processor refuses the operator of a longer one.)
     static bool isStateOverLimit(const PDFPageContentProcessorState& state);
-
-    /// The stroking or the filling color has more than MAXIMUM_COLOR_COMPONENTS components
-    static bool isColorOverLimit(const PDFPageContentProcessorState& state);
-
-    /// The text of the issue and the reason of the opaque node of a state over its limit
-    static QString getStateLimitIssueText(const PDFPageContentProcessorState& state);
-    static QString getStateLimitReason(const PDFPageContentProcessorState& state);
-
-    /// The color, which stands for a color over the limit in a state: one component, which is not
-    /// a number - equal to no color (the components are compared by value), itself included, so
-    /// a node placed behind sets its own color (R-2). It is the state of a place only (the end
-    /// state behind an opaque node, the initial state of a form), never a value a node sets.
-    static PDFColor createColorMarker();
-
-    /// Replaces the colors over MAXIMUM_COLOR_COMPONENTS of a state by createColorMarker
-    static void replaceColorsOverLimit(PDFPageContentProcessorState& state);
 
     /// Makes the operation being finished the beginning of an opaque span: the state of the
     /// processor is over its limit since this operation (afterOperation calls it, before the
@@ -2308,49 +2285,12 @@ PDFObject PDFContentTreeBuilderProcessor::createInheritedResources(const PDFDocu
 
 bool PDFContentTreeBuilderProcessor::isStateOverLimit(const PDFPageContentProcessorState& state)
 {
-    return state.getLineDashPattern().getDashArray().size() > MAXIMUM_DASH_LENGTH || isColorOverLimit(state);
-}
-
-bool PDFContentTreeBuilderProcessor::isColorOverLimit(const PDFPageContentProcessorState& state)
-{
-    return state.getStrokeColorOriginal().size() > MAXIMUM_COLOR_COMPONENTS || state.getFillColorOriginal().size() > MAXIMUM_COLOR_COMPONENTS;
-}
-
-QString PDFContentTreeBuilderProcessor::getStateLimitIssueText(const PDFPageContentProcessorState& state)
-{
-    return isColorOverLimit(state) ? PDFTranslationContext::tr("A color has too many components.")
-                                   : PDFTranslationContext::tr("The dash pattern of a line has too many elements.");
-}
-
-QString PDFContentTreeBuilderProcessor::getStateLimitReason(const PDFPageContentProcessorState& state)
-{
-    return isColorOverLimit(state) ? PDFTranslationContext::tr("Content with a color of too many components")
-                                   : PDFTranslationContext::tr("Content with a dash pattern of too many elements");
-}
-
-PDFColor PDFContentTreeBuilderProcessor::createColorMarker()
-{
-    PDFColor marker;
-    marker.push_back(std::numeric_limits<PDFColorComponent>::quiet_NaN());
-    return marker;
-}
-
-void PDFContentTreeBuilderProcessor::replaceColorsOverLimit(PDFPageContentProcessorState& state)
-{
-    if (state.getStrokeColorOriginal().size() > MAXIMUM_COLOR_COMPONENTS)
-    {
-        state.setStrokeColor(state.getStrokeColor(), createColorMarker());
-    }
-    if (state.getFillColorOriginal().size() > MAXIMUM_COLOR_COMPONENTS)
-    {
-        state.setFillColor(state.getFillColor(), createColorMarker());
-    }
+    return state.getLineDashPattern().getDashArray().size() > MAXIMUM_DASH_LENGTH;
 }
 
 void PDFContentTreeBuilderProcessor::startCaptureForStateLimit()
 {
-    // The operation, which has brought the state over its limit, is d or gs, or a color operator
-    // (cs, scn, sc and their stroking twins): a state operator,
+    // The operation, which has brought the state over its limit, is d or gs: a state operator,
     // so it is the last operation of the open state run, or (with too many operands) the opaque
     // leaf of the operation. It is taken out of there and begins the opaque span. Q cannot bring
     // such a state back outside of an opaque span: the span, in which the state was set, does
@@ -2383,9 +2323,9 @@ void PDFContentTreeBuilderProcessor::startCaptureForStateLimit()
         return;
     }
 
-    addIssue(PDFContentIssue::Kind::StateLimit, getStateLimitIssueText(*getGraphicState()), true, index);
+    addIssue(PDFContentIssue::Kind::StateLimit, PDFTranslationContext::tr("The dash pattern of a line has too many elements."), true, index);
 
-    const QString reason = getStateLimitReason(*getGraphicState());
+    const QString reason = PDFTranslationContext::tr("Content with a dash pattern of too many elements");
     if (m_frames.size() > 1)
     {
         // Inside of open nodes: the span begins with the outermost of them, so that it holds
@@ -2405,9 +2345,9 @@ void PDFContentTreeBuilderProcessor::startCaptureBeforeOperation()
 {
     // The span takes what is open (the outermost open node, or the path under construction);
     // structureOperation adds the operation to it then
-    addIssue(PDFContentIssue::Kind::StateLimit, getStateLimitIssueText(*getGraphicState()), true, m_current.index);
+    addIssue(PDFContentIssue::Kind::StateLimit, PDFTranslationContext::tr("The dash pattern of a line has too many elements."), true, m_current.index);
 
-    const QString reason = getStateLimitReason(*getGraphicState());
+    const QString reason = PDFTranslationContext::tr("Content with a dash pattern of too many elements");
     if (m_frames.size() > 1)
     {
         startCaptureFromFrame(1, reason);
@@ -2452,9 +2392,6 @@ PDFContentResolvedStatePointer PDFContentTreeBuilderProcessor::createStateWithDa
         pattern.setDashOffset(marker);
         copy.setLineDashPattern(std::move(pattern));
     }
-
-    // A color of too many components: the marker of one not-a-number component (item 4 of PB0S3)
-    replaceColorsOverLimit(copy);
 
     copy.setTextMatrix(QTransform());
     copy.setTextLineMatrix(QTransform());
@@ -2504,13 +2441,8 @@ void PDFContentTreeBuilderProcessor::refreshResolvedState()
     if (isStateOverLimit(copy))
     {
         // Only the first state of a content can be made of such a state (the initial state of
-        // a form given by the caller): no state holds a value over the limit. A color has no
-        // short value of its own space: the marker, which equals no color
-        if (copy.getLineDashPattern().getDashArray().size() > MAXIMUM_DASH_LENGTH)
-        {
-            copy.setLineDashPattern(PDFLineDashPattern());
-        }
-        replaceColorsOverLimit(copy);
+        // a form given by the caller): no state holds a value over the limit
+        copy.setLineDashPattern(PDFLineDashPattern());
     }
     copy.setStateFlags(PDFPageContentProcessorState::StateUnchanged);
 

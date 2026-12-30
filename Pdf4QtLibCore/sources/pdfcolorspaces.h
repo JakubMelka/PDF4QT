@@ -23,7 +23,7 @@
 #ifndef PDFCOLORSPACES_H
 #define PDFCOLORSPACES_H
 
-#include "pdfflatarray.h"
+#include "pdfcolor.h"
 #include "pdffunction.h"
 #include "pdfobject.h"
 #include "pdfutils.h"
@@ -52,7 +52,6 @@ class PDFAbstractColorSpace;
 class PDFPatternColorSpace;
 class PDFRenderErrorReporter;
 
-using PDFColor = PDFFlatArray<PDFColorComponent, 4>;
 using PDFColorSpacePointer = QSharedPointer<PDFAbstractColorSpace>;
 using PDFColorBuffer = PDFBuffer<PDFColorComponent>;
 using PDFConstColorBuffer = PDFBuffer<const PDFColorComponent>;

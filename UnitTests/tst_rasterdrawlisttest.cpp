@@ -646,11 +646,11 @@ void RasterDrawListTest::invalidItems()
     const pdf::PDFColorSpacePointer gray = RasterTestTree::createSpace(RasterColorSpace::Model::Gray);
     const std::vector<Case> cases = {
         { "nothing", [](Scene&, Item&) { }, 0, 2 },
-        { "components of the fill", [](Scene&, Item& item) { item.fill.color = pdf::PDFColor(0.5f); }, 1, 1 },
-        { "components of the stroke", [](Scene&, Item& item) { item.strokePaint.color = pdf::PDFColor(0.5f, 0.5f, 0.5f, 0.5f); }, 1, 1 },
+        { "components of the fill", [](Scene&, Item& item) { item.fill.color = pdf::PDFRasterColor(0.5f); }, 1, 1 },
+        { "components of the stroke", [](Scene&, Item& item) { item.strokePaint.color = pdf::PDFRasterColor(0.5f, 0.5f, 0.5f, 0.5f); }, 1, 1 },
         { "no space", [](Scene&, Item& item) { item.fill.colorSpace.reset(); }, 1, 1 },
-        { "pattern", [](Scene&, Item& item) { item.fill.colorSpace = createSpace("/Pattern"); item.fill.color = pdf::PDFColor(); }, 1, 1 },
-        { "colorant None", [&gray](Scene&, Item& item) { item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", gray, nullptr)); item.fill.color = pdf::PDFColor(0.5f); }, 0, 2 },
+        { "pattern", [](Scene&, Item& item) { item.fill.colorSpace = createSpace("/Pattern"); item.fill.color = pdf::PDFRasterColor(); }, 1, 1 },
+        { "colorant None", [&gray](Scene&, Item& item) { item.fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", gray, nullptr)); item.fill.color = pdf::PDFRasterColor(0.5f); }, 0, 2 },
         { "path", [](Scene&, Item& item) { item.path.reset(); }, 0, 1 },
         { "clip behind the end", [](Scene& changed, Item& item) { item.state.clip = int(changed.clips.size()); }, 0, 2 },
         { "negative clip", [](Scene&, Item& item) { item.state.clip = -7; }, 0, 2 },
@@ -676,7 +676,7 @@ void RasterDrawListTest::invalidItems()
     // The colorant None as the fill leaves the stroke
     Scene changed = scene;
     getItem(changed, 0).fill.colorSpace.reset(new pdf::PDFSeparationColorSpace("None", gray, nullptr));
-    getItem(changed, 0).fill.color = pdf::PDFColor(0.5f);
+    getItem(changed, 0).fill.color = pdf::PDFRasterColor(0.5f);
     QVERIFY(!getElement(DrawList(changed, tree.createSettings()), 0).fill.isPainted);
 }
 
@@ -836,7 +836,7 @@ void RasterDrawListTest::colorsOfSpaces()
     struct Case
     {
         QByteArray space;
-        pdf::PDFColor color;
+        pdf::PDFRasterColor color;
         std::vector<double> cmyk;       ///< Empty: nothing is painted
     };
     const float infinity = std::numeric_limits<float>::infinity();
@@ -844,21 +844,21 @@ void RasterDrawListTest::colorsOfSpaces()
     const auto createFunction = [](const QByteArray& cmyk) { return "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [" + cmyk + "] >>"; };
     const QByteArray orange = "[/Separation /Orange /DeviceCMYK " + createFunction("0 0.5 1 0") + "]";
     const std::vector<Case> cases = {
-        { "/DeviceCMYK", pdf::PDFColor(0.1f, 0.2f, 0.3f, 0.4f), { 0.1, 0.2, 0.3, 0.4 } },
-        { "/DeviceCMYK", pdf::PDFColor(2.0f, -1.0f, 0.5f, 0.0f), { 1.0, 0.0, 0.5, 0.0 } },
-        { "/DeviceCMYK", pdf::PDFColor(nan, infinity, -infinity, 0.5f), { 0.0, 0.0, 0.0, 0.5 } },
-        { "/DeviceGray", pdf::PDFColor(0.25f), { 0.0, 0.0, 0.0, 0.75 } },
-        { "/DeviceRGB", pdf::PDFColor(1.0f, 0.0f, 0.0f), { 0.0, 1.0, 1.0, 0.0 } },
-        { orange, pdf::PDFColor(0.5f), { 0.0, 0.25, 0.5, 0.0 } },
-        { "[/Separation /Cyan /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFColor(0.5f), { 0.5, 0.0, 0.0, 0.0 } },
-        { "[/Separation /Black /DeviceCMYK " + createFunction("1 0 0 0") + "]", pdf::PDFColor(0.5f), { 0.0, 0.0, 0.0, 0.5 } },
-        { "[/Separation /All /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFColor(0.5f), { 0.5, 0.5, 0.5, 0.5 } },
-        { "[/Separation /None /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFColor(0.5f), { } },
-        { "[/DeviceN [/Yellow] /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFColor(0.5f), { 0.0, 0.0, 0.5, 0.0 } },
-        { "[/DeviceN [/Orange] /DeviceCMYK " + createFunction("0 0.5 1 0") + "]", pdf::PDFColor(0.5f), { 0.0, 0.25, 0.5, 0.0 } },
-        { "[/DeviceN [/None] /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFColor(0.5f), { } },
-        { "[/Indexed /DeviceCMYK 1 <00000000FF330033>]", pdf::PDFColor(1.0f), { 1.0, 0.2, 0.0, 0.2 } },
-        { "[/Indexed " + orange + " 1 <0033>]", pdf::PDFColor(1.0f), { 0.0, 0.1, 0.2, 0.0 } } };
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.1f, 0.2f, 0.3f, 0.4f), { 0.1, 0.2, 0.3, 0.4 } },
+        { "/DeviceCMYK", pdf::PDFRasterColor(2.0f, -1.0f, 0.5f, 0.0f), { 1.0, 0.0, 0.5, 0.0 } },
+        { "/DeviceCMYK", pdf::PDFRasterColor(nan, infinity, -infinity, 0.5f), { 0.0, 0.0, 0.0, 0.5 } },
+        { "/DeviceGray", pdf::PDFRasterColor(0.25f), { 0.0, 0.0, 0.0, 0.75 } },
+        { "/DeviceRGB", pdf::PDFRasterColor(1.0f, 0.0f, 0.0f), { 0.0, 1.0, 1.0, 0.0 } },
+        { orange, pdf::PDFRasterColor(0.5f), { 0.0, 0.25, 0.5, 0.0 } },
+        { "[/Separation /Cyan /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFRasterColor(0.5f), { 0.5, 0.0, 0.0, 0.0 } },
+        { "[/Separation /Black /DeviceCMYK " + createFunction("1 0 0 0") + "]", pdf::PDFRasterColor(0.5f), { 0.0, 0.0, 0.0, 0.5 } },
+        { "[/Separation /All /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFRasterColor(0.5f), { 0.5, 0.5, 0.5, 0.5 } },
+        { "[/Separation /None /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFRasterColor(0.5f), { } },
+        { "[/DeviceN [/Yellow] /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFRasterColor(0.5f), { 0.0, 0.0, 0.5, 0.0 } },
+        { "[/DeviceN [/Orange] /DeviceCMYK " + createFunction("0 0.5 1 0") + "]", pdf::PDFRasterColor(0.5f), { 0.0, 0.25, 0.5, 0.0 } },
+        { "[/DeviceN [/None] /DeviceCMYK " + createFunction("0 0 0 1") + "]", pdf::PDFRasterColor(0.5f), { } },
+        { "[/Indexed /DeviceCMYK 1 <00000000FF330033>]", pdf::PDFRasterColor(1.0f), { 1.0, 0.2, 0.0, 0.2 } },
+        { "[/Indexed " + orange + " 1 <0033>]", pdf::PDFRasterColor(1.0f), { 0.0, 0.1, 0.2, 0.0 } } };
     for (const Case& testCase : cases)
     {
         for (const bool isStroke : { false, true })
@@ -913,20 +913,20 @@ void RasterDrawListTest::overprintedComponents()
     struct Case
     {
         QByteArray space;
-        pdf::PDFColor color;
+        pdf::PDFRasterColor color;
         int mode;
         bool isPartial;
     };
     const std::vector<Case> cases = {
-        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFColor(0.5f), 0, true },
-        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFColor(0.5f), 1, true },
-        { "[/DeviceN [/Black] /DeviceCMYK " + function + "]", pdf::PDFColor(0.5f), 0, true },
-        { "[/Separation /Orange /DeviceCMYK " + function + "]", pdf::PDFColor(0.5f), 1, false },
-        { "[/Separation /All /DeviceCMYK " + function + "]", pdf::PDFColor(0.5f), 1, false },
-        { "/DeviceCMYK", pdf::PDFColor(0.5f, 0.0f, 0.5f, 0.5f), 1, true },
-        { "/DeviceCMYK", pdf::PDFColor(0.5f, 0.0f, 0.5f, 0.5f), 0, false },
-        { "/DeviceCMYK", pdf::PDFColor(0.5f, 0.1f, 0.5f, 0.5f), 1, false },
-        { "/DeviceGray", pdf::PDFColor(0.5f), 1, false } };
+        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, true },
+        { "[/Separation /Cyan /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, true },
+        { "[/DeviceN [/Black] /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 0, true },
+        { "[/Separation /Orange /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, false },
+        { "[/Separation /All /DeviceCMYK " + function + "]", pdf::PDFRasterColor(0.5f), 1, false },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 1, true },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.0f, 0.5f, 0.5f), 0, false },
+        { "/DeviceCMYK", pdf::PDFRasterColor(0.5f, 0.1f, 0.5f, 0.5f), 1, false },
+        { "/DeviceGray", pdf::PDFRasterColor(0.5f), 1, false } };
     for (const Case& testCase : cases)
     {
         for (int kind = 0; kind < 16; ++kind)

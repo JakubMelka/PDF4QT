@@ -249,6 +249,8 @@ private Q_SLOTS:
     void resolveIndexed();
     void resolveSeparation();
     void resolveDeviceN();
+    void resolveColorantLimit_data();
+    void resolveColorantLimit();
     void resolveRefusals();
     void checkClamps();
     void listOrder();
@@ -924,6 +926,63 @@ void ContentColorTest::resolveDeviceN()
     QCOMPARE(space.label, QStringLiteral("Cyan, Orange"));
     QCOMPARE(space.baseFamily, Family::DeviceCMYK);
     QCOMPARE(PDFContentColor::createInitial(space).components, std::vector<PDFReal>({ 1.0, 1.0 }));
+}
+
+void ContentColorTest::resolveColorantLimit_data()
+{
+    QTest::addColumn<int>("count");
+    QTest::newRow("31") << 31;
+    QTest::newRow("32") << 32;
+    QTest::newRow("33") << 33;
+}
+
+void ContentColorTest::resolveColorantLimit()
+{
+    // A color has at most 32 components (PDFColor): a space with more colorants cannot be read, also inside of another space
+    QFETCH(int, count);
+
+    std::vector<PDFObject> names;
+    std::vector<PDFReal> domain;
+    QByteArray program = "{";
+    for (int i = 0; i < count; ++i)
+    {
+        names.push_back(PDFObject::createName("C" + QByteArray::number(i)));
+        domain.push_back(0.0);
+        domain.push_back(1.0);
+        program += i > 0 ? " pop" : "";
+    }
+
+    PDFObject deviceN;
+    const PDFDocument document = Documents::createDocument("0 0 10 10 re f", [&](PDFDocumentBuilder* builder)
+    {
+        const PDFObject function = Documents::addStreamObject(builder, { { "FunctionType", PDFObject::createInteger(4) },
+                                                                        { "Domain", Documents::createNumberArrayObject(domain) },
+                                                                        { "Range", Documents::createNumberArrayObject({ 0.0, 1.0 }) } }, program + " }");
+        deviceN = Documents::createArrayObject({ PDFObject::createName("DeviceN"), Documents::createArrayObject(names), PDFObject::createName("DeviceGray"), function });
+        return PDFDictionaryBuilder();
+    });
+    ContentColorFixture fixture(document);
+    QVERIFY(fixture.page().isValid());
+
+    const PDFObject indexed = Documents::createArrayObject({ PDFObject::createName("Indexed"), deviceN, PDFObject::createInteger(0), PDFObject::createString(QByteArray(count, '\x00')) });
+    QString errorText;
+    const std::optional<PDFContentColorSpace> space = PDFContentColorSpaces::resolve(fixture.session(), deviceN, &errorText);
+    QCOMPARE(PDFContentColorSpaces::resolve(fixture.session(), indexed, nullptr).has_value(), count <= 32);
+    QCOMPARE(space.has_value(), count <= 32);
+    if (!space)
+    {
+        QCOMPARE(errorText, QStringLiteral("The color space cannot be read."));
+        return;
+    }
+
+    // The gray is the first tint, all other ones are arbitrary
+    PDFContentColor color = PDFContentColor::createInitial(*space);
+    QCOMPARE(color.components, std::vector<PDFReal>(size_t(count), 1.0));
+    color.components.front() = 0.0;
+    const QColor displayColor = PDFContentColorSpaces::getDisplayColor(fixture.session(), color, RenderingIntent::RelativeColorimetric);
+    QCOMPARE(displayColor.rgb(), qRgb(0, 0, 0));
+    color.components.push_back(1.0);
+    QVERIFY(!PDFContentColorSpaces::getDisplayColor(fixture.session(), color, RenderingIntent::RelativeColorimetric).isValid());
 }
 
 void ContentColorTest::resolveRefusals()

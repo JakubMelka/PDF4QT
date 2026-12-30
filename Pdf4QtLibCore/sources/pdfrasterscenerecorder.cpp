@@ -161,12 +161,16 @@ public:
     /// Largest component of a color. It is far out of the range of every color space, so a larger one has the same color.
     static constexpr PDFColorComponent MAXIMUM_COLOR_COMPONENT = 1.0e6f;
 
-    static PDFColor getColor(const PDFColor& color)
+    /// Returns the limited components of the color
+    /// \tparam Color PDFColor or PDFRasterColor
+    template<typename Color>
+    static Color getColor(const PDFColor& color)
     {
-        PDFColor result = color;
-        for (size_t i = 0; i < result.size(); ++i)
+        Color result;
+        result.resize(color.size());
+        for (size_t i = 0; i < color.size(); ++i)
         {
-            result[i] = qBound(-MAXIMUM_COLOR_COMPONENT, result[i], MAXIMUM_COLOR_COMPONENT);
+            result[i] = qBound(-MAXIMUM_COLOR_COMPONENT, color[i], MAXIMUM_COLOR_COMPONENT);
         }
         return result;
     }
@@ -534,7 +538,7 @@ PDFRasterPaint PDFRasterSceneRecorder::createPaint(bool isStroke)
         {
             paint.type = PDFRasterPaint::Type::Color;
             paint.colorSpace = colorSpace;
-            paint.color = PDFRasterSceneRecorderHelper::getColor(isStroke ? state.getStrokeColorOriginal() : state.getFillColorOriginal());
+            paint.color = PDFRasterSceneRecorderHelper::getColor<PDFRasterColor>(isStroke ? state.getStrokeColorOriginal() : state.getFillColorOriginal());
         }
         return paint;
     }
@@ -1416,7 +1420,7 @@ int PDFRasterSceneRecorder::recordSoftMask(const PDFPageContentProcessorState& s
     {
         if (definition.getBackdropColor().size() == level.group.colorSpace->getColorComponentCount())
         {
-            softMask.backdrop = PDFRasterSceneRecorderHelper::getColor(definition.getBackdropColor());
+            softMask.backdrop = PDFRasterSceneRecorderHelper::getColor<PDFColor>(definition.getBackdropColor());
         }
         else
         {

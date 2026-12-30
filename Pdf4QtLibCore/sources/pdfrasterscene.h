@@ -26,6 +26,7 @@
 #include "pdfglobal.h"
 #include "pdfblendfunction.h"
 #include "pdfcolorspaces.h"
+#include "pdfflatarray.h"
 #include "pdffunction.h"
 #include "pdfimage.h"
 #include "pdfpagecontentprocessor.h"
@@ -82,6 +83,10 @@ struct PDFRasterStroke
     bool isFilledToo = false;
 };
 
+/// Components of a color of the scene. PDFColor has room for the components of every color space, a scene of a large page would
+/// be half as large again with it (two paints in each item).
+using PDFRasterColor = PDFFlatArray<PDFColorComponent, 4>;
+
 /// What an area is painted with
 struct PDFRasterPaint
 {
@@ -95,7 +100,7 @@ struct PDFRasterPaint
 
     Type type = Type::None;
     PDFColorSpacePointer colorSpace;    ///< Color: the original color space, never a pattern
-    PDFColor color;                     ///< Color: the original components
+    PDFRasterColor color;               ///< Color: the original components
     int pattern = -1;                   ///< Shading, Tiling: the index
 };
 

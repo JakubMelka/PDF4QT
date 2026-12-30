@@ -971,6 +971,11 @@ PDFColorSpacePointer PDFAbstractColorSpace::createDeviceColorSpaceByName(const P
 
 PDFColor PDFAbstractColorSpace::convertToColor(const std::vector<PDFReal>& components)
 {
+    if (components.size() > PDFColor::MAXIMUM_SIZE)
+    {
+        throw PDFException(PDFTranslationContext::tr("Invalid number of color components. A color has at most %1 components, actual number is %2.").arg(PDFColor::MAXIMUM_SIZE).arg(components.size()));
+    }
+
     PDFColor result;
 
     for (PDFReal component : components)
@@ -2798,6 +2803,13 @@ PDFColorSpacePointer PDFDeviceNColorSpace::createDeviceNColorSpace(const PDFDict
     if (colorantNames.empty())
     {
         throw PDFException(PDFTranslationContext::tr("Invalid colorants for DeviceN color space."));
+    }
+
+    // Every other color space has at most four components, so no color space has more than PDFColor::MAXIMUM_SIZE of them
+    // (also a common limit of implementations, ISO 32000-2, Annex C)
+    if (colorantNames.size() > PDFColor::MAXIMUM_SIZE)
+    {
+        throw PDFException(PDFTranslationContext::tr("DeviceN color space has too many colorants (%1), at most %2 are supported.").arg(colorantNames.size()).arg(PDFColor::MAXIMUM_SIZE));
     }
 
     std::vector<ColorantInfo> colorants;
