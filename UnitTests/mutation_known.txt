@@ -978,3 +978,35 @@ ed88a9acb196 left -> right: only the speed: more parts are visited or more pixel
 90857543649a 1 -> 2: only more pixels are tested by the samples, with the same result
 c8b58a8e30cc bottom < tile.top() -> false: only the speed: more parts are visited or more pixels are tested than needed
 17f255d839e2 0 -> 1: one cell more or less at the limit
+
+# pdfrastersoftmask.cpp
+4d77549dff72 0 -> 1: only the speed of the table, a value found in it has the whole color compared
+32479037d3f6 ^ -> |: only the speed of the table, a value found in it has the whole color compared
+43530c54fac3 0x9E3779B1u -> 2654435760u: only the speed of the table, a value found in it has the whole color compared
+6f0f3b30286b 0x9E3779B1u -> 2654435762u: only the speed of the table, a value found in it has the whole color compared
+14868903fad0 32 -> 33: only the speed of the table, a value found in it has the whole color compared
+7c3f95efef02 * -> /: the entries of the table use the same places, the whole color is compared and the value is computed again; only the speed
+22c33314d91b 1.0f -> 1.1f: any number below 0 is no value of the function
+f36d5831bacb - -> (nothing): the value 1 is computed again each time, only the speed
+4c68ca112768 1.0f -> 0.9f: any number below 0 is no value of the function
+70d02430eb60 break -> (nothing): the last break of the switch
+b7344fb4eb8d < -> <=: one row more than the area, in the working memory after it; nobody reads it
+925abe9d374b < -> <=: the pixel after the row, the next row writes it again; nobody reads the one after the last row
+fb454100b3a9 memory.release(mark) -> (nothing): the caller releases the memory
+c9dab1394b7b + -> -: only a working row; the plane before it (the ones) is not read any more
+7b95e074a034 memory.release(mark) -> (nothing): the caller releases the memory
+82767f72e13e 2 -> 3: more memory than needed
+2b9a0825ec97 0 -> 1: all pixels of the row have the same color
+0f3958c14016 0.0 -> 1.0: the function writes it
+38a700465769 0.0 -> 1.0: the function writes it
+714775c83935 < -> <=: the working memory after the used part, a page of gray or RGB has a free place there; for CMYK only a check of memory sees it
+ec83feb730dc !nestedRenderer.isInside(plane.area, offset) -> true: the planes are cleared also when it is not needed, only the speed
+6b4b88f8f69c m_drawList->getGroup(0).isBackdropUsed -> true: the group reads the initial backdrop only when isBackdropUsed is set
+e5c7504be6e4 < -> <=: the plane of the first spot ink, a soft mask has no inks
+78d78430c733 m_backdrop[i] != 0.0f -> true: a plane of zeros is the same as none, only the speed
+655ff8f345ed 1.0f -> 1.1f: the alpha is over 1 at most by the rounding
+07dc9b4142d5 m_transferFunction -> true: getTransferred returns the value itself without a function
+78f342f66d47 < -> <=: the group 0 is that of the page, no recorded mask has it
+0cbf0ef8112d softMask.group < 0 -> false: a negative number is over the count of the groups as size_t
+c2cf3eba5f00 0 -> 1: the group 0 is that of the page, no recorded mask has it
+81ca16bc5252 isLuminosity -> true: the alpha of a group does not depend on its backdrop
