@@ -38,6 +38,7 @@
 #include <QTransform>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -153,6 +154,10 @@ public:
     /// Is there a pixel whose object alpha is under its shape?
     virtual bool hasAlpha() const = 0;
 
+    /// Pixels of the page that can be painted, for the whole page and never for a drawn part of it; the shape of the others is 0.
+    /// The objects are cut by it. An empty rectangle: the source paints nothing.
+    virtual QRect getBounds() const;
+
     /// Working memory of \p getRows in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
 
@@ -180,6 +185,9 @@ public:
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterSourceFactory
 {
 public:
+    /// Adds an error to PDFRasterDrawList::getErrors, equal messages only once
+    using ErrorFunction = std::function<void(RenderErrorType type, const QString& message)>;
+
     struct Request
     {
         const PDFRasterScene* scene = nullptr;
@@ -188,6 +196,7 @@ public:
         PDFColorSpacePointer colorSpace;            ///< Blending space of the group with the item
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
         std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
+        ErrorFunction reportError;                  ///< For the errors of the preparation, never empty
     };
 
     struct MaskRequest
@@ -196,6 +205,7 @@ public:
         int softMask = -1;
         const PDFRasterDrawListSettings* settings = nullptr;
         std::shared_ptr<const PDFRasterClips> clips;
+        ErrorFunction reportError;
     };
 
     PDFRasterSourceFactory() = default;
@@ -203,7 +213,8 @@ public:
     PDFRasterSourceFactory(const PDFRasterSourceFactory&) = delete;
     PDFRasterSourceFactory& operator=(const PDFRasterSourceFactory&) = delete;
 
-    /// Creates the source of the colors of an image, a shading or a pattern; nullptr, if it is not implemented
+    /// Creates the source of the colors of an image, a shading or a pattern; nullptr, if it is not implemented. The source of a shading
+    /// is used for all objects painted by it in groups with the same blending spaces, so it must not depend on the item.
     virtual std::shared_ptr<const PDFRasterSource> createSource(const Request& request) const = 0;
 
     /// Creates a soft mask of the scene; nullptr, if it is not implemented
