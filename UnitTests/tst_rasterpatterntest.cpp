@@ -158,6 +158,7 @@ private slots:
     void isolatedKnockoutGroup();
     void movedCells_data();
     void movedCells();
+    void masksOfMovedCells();
     void areaInCells();
     void cellsOverPage();
     void movedText();
@@ -884,6 +885,32 @@ void RasterPatternTest::movedCells()
     QCOMPARE(factory.drawnCount == 1, isPeriod);
     // A source that cannot be moved never gets a vector
     QVERIFY(isMovable || std::all_of(factory.offsets.cbegin(), factory.offsets.cend(), [](const QPointF& offset) { return offset == QPointF(); }));
+}
+
+void RasterPatternTest::masksOfMovedCells()
+{
+    // The source of colors is in the soft mask of the object in the cell. When it cannot be moved, neither the mask nor the cell can: they are prepared for
+    // each place, and the picture is the same.
+    RasterTestTreeMask mask;
+    mask.group = Node::group(true, false, { Node::fill(QRectF(2, 2, 14, 14), red()) }).withSpace(Model::RGB);
+    const RasterTestTree tree = createTree(QSize(100, 50), createTiling(QRectF(0, 0, 18, 18), 20.37, 20.37, { Node::fill(QRectF(0, 0, 18, 18), blue()).withMask(mask) }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    setSource(getItem(scene, scene.softMasks.back().group, 0));
+    std::vector<RasterTestTree::Image> images;
+    for (const bool isMovable : { true, false })
+    {
+        RasterPatternTestFactory factory;
+        factory.isMovable = isMovable;
+        Settings settings = tree.createSettings();
+        settings.sourceFactory = &factory;
+        images.push_back(drawScene(scene, settings));
+        QVERIFY(images.back().errors.isEmpty());
+        QCOMPARE(factory.sourceCount, isMovable ? 1 : 16);
+        QCOMPARE(std::all_of(factory.offsets.cbegin(), factory.offsets.cend(), [](const QPointF& offset) { return offset == QPointF(); }), !isMovable);
+    }
+    const QString failure = compareImages(images[0], images[1], 100, 1e-5);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    QVERIFY(getValue(images[0], 100, 8, 8, 3) > 0.1);
 }
 
 void RasterPatternTest::areaInCells()
