@@ -338,10 +338,7 @@ void RasterSoftMaskTest::randomPages_data()
     QTest::addColumn<int>("set");
     for (int i = 0; i < int(RasterSceneOptions::getRandomSets().size()); ++i)
     {
-        if (RasterSceneOptions::getRandomSets()[size_t(i)].pageSpace.isDevice() || RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
-        {
-            QTest::addRow("set %d", i) << i;
-        }
+        QTest::addRow("set %d", i) << i;
     }
 }
 
@@ -450,7 +447,7 @@ void RasterSoftMaskTest::luminosityOfCalibratedSpaces()
 void RasterSoftMaskTest::luminosityOfProfile()
 {
     // ICCBased: Y by the profile. Gray with the gamma 2: 0.5 ^ 2. RGB with the primaries of sRGB and the gamma 1: the weights are near to 0.2126,
-    // 0.7152, 0.0722 (the profile has them adapted to D50), far from 0.30, 0.59, 0.11 of the device space.
+    // 0.7152, 0.0722 (the profile has them adapted to D50), far from 0.30, 0.59, 0.11 of the device space. LittleCMS gives them exactly.
     const pdf::PDFCMSPointer cms = RasterTestDrawer::createColorManagement(pdf::PDFDocument(), RasterTestDrawOptions::ColorManagement::LittleCms);
     double alpha = getMaskedAlpha(createProfileSpace(RasterTestProfiles::createGray(2.0), 1), { 0.5f }, cms);
     QVERIFY2(std::abs(alpha - 0.25) < 1e-3, qPrintable(QString::number(alpha)));
@@ -460,6 +457,16 @@ void RasterSoftMaskTest::luminosityOfProfile()
     {
         alpha = getMaskedAlpha(rgb, { color[0], color[1], color[2] }, cms);
         QVERIFY2(std::abs(alpha - RasterTestProfiles::getSrgbLuminosity(double(color[0]), double(color[1]), double(color[2]))) < 0.015, qPrintable(QString::number(alpha)));
+        const double expected = RasterScene::getProfileLuminosity({ double(color[0]), double(color[1]), double(color[2]) }, RasterColorSpace::cie(RasterColorSpace::Model::RGB, "rgb"));
+        QVERIFY2(std::abs(alpha - expected) < 1e-5, qPrintable(QString("%1 %2").arg(alpha).arg(expected)));
+    }
+
+    const pdf::PDFColorSpacePointer cmyk = createProfileSpace(RasterTestProfiles::createCmyk(), 4);
+    for (const std::array<float, 4>& color : { std::array<float, 4>{ 0.0f, 0.0f, 0.0f, 0.0f }, std::array<float, 4>{ 0.9f, 0.1f, 0.3f, 0.0f }, std::array<float, 4>{ 0.0f, 0.6f, 0.2f, 0.97f } })
+    {
+        alpha = getMaskedAlpha(cmyk, { color[0], color[1], color[2], color[3] }, cms);
+        const double expected = RasterScene::getProfileLuminosity({ double(color[0]), double(color[1]), double(color[2]), double(color[3]) }, RasterColorSpace::cie(RasterColorSpace::Model::CMYK, "cmyk"));
+        QVERIFY2(std::abs(alpha - expected) < 1e-5, qPrintable(QString("%1 %2").arg(alpha).arg(expected)));
     }
 
     // White is 1 and black 0; without a profile manager it is the device space with the same components

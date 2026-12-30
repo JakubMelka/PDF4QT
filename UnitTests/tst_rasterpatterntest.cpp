@@ -161,6 +161,7 @@ private slots:
     void depthLimit();
     void cycle();
     void workLimit();
+    void workOfPixels();
     void nestedWork();
     void placeLimit();
     void canceledPreparation();
@@ -312,10 +313,7 @@ void RasterPatternTest::randomPages_data()
     QTest::addColumn<int>("set");
     for (int i = 0; i < int(RasterSceneOptions::getRandomSets().size()); ++i)
     {
-        if (RasterSceneOptions::getRandomSets()[size_t(i)].pageSpace.isDevice() || RasterSceneOptions::getRandomSets()[size_t(i)].inkCount == 0)
-        {
-            QTest::addRow("set %d", i) << i;
-        }
+        QTest::addRow("set %d", i) << i;
     }
 }
 
@@ -942,6 +940,38 @@ void RasterPatternTest::workLimit()
     settings = tree.createSettings();
     settings.maximumWork = 1 << 20;
     QCOMPARE(tree.draw(settings).errors.size(), 1);
+}
+
+void RasterPatternTest::workOfPixels()
+{
+    // Cells of 200 x 200 pixels with the steps 7.3 (no period): (300 / 7.3 + 200 / 7.3) ^ 2 of them with 39 x 1024 pixels, one element and itself.
+    // A small file must not paint each pixel thousands of times without a limit.
+    const RasterTestTree tree = createTree(QSize(300, 300), createTiling(QRectF(0, 0, 200, 200), 7.3, 7.3, { Node::fill(QRectF(0, 0, 200, 200), red()) }));
+    RasterPatternTestFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.shortcuts.setFlag(Settings::RepeatCells, false);
+    const pdf::PDFRasterScene scene = tree.createScene();
+    QVERIFY(pdf::PDFRasterDrawList(scene, settings).isValid());
+    const double cellCount = std::pow(500.0 / 7.3, 2.0) + 1.0;
+    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), qint64(cellCount * (39 + 3)));
+    // Only the pixels of the object count: 100 x 100 are 9 x 1024
+    const double smallCount = std::pow(300.0 / 7.3, 2.0) + 1.0;
+    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 100, 100)), qint64(smallCount * (9 + 3)));
+
+    // The cells larger than the picture too: 4 visible places, each is the whole picture (87 x 1024 pixels)
+    const RasterTestTree largeTree = createTree(QSize(300, 300), createTiling(QRectF(0, 0, 1000, 1000), 1000, 1000, { Node::fill(QRectF(0, 0, 1000, 1000), red()) }, QPointF(100, 100)));
+    factory.tilingSources.clear();
+    QVERIFY(pdf::PDFRasterDrawList(largeTree.createScene(), settings).isValid());
+    const double placeCount = std::pow(1300.0 / 1000.0, 2.0) + 1.0;
+    QCOMPARE(factory.tilingSources.front()->getWork(QRect(0, 0, 300, 300)), qint64(placeCount * (87 + 3)));
+
+    // An hour of the drawing is refused at once
+    const RasterTestTree hostileTree = createTree(QSize(3000, 3000), createTiling(QRectF(0, 0, 2990, 2990), 11.3, 11.3, { Node::fill(QRectF(0, 0, 2990, 2990), red()) }));
+    settings = hostileTree.createSettings();
+    const pdf::PDFRasterDrawList drawList(hostileTree.createScene(), settings);
+    QCOMPARE(drawList.getElementCount(), 0);
+    QCOMPARE(drawList.getErrors().size(), 1);
 }
 
 void RasterPatternTest::nestedWork()

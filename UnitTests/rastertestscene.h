@@ -196,6 +196,14 @@ struct RasterScene
     /// The profiles of the CIE-based spaces: "gray", "rgb" and "cmyk" are the profiles of RasterTestProfiles (gamma 1)
     static QByteArray createProfile(const RasterColorSpace& space);
 
+    /// The conversion on a page with profiles (RasterTestDrawOptions::ColorManagement::LittleCms) by LittleCMS directly, in floats without its
+    /// tables and its cache. The device spaces have the profiles of the color management: sRGB, a gray of the gamma 2.2 with the white of 6500 K,
+    /// and "cmyk". DeviceGray is only the black ink (10.4.2.3).
+    static RasterColorValues convertByProfiles(const RasterColorValues& values, const RasterColorSpace& from, const RasterColorSpace& to);
+
+    /// The luminosity of a color of a space with a profile: Y of its XYZ in the connection space of the profiles (11.5.3), by LittleCMS too
+    static double getProfileLuminosity(const RasterColorValues& values, const RasterColorSpace& space);
+
     /// The spot inks used by the scene in the order of their first use, without the process colorants
     std::vector<QByteArray> getInks() const;
 

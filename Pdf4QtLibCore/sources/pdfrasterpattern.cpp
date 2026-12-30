@@ -360,6 +360,10 @@ private:
     /// \returns false, if there are too many of them
     bool createCells(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling, const QTransform& toDevice);
 
+    /// The work of the drawing of the cells in an area, as PDFRasterDrawList::getWork. The pixels count too: overlapping cells can paint each
+    /// pixel thousands of times.
+    double getDrawingWork(const QSizeF& area) const;
+
     /// Finds what the prepared cells have in common, and leaves out the empty ones
     void summarizeCells();
     void createPeriod(const PDFRasterDrawListSettings& settings);
@@ -435,7 +439,7 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
     {
         // The pattern is not repeated, if its cells depend on the backdrop. A period with too many cells is not better than the drawing.
         constexpr double MAXIMUM_WORK = 1 << 20;
-        const double work = m_lattice.getCellCount(QSizeF(m_period.width, m_period.height)) * (double(m_cellWork) + 1.0);
+        const double work = getDrawingWork(QSizeF(m_period.width, m_period.height));
         if (m_isBackdropUsed || work > MAXIMUM_WORK)
         {
             m_period = PDFRasterLattice::Period();
@@ -532,6 +536,16 @@ bool PDFRasterTilingSource::createCells(const PDFRasterSourceFactory::Request& r
     return isValid;
 }
 
+double PDFRasterTilingSource::getDrawingWork(const QSizeF& area) const
+{
+    // Pixels painted in about the same time as an element without its pixels
+    constexpr double PIXEL_COUNT = 1024.0;
+
+    const double cellCount = m_isMoved ? m_lattice.getCellCount(area) : std::min(m_lattice.getCellCount(area), double(m_cells.size()));
+    const QSizeF cellSize = m_lattice.getDeviceBox().size().boundedTo(area);
+    return cellCount * (double(m_cellWork) + 1.0 + std::floor(cellSize.width() * cellSize.height() / PIXEL_COUNT));
+}
+
 qint64 PDFRasterTilingSource::getWork(const QRect& bounds) const
 {
     if (m_cells.empty() || m_period.width > 0)
@@ -540,8 +554,7 @@ qint64 PDFRasterTilingSource::getWork(const QRect& bounds) const
     }
 
     constexpr double MAXIMUM_WORK = 1.0e18;
-    const double cellCount = m_isMoved ? m_lattice.getCellCount(bounds.size()) : std::min(m_lattice.getCellCount(bounds.size()), double(m_cells.size()));
-    return qint64(std::min(cellCount * (double(m_cellWork) + 1.0), MAXIMUM_WORK));
+    return qint64(std::min(getDrawingWork(bounds.size()), MAXIMUM_WORK));
 }
 
 qint64 PDFRasterTilingSource::getMemorySize(int tileSize) const

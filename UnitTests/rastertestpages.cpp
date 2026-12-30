@@ -36,8 +36,10 @@
 #include "pdfparser.h"
 #include "pdfrenderer.h"
 
+#include <QFile>
 #include <QImage>
 #include <QPainter>
+#include <QTemporaryDir>
 #include <QtMath>
 
 #include <lcms2.h>
@@ -950,10 +952,37 @@ pdf::PDFCMSPointer RasterTestDrawer::createColorManagement(const pdf::PDFDocumen
         return pdf::PDFCMSPointer(new pdf::PDFCMSGeneric());
     }
 
+    // The folder of the settings has the profile of DeviceCMYK
+    static const QString profileName = "pdf4qt-test-cmyk.icc";
+    static const std::unique_ptr<const QTemporaryDir> profileDirectory = []()
+    {
+        std::unique_ptr<QTemporaryDir> directory = std::make_unique<QTemporaryDir>();
+        QFile file(directory->filePath(profileName));
+        const QByteArray profile = RasterTestProfiles::createCmyk();
+        if (!file.open(QFile::WriteOnly) || file.write(profile) != profile.size())
+        {
+            throw std::runtime_error("the profile of the tests cannot be written");
+        }
+        return directory;
+    }();
+
     pdf::PDFCMSManager manager(nullptr);
     manager.setDocument(&document);
-    pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+    pdf::PDFCMSSettings settings;
+    settings.profileDirectory = profileDirectory->path();
+    manager.setSettings(settings);
+    settings = manager.getDefaultSettings();
     settings.system = pdf::PDFCMSSettings::System::LittleCMS2;
+    settings.profileDirectory = profileDirectory->path();
+
+    // The profiles installed in the system can be before it
+    const pdf::PDFColorProfileIdentifiers profiles = manager.getCMYKProfiles();
+    const auto it = std::find_if(profiles.cbegin(), profiles.cend(), [](const pdf::PDFColorProfileIdentifier& identifier) { return identifier.id.endsWith(profileName); });
+    if (it == profiles.cend())
+    {
+        throw std::runtime_error("the color management does not have the profile of the tests");
+    }
+    settings.deviceCMYK = it->id;
     manager.setSettings(settings);
     return manager.getCurrentCMS();
 }
