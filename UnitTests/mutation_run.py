@@ -41,14 +41,32 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --list           print the mutations, run nothing
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
+    --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
+    --group N        the most mutations in a group (default 8)
+    --alone          no groups: each mutation runs all the tests alone. With --repeat grouped, the survivors found in a group.
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
 and runs the tests. The first failure ends them. The functions of a test, which have found the mutations of the near lines, are run
-first. A test without an answer for 5 times its usual time has found the mutation too.
+first. A test without an answer for 5 times its usual time has found the mutation too (it gets more, when other programs take the
+processor).
 
-Every mutation has one line in results.jsonl with a key made of the text of its line, so a result stays valid, when another place of the
-source is changed. The results: killed (with the test), timeout; survived; equivalent = the same object code; broken = it
-cannot be compiled, it is not counted. mutation_known.txt beside this script has the survivors judged by a man: "<key> <reason>".
+The survivors are a small part of the mutations, but they need the most of the time, because all the tests have to pass. So there are two
+passes:
+
+1. One program has up to 24 mutations, each of them in its own copy of its function (or a value of a member with a condition), and a
+   variable of the environment says, which one is on. Each mutation runs alone against the quick functions of the tests and those known to find the near lines.
+2. What is left is put into groups of mutations that have nothing in common (Source.is_related). One program with the whole group runs
+   the rest of the tests. When it passes, all of the group survived. When a function of the tests fails, the group is halved with
+   this function down to the mutation that fails alone, and the others go to another group.
+
+So "killed" is always said of a mutation alone. Two mutations of a group could hide each other: the worst result is a survivor too much,
+which a person looks at. A mutation, which cannot be switched (a constexpr function or constant, the arguments of a function), is
+compiled alone, in the second pass with its group.
+
+Every mutation has a line in results.jsonl with a key made of its function and of the text of its line, so a result stays valid, when
+another place of the source is changed. The results: killed (with the test), timeout; survived (with the size of the group);
+equivalent = the same object code; broken = it cannot be compiled, it is not counted; quick = only the quick functions have passed, the
+next run goes on. mutation_known.txt beside this script has the survivors judged by a man: "<key> <reason>".
 """
 
 import argparse
@@ -69,22 +87,35 @@ import sys
 import threading
 import time
 
-# Tests of the sources; the quick ones and those written for the source are the first ones
+# Tests of the sources; the quick ones and those written for the source are the first ones. A program that is not in the tree is left out.
 TESTS = {
     'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
     'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
     'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
-    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsTileRenderer,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
+    'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern,UnitTestsRasterSoftMask',
+    'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
+    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterScene',
+    'pdfimage': 'UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
+    'pdfrastersoftmask': 'UnitTestsRasterSoftMask,UnitTestsRasterPattern,UnitTestsRasterScene',
+    'pdfrasterpattern': 'UnitTestsRasterPattern,UnitTestsRasterSoftMask,UnitTestsRasterScene',
+    'pdfrastershading': 'UnitTestsRasterShading,UnitTestsShadingGradient,UnitTestsRasterScene',
+    'pdfrastershadingmesh': 'UnitTestsRasterShading,UnitTestsTileRenderer',
+    'pdfpattern': 'UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsPageDrawing',
+    'pdfshadinggradient': 'UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsColorsAndShadings',
+    'pdfcolorspaces': 'UnitTestsColor,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsDefaultColorSpaces,UnitTestsRasterColor',
+    'pdfgraphicskernel_impl': 'UnitTestsGraphicsKernel',
 }
 
 # Headers mutated with a source beside its own one
 HEADERS = {
     'pdfrasterscenerecorder': ('pdfrasterscene.h',),
+    'pdfcolorspaces': ('pdfcolor.h',),
 }
 
 RULES = ('compare', 'logic', 'condition', 'operand', 'arithmetic', 'assign', 'function', 'member', 'constant', 'boolean', 'remove', 'swap')
@@ -109,10 +140,38 @@ UNARY_BEFORE = {'(', '[', '{', ',', ';', '=', '==', '!=', '<', '>', '<=', '>=', 
 
 SLACK_SECONDS = 5.0
 TIME_FACTOR = 5.0
+STARVED_FACTOR = 4.0             # A process, which gets no processor because of others, has so many times more
 MEMORY_LIMIT = 6 << 30
+
+QUICK_PART = 0.08               # The part of the time of all tests for the quick functions
+LARGEST_GROUP = 8
+LARGEST_USERS = 40              # Sources, which include a mutated header
+LARGEST_BUILD = 24              # Mutations in one program for the quick functions
+
+# Which copies of the functions are used
+SWITCH = '''
+#include <cstdlib>
+struct MutationSwitch
+{
+    MutationSwitch()
+    {
+        const char* text = std::getenv("PDF4QT_MUTATIONS");
+        while (text && *text)
+        {
+            char* end = nullptr;
+            const long index = std::strtol(text, &end, 10);
+            isOn[index & 255] = true;
+            text = *end ? end + 1 : end;
+        }
+    }
+    bool isOn[256] = {};
+};
+static const MutationSwitch s_mutationSwitch;
+'''
 
 Token = collections.namedtuple('Token', 'kind text begin end')
 Mutation = collections.namedtuple('Mutation', 'key file line rule begin end text')
+Unit = collections.namedtuple('Unit', 'first scope name words')     # A function, or a declaration out of functions
 
 
 def fail(message):
@@ -164,11 +223,15 @@ class Source:
         for line in self.lines:
             self.starts.append(self.starts[-1] + len(line) + 1)
         self.tokens = tokenize(self.text)
+        self.token_begins = [token.begin for token in self.tokens]
         self.partner = {}
         self.find_partners()
         self.skipped = [False] * len(self.tokens)
         self.is_code = [False] * len(self.tokens)
         self.is_block = set()
+        self.scopes = [-1] * len(self.tokens)       # The brace, in which the token is
+        self.functions = []                         # (first token, brace) of the functions
+        self.units = {}
         self.find_blocks()
         self.find_skipped()
         self.mutations = []
@@ -192,9 +255,11 @@ class Source:
     def find_blocks(self):
         """Which braces contain statements, and which tokens are inside of a function"""
         stack = []
+        braces = []
         statement = 0       # The first token of the statement
         for index, token in enumerate(self.tokens):
             in_code = bool(stack) and stack[-1] == 'code'
+            self.scopes[index] = braces[-1] if braces else -1
             if token.text == '{' and token.kind == 'operator':
                 before = self.text_of(index - 1)
                 words = [other.text for other in self.tokens[statement:index]]
@@ -209,13 +274,18 @@ class Source:
                     kind = 'enum' if 'enum' in words else 'scope'
                 else:
                     kind = 'code' if before in (')', 'const', 'noexcept', 'override', 'final', '}') and '=' not in words[-2:] else 'list'
+                if kind == 'code' and 'code' not in stack:
+                    self.functions.append((statement, index))
                 stack.append(kind)
+                braces.append(index)
                 if kind == 'code':
                     self.is_block.add(index)
                 if kind != 'list':
                     statement = index + 1
             elif token.text == '}' and token.kind == 'operator':
                 kind = stack.pop() if stack else 'scope'
+                if braces:
+                    braces.pop()
                 if kind != 'list':
                     statement = index + 1
             elif token.text == ';':
@@ -265,9 +335,11 @@ class Source:
         self.seen.add((begin, end, text))
         line = bisect.bisect_right(self.starts, begin) - 1
         content = self.lines[line].strip()
-        occurrence = sum(other.strip() == content for other in self.lines[:line])
+        # The place in the function (all of the same name), so that a change of another function does not matter
+        unit = self.get_unit(begin)
+        occurrence = sum(1 for other, start in zip(self.lines[:line], self.starts) if other.strip() == content and self.get_unit(start + len(other) - len(other.lstrip())).name == unit.name)
         column = begin - self.starts[line] - (len(self.lines[line]) - len(self.lines[line].lstrip()))
-        key = hashlib.sha1('|'.join([self.name, content, str(occurrence), str(column), ' '.join(original.split()), ' '.join(text.split())]).encode()).hexdigest()[:12]
+        key = hashlib.sha1('|'.join([self.name, unit.name, content, str(occurrence), str(column), ' '.join(original.split()), ' '.join(text.split())]).encode()).hexdigest()[:12]
         self.mutations.append(Mutation(key, self.name, line + 1, rule, begin, end, text))
 
     def get_mutations(self):
@@ -511,8 +583,116 @@ class Source:
             other += 1
         return True
 
-    def apply(self, mutation):
-        return (self.text[:mutation.begin] + mutation.text + self.text[mutation.end:]).replace('\n', self.newline)
+    def get_unit(self, begin):
+        """The function or the declaration at the place of the text"""
+        index = bisect.bisect_right(self.token_begins, begin) - 1
+        for first, brace in self.functions:
+            last = self.partner.get(brace, brace)
+            if first <= index <= last:
+                # The name is before the arguments
+                bracket = next((other for other in range(first, brace) if self.text_of(other) == '(' and not self.skipped[other - 1]), brace)
+                scope = -1
+                name = self.text_of(bracket - 1)
+                break
+        else:
+            first = index
+            while first > 0 and self.text_of(first - 1) not in (';', '{', '}'):
+                first -= 1
+            last = index
+            while last + 1 < len(self.tokens) and self.text_of(last) != ';':
+                last += 1
+            end = next((other for other in range(first, last) if self.text_of(other) in ('=', '{', '(')), last)
+            scope = self.scopes[index]
+            name = self.text_of(end - 1)
+        if first not in self.units:
+            self.units[first] = Unit(first, scope, name, frozenset(self.text_of(other) for other in range(first, last + 1) if self.tokens[other].kind == 'name' and self.text_of(other + 1) != '::'))
+        return self.units[first]
+
+    def get_switched(self, mutation):
+        """(first token, brace, is a function): the function with the mutation, or the value of a variable or of a member; None = a compile time
+        constant can depend on it, or it is another declaration"""
+        index = bisect.bisect_right(self.token_begins, mutation.begin) - 1
+        for first, brace in self.functions:
+            last = self.partner.get(brace, brace)
+            if first <= index <= last:
+                words = [self.text_of(other) for other in range(first, brace)]
+                if index < brace or 'constexpr' in words or 'consteval' in words:
+                    return None
+                # Without a return, the end of the function could be reached: the copy would go on with the original function
+                is_return = mutation.rule == 'remove' and self.text_of(index) == 'return' and self.text_of(index + 1) != ';'
+                return None if is_return and not self.has_last_return(last) else (first, brace, True)
+        first = index
+        while first > 0 and self.text_of(first - 1) not in (';', '{', '}', ':'):
+            first -= 1
+        equals = next((other for other in range(first, index) if self.text_of(other) == '='), None)
+        if equals is None or self.text_of(equals + 1) == '{' or any(self.text_of(other) in ('constexpr', 'using', 'enum', 'template', '(') for other in range(first, equals)):
+            return None
+        end = equals
+        while end + 1 < len(self.tokens) and self.text_of(end + 1) != ';':
+            end = self.partner.get(end + 1, end + 1) if self.text_of(end + 1) in ('(', '[', '{') else end + 1
+            if self.text_of(end) in (',', '}'):
+                return None         # An enumeration, or more variables
+        return equals + 1, end, False
+
+    def has_last_return(self, last):
+        """Is the last statement of the function with the closing brace a return?"""
+        begin = last - 1
+        if self.text_of(begin) != ';':
+            return False
+        while self.text_of(begin - 1) not in (';', '{', '}') or self.text_of(begin - 1) == '}' and self.partner[begin - 1] not in self.is_block:
+            begin = self.partner[begin - 1] if self.text_of(begin - 1) in (')', ']', '}') else begin - 1
+        return self.text_of(begin) == 'return'
+
+    def apply_switched(self, mutations):
+        """The source, in which each mutation can be switched on: a changed copy of the function, or the other value. Returns the text and the lines
+        [(first, last)] of the copies."""
+        copies = collections.defaultdict(list)
+        for number, mutation in enumerate(mutations):
+            copies[self.get_switched(mutation)].append((number, mutation))
+        position = self.tokens[0].begin
+        text = self.text[:position] + SWITCH
+        places = [None] * len(mutations)
+        for first, brace, is_function in sorted(copies):
+            items = copies[(first, brace, is_function)]
+            begin = self.tokens[brace if is_function else first].begin
+            end = self.tokens[self.partner[brace] if is_function else brace].end
+            if not is_function:
+                text += self.text[position:begin]
+                for number, mutation in items:
+                    line = text.count('\n') + 1
+                    text += '\ns_mutationSwitch.isOn[{}] ? ({}) :\n'.format(number, self.text[begin:mutation.begin] + mutation.text + self.text[mutation.end:end])
+                    places[number] = (line, text.count('\n') + 1)
+                text += '(' + self.text[begin:end] + ')'
+                position = end
+                continue
+            text += self.text[position:begin + 1]
+            position = begin + 1
+            # A function without a value has to end after the copy, the others end in it
+            bracket = next(other for other in range(first, brace) if self.text_of(other) == '(' and not self.skipped[other - 1])
+            words = [self.text_of(other) for other in range(first, bracket - 1)]
+            while len(words) > 1 and words[-1] in ('::', '~') or len(words) > 1 and words[-1] == self.text_of(bracket - 1):
+                words = words[:-2] if words[-1] == '::' else words[:-1]
+            has_value = any(word not in ('void', 'static', 'inline', 'explicit', 'virtual', 'template', '<', '>') for word in words)
+            for number, mutation in items:
+                line = text.count('\n') + 1
+                body = self.text[begin:mutation.begin] + mutation.text + self.text[mutation.end:end]
+                text += '\nif (s_mutationSwitch.isOn[{}])\n{{\n{}\n{}\n}}\n'.format(number, body, '' if has_value else 'return;')
+                places[number] = (line, text.count('\n') + 1)
+        return (text + self.text[position:]).replace('\n', self.newline), places
+
+    def is_related(self, mutation, other):
+        """Can one of the mutations change the effect of the other one? They are in the same function, in declarations of the same class or in
+        one line, or one function uses the other one."""
+        first = self.get_unit(mutation.begin)
+        second = self.get_unit(other.begin)
+        return (first is second or mutation.line == other.line or first.scope == second.scope and first.scope >= 0 or first.name == second.name or
+                first.name in second.words or second.name in first.words)
+
+    def apply(self, mutations):
+        text = self.text
+        for mutation in sorted(mutations, key=lambda mutation: mutation.begin, reverse=True):
+            text = text[:mutation.begin] + mutation.text + text[mutation.end:]
+        return text.replace('\n', self.newline)
 
     def describe(self, mutation):
         original = ' '.join(self.text[mutation.begin:mutation.end].split())
@@ -524,13 +704,13 @@ class Source:
 
 
 def limit_processes():
-    """This process and all its children: no dialog after a crash, a limit of the memory, a low priority; they end together"""
+    """This process and all its children: no dialog after a crash, a limit of the memory, the lowest priority; they end together"""
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.SetErrorMode(0x0001 | 0x0002 | 0x8000)
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.CreateJobObjectW.restype = ctypes.c_void_p
     kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x00000040)
+    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x00000040)     # IDLE_PRIORITY_CLASS, the children have it too
 
     class Limits(ctypes.Structure):
         _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64), ('LimitFlags', ctypes.c_uint32), ('MinimumWorkingSetSize', ctypes.c_size_t),
@@ -548,6 +728,24 @@ def limit_processes():
     if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
         fail('the processes cannot be limited, error {}'.format(ctypes.get_last_error()))
     return job
+
+
+def get_process_time(process):
+    """Seconds of the processor of one process"""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetProcessTimes.argtypes = [ctypes.c_void_p] + 4 * [ctypes.c_void_p]
+    times = (ctypes.c_int64 * 4)()
+    kernel.GetProcessTimes(int(process._handle), *(ctypes.addressof(times) + 8 * index for index in range(4)))
+    return (times[2] + times[3]) * 1e-7
+
+
+def get_processor_time(job):
+    """Seconds of all processes of the job, also of those which have ended"""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.QueryInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    times = (ctypes.c_int64 * 6)()      # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, the times are the first ones
+    kernel.QueryInformationJobObject(job, 1, times, ctypes.sizeof(times), None)
+    return (times[0] + times[1]) * 1e-7
 
 
 def get_compiler_environment(cache):
@@ -683,34 +881,96 @@ class History:
         with self.lock:
             bisect.insort(self.kills[mutation.file], (mutation.line, program, function))
 
-    def get_order(self, mutation, programs):
-        """[(program, [functions])] in the order of the runs"""
-        with self.lock:
-            kills = list(self.kills[mutation.file])
+    def get_best(self, mutations, times):
+        """The functions of the dictionary of the times, which can find the mutations soonest"""
         weights = collections.defaultdict(float)
-        for line, program, function in kills:
-            weights[(program, function)] += 1.0 / (1.0 + abs(line - mutation.line)) + 1e-3
+        with self.lock:
+            for mutation in mutations:
+                for line, program, function in self.kills[mutation.file]:
+                    weights[(program, function)] += 1.0 / (1.0 + abs(line - mutation.line)) + 1e-3
+        return sorted((item for item in weights if item in times), key=lambda item: weights[item] / (0.05 + times[item]), reverse=True)[:6]
+
+    def get_order(self, mutations, programs, functions):
+        """[(program, [functions])] in the order of the runs, from the pairs (program, function)"""
+        times = {(program.name, function): seconds for program in programs for function, seconds in program.times.items() if (program.name, function) in functions}
+        best = self.get_best(mutations, times)
+        rest = [item for program in programs for item in sorted((item for item in times if item[0] == program.name and item not in best), key=times.get)]
         order = []
-        names = {program.name: index for index, program in enumerate(programs)}
-
-        def get_value(item):
-            program, function = item
-            seconds = programs[names[program]].times[function]
-            return weights.get(item, 0.0) / (0.05 + seconds)
-
-        best = sorted((item for item in weights if item[0] in names and item[1] in programs[names[item[0]]].times), key=get_value, reverse=True)[:6]
-        used = set()
-        for program, function in best:
+        for program, function in best + rest:
             if order and order[-1][0] == program:
                 order[-1][1].append(function)
             else:
                 order.append((program, [function]))
-            used.add((program, function))
-        for program in programs:
-            rest = sorted((function for function in program.times if (program.name, function) not in used), key=lambda function: program.times[function])
-            if rest:
-                order.append((program.name, rest))
         return order
+
+
+class Candidate:
+    """A mutation, which was not found yet"""
+
+    def __init__(self, mutation, is_switched):
+        self.mutation = mutation
+        self.is_switched = is_switched  # Is it compiled with other ones and switched on?
+        self.passed = set()             # (program, function)
+        self.is_alone = False           # Is it not in a group any more?
+        self.is_new = True              # Have the quick functions not been run yet?
+        self.seconds = 0.0
+
+
+class Pool:
+    """Gives the work to the workers: first each mutation alone for the quick functions, then groups of those, which have passed"""
+
+    def __init__(self, run, mutations, candidates):
+        self.run = run
+        self.candidates = candidates
+        self.builds = collections.deque()       # Mutations compiled together, each of them runs alone
+        switched = [candidate for candidate in mutations if candidate.is_switched]
+        if run.arguments.alone:
+            switched = []
+        # The mutations of a function belong to different builds, so that it has only a few copies
+        for source in run.sources:
+            items = sorted((candidate for candidate in switched if candidate.mutation.file == source.name), key=self.get_place)
+            count = (len(items) + LARGEST_BUILD - 1) // LARGEST_BUILD
+            self.builds.extend(items[index::count] for index in range(count))
+        used = {id(candidate) for candidate in switched}
+        self.builds.extend([candidate] for candidate in mutations if id(candidate) not in used)
+        self.busy = 0
+        self.condition = threading.Condition()
+
+    def take(self):
+        """A list of candidates; [] = the end"""
+        with self.condition:
+            while not self.run.arguments.stop.is_set():
+                group = self.builds.popleft() if self.builds else self.get_group() if self.candidates else []
+                if group or not self.busy:
+                    self.busy += 1 if group else 0
+                    return group
+                self.condition.wait(1.0)
+            return []
+
+    def get_group(self):
+        """The largest possible group from mutations that have nothing in common. The function with the most of them gives the first one."""
+        counts = collections.Counter(self.get_place(candidate) for candidate in self.candidates)
+        ordered = sorted(self.candidates, key=lambda candidate: -counts[self.get_place(candidate)])
+        group = [ordered[0]]
+        source = self.run.get_source(group[0].mutation)
+        for candidate in ordered[1:]:
+            if len(group) == self.run.arguments.group or group[0].is_alone:
+                break
+            if (candidate.mutation.file == source.name and candidate.is_switched == group[0].is_switched and not candidate.is_alone and
+                    not any(source.is_related(candidate.mutation, other.mutation) for other in group)):
+                group.append(candidate)
+        self.candidates = [candidate for candidate in self.candidates if candidate not in group]
+        return group
+
+    def get_place(self, candidate):
+        return candidate.mutation.file, self.run.get_source(candidate.mutation).get_unit(candidate.mutation.begin).first
+
+    def finish(self, candidates):
+        """Ends the work given by take; the candidates are still not decided"""
+        with self.condition:
+            self.candidates += candidates
+            self.busy -= 1
+            self.condition.notify_all()
 
 
 class Worker:
@@ -730,7 +990,7 @@ class Worker:
                 shutil.copy2(path, self.binaries)
         self.changed_programs = []      # Linked with a changed header, the next mutation needs the original ones
         self.environment = run.tree.get_test_environment(self.binaries)
-        self.write(None)
+        self.write([])
         self.objects = {}
         for build in run.builds:
             data = self.compile(build)
@@ -739,9 +999,9 @@ class Worker:
             self.objects[build.object] = data
         self.error = ''
 
-    def write(self, mutation):
+    def write(self, mutations, text=None):
         for source in self.run.sources:
-            is_changed = mutation is not None and mutation.file == source.name
+            is_changed = any(mutation.file == source.name for mutation in mutations)
             path = os.path.join(self.sources, os.path.basename(source.path))
             # A copy of the header would hide nothing, but it is compiled only for its mutations
             if source.path.endswith('.h') and not is_changed:
@@ -749,7 +1009,7 @@ class Worker:
                     os.remove(path)
                 continue
             with open(path, 'w', encoding='utf-8', newline='') as file:
-                file.write(source.apply(mutation) if is_changed else source.text.replace('\n', source.newline))
+                file.write(text if is_changed and text else source.apply(mutations if is_changed else []))
 
     def copy_program(self, path):
         for attempt in range(20):
@@ -823,6 +1083,7 @@ class Worker:
         reader.start()
         total, longest = limit
         begin = last = time.monotonic()
+        last_time = 0.0             # Of the processor
         current = functions[0] if functions else ''
         result = None
         message = None              # The lines of a failure
@@ -831,14 +1092,22 @@ class Worker:
             try:
                 line = lines.get(timeout=max(wait, 0.01))
             except queue.Empty:
-                if time.monotonic() >= min(begin + total, last + longest):
-                    result = ('timeout', current, '')
+                now = time.monotonic()
+                if now >= min(begin + total, last + longest):
+                    # The priority is the lowest one, so it is possible that the process did not run
+                    used = get_process_time(process)
+                    is_starved = used < total and used - last_time < longest and now < min(begin + STARVED_FACTOR * total, last + STARVED_FACTOR * longest)
+                    if not is_starved:
+                        result = ('timeout', current, '')
+                    else:
+                        time.sleep(0.2)
                 continue
             if line is None:
                 code = process.wait()
                 result = ('passed', '', '') if code == 0 else ('killed', current, 'exit code {}'.format(code))
                 break
             last = time.monotonic()
+            last_time = get_process_time(process)
             text = line.decode(errors='replace').strip()
             if message is not None:
                 message += ' ' + text
@@ -857,41 +1126,220 @@ class Worker:
         process.stdout.close()
         return result
 
-    def execute(self, mutation):
-        """Returns the result of a mutation as a dictionary"""
-        begin = time.monotonic()
-        self.write(mutation)
-        header = os.path.basename(mutation.file) if mutation.file.endswith('.h') else None
-        users = self.run.users.get(header, [])
+    def build_mutations(self, mutations, text=None):
+        """Compiles the source with the mutations. Returns broken, equivalent, or None. The programs are linked before their first use."""
+        self.write(mutations, text)
+        self.linked = set()
+        self.environment.pop('PDF4QT_MUTATIONS', None)
+        header = os.path.basename(mutations[0].file) if mutations[0].file.endswith('.h') else None
+        self.users_of_header = self.run.users.get(header, [])
         for output in self.changed_programs:
             self.copy_program(os.path.join(self.run.tree.path, output))
         self.changed_programs = self.run.programs_with_header.get(header, [])
-        changed = False
-        for build in self.run.builds + users:
+        is_changed = False
+        for build in self.run.builds + self.users_of_header:
             data = self.compile(build, header)
             if data is None:
-                return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
+                return 'broken'
             if header or data != self.objects[build.object]:
-                changed = True
-        if not changed:
-            return {'result': 'equivalent', 'seconds': time.monotonic() - begin}
+                is_changed = True
+        return None if is_changed else 'equivalent'
 
-        linked = set()
-        order = self.run.history.get_order(mutation, self.run.programs)
-        for name, functions in order:
+    def run_tests(self, mutations, functions):
+        """Runs the pairs (program, function) up to the first failure. Returns (result, program, function, message, those that have passed)."""
+        passed = set()
+        for name, names in self.run.history.get_order(mutations, self.run.programs, functions):
             for output in self.run.needed[name] + [output for output in self.changed_programs if os.path.splitext(os.path.basename(output))[0] == name]:
-                if output not in linked:
-                    if not self.link(self.run.targets[output], users):
-                        return {'result': 'broken', 'message': self.get_error(), 'seconds': time.monotonic() - begin}
-                    linked.add(output)
-            result, function, message = self.run_functions(name, functions, self.run.get_limit(name, functions))
-            if result != 'passed' and (result == 'timeout' or re.search(r'\d ms\b|timer|elapsed', message)):
-                # The machine can be busy: the same function alone again
-                result, function, message = self.run_functions(name, [function] if function in functions else functions, tuple(2 * value for value in self.run.get_limit(name, functions)))
-            if result != 'passed':
-                self.run.history.add(mutation, name, function)
-                return {'result': result, 'test': name + '.' + function, 'message': message[:300], 'seconds': time.monotonic() - begin}
-        return {'result': 'survived', 'seconds': time.monotonic() - begin}
+                if output not in self.linked:
+                    if not self.link(self.run.targets[output], self.users_of_header):
+                        return 'broken', name, '', self.get_error(), passed
+                    self.linked.add(output)
+            while names:
+                limit = self.run.get_limit(name, names)
+                result, function, message = self.run_functions(name, names, limit)
+                position = names.index(function) if function in names else 0
+                if result != 'passed' and (result == 'timeout' or re.search(r'\d ms\b|timer|elapsed', message)):
+                    # The machine can be busy: the same function alone again, then the next ones
+                    repeated = [function] if function in names else names
+                    result, _, message = self.run_functions(name, repeated, tuple(2 * value for value in limit))
+                    if result == 'passed':
+                        passed.update((name, other) for other in names[:position] + repeated)
+                        names = names[position + 1:] if function in names else []
+                        continue
+                if result != 'passed':
+                    passed.update((name, other) for other in names[:position])
+                    return result, name, function, message, passed
+                passed.update((name, other) for other in names)
+                break
+        return 'passed', '', '', '', passed
+
+    def build_switched(self, candidates):
+        """Compiles the source with a copy of a function for each candidate. Returns those that are in the program; the others have to be compiled alone."""
+        source = self.run.get_source(candidates[0].mutation)
+        while candidates:
+            mutations = [candidate.mutation for candidate in candidates]
+            text, places = source.apply_switched(mutations)
+            if self.build_mutations(mutations, text) != 'broken':
+                break
+            # The copies with an error, or a use of a template with an error
+            lines = []
+            is_error = False
+            for line in self.error.splitlines():
+                kind = re.search(r'\) ?: (?:fatal )?(error|warning)', line)
+                is_error = kind.group(1) == 'error' if kind else is_error
+                lines += [int(number) for number in re.findall(re.escape(os.path.basename(source.path)) + r'\((\d+)', line)] if is_error else []
+            wrong = {index for index, (first, last) in enumerate(places) for line in lines if first <= line <= last}
+            if not wrong:
+                # A value, which has to be a compile time constant elsewhere, else all of them
+                wrong = {index for index, mutation in enumerate(mutations) if not source.get_switched(mutation)[2]} or set(range(len(mutations)))
+            candidates = [candidate for index, candidate in enumerate(candidates) if index not in wrong]
+        return candidates
+
+    def switch(self, numbers):
+        self.environment['PDF4QT_MUTATIONS'] = ','.join(str(number) for number in numbers)
+
+    def execute(self, candidates):
+        """Decides about the candidates, or returns those, which need more tests"""
+        self.time = time.monotonic()
+        if len(candidates) == 1:
+            undecided = self.execute_alone(candidates[0])
+        elif candidates[0].is_new:
+            undecided = self.execute_quick(candidates)
+        else:
+            undecided = self.execute_group(candidates)
+        self.spend(undecided)
+        return undecided
+
+    def execute_quick(self, candidates):
+        """Each candidate alone against the quick functions, all of them in one program"""
+        built = self.build_switched(candidates)
+        self.spend(candidates)
+        undecided = []
+        for number, candidate in enumerate(built):
+            if self.run.arguments.stop.is_set():
+                return []
+            self.switch([number])
+            undecided += self.decide(candidate, self.run.get_quick(candidate.mutation))
+        self.switch([])
+        for candidate in candidates:
+            if candidate not in built:
+                candidate.is_switched = False
+                undecided += self.execute_alone(candidate)
+        return undecided
+
+    def spend(self, candidates):
+        """The time from the last call belongs to the candidates"""
+        now = time.monotonic()
+        for candidate in candidates:
+            candidate.seconds += (now - self.time) / len(candidates)
+        self.time = now if candidates else self.time
+
+    def save(self, candidate, result, name='', function='', message='', group=1):
+        if result in ('killed', 'timeout'):
+            self.run.history.add(candidate.mutation, name, function)
+        record = {'result': result}
+        if name:
+            record['test'] = name + '.' + function
+        if message:
+            record['message'] = message[:300]
+        if group > 1:
+            record['group'] = group
+        self.run.save(candidate.mutation, record, candidate.seconds)
+
+    def execute_alone(self, candidate):
+        result = self.build_mutations([candidate.mutation])
+        if result:
+            self.spend([candidate])
+            self.save(candidate, result, message=self.get_error() if result == 'broken' else '')
+            return []
+        is_quick = candidate.is_new and not self.run.arguments.alone
+        return self.decide(candidate, self.run.get_quick(candidate.mutation) if is_quick else self.run.functions - candidate.passed)
+
+    def decide(self, candidate, functions):
+        """Runs the functions with one mutation. Returns [candidate], if other functions have to be run too."""
+        result, name, function, message, passed = self.run_tests([candidate.mutation], functions)
+        self.spend([candidate])
+        candidate.is_new = False
+        candidate.passed |= passed
+        if result == 'broken':
+            self.save(candidate, result, message=message)
+        elif result != 'passed':
+            self.save(candidate, result, name, function, message)
+        elif self.run.functions - candidate.passed:
+            self.save(candidate, 'quick')
+            return [candidate]
+        else:
+            self.save(candidate, 'survived')
+        return []
+
+    def execute_group(self, candidates):
+        if candidates[0].is_switched:
+            built = self.build_switched(candidates)
+            if len(built) < len(candidates):
+                for candidate in candidates:
+                    candidate.is_switched = candidate in built
+                return candidates
+        elif self.build_mutations([candidate.mutation for candidate in candidates]):
+            for candidate in candidates:
+                candidate.is_alone = True
+            return candidates
+        functions = set().union(*(self.run.functions - candidate.passed for candidate in candidates))
+        self.numbers = {id(candidate): number for number, candidate in enumerate(candidates)}
+        if candidates[0].is_switched:
+            self.switch(range(len(candidates)))
+        result, name, function, _, passed = self.run_tests([candidate.mutation for candidate in candidates], functions)
+        for candidate in candidates:
+            candidate.passed |= passed
+        self.spend(candidates)
+        killed = []
+        if result == 'passed':
+            for candidate in candidates:
+                self.save_survivor(candidate, len(candidates))
+            return []
+        if result in ('killed', 'timeout') and (name, function) in functions:
+            killed = self.find_killed(candidates, name, function)
+        if not killed:
+            # They influence each other, or the failure is not of one function
+            for candidate in candidates:
+                candidate.is_alone = True
+        return [candidate for candidate in candidates if candidate not in killed]
+
+    def save_survivor(self, candidate, group):
+        """The programs with the copies do not say, whether the mutation gives the same object code"""
+        is_same = candidate.is_switched and not candidate.mutation.file.endswith('.h') and self.build_mutations([candidate.mutation]) == 'equivalent'
+        self.spend([candidate])
+        self.save(candidate, 'equivalent' if is_same else 'survived', group=group)
+
+    def find_killed(self, candidates, name, function):
+        """The mutations, with which the function fails; it fails with all of them together"""
+        killed = []
+        middle = (len(candidates) + 1) // 2
+        has_passed = False
+        for half in (candidates[:middle], candidates[middle:]):
+            if has_passed and len(half) > 1:
+                # It is known that the function fails with the other half
+                killed += self.find_killed(half, name, function)
+                continue
+            mutations = [candidate.mutation for candidate in half]
+            result = None
+            message = ''
+            if half[0].is_switched:
+                self.switch(self.numbers[id(candidate)] for candidate in half)
+            else:
+                result = self.build_mutations(mutations)
+            if not result:
+                result, _, _, message, _ = self.run_tests(mutations, {(name, function)})
+            self.spend(half)
+            if result == 'passed':
+                has_passed = True
+                for candidate in half:
+                    candidate.passed.add((name, function))
+            elif len(half) > 1:
+                killed += self.find_killed(half, name, function) if result in ('killed', 'timeout') else []
+            elif result in ('killed', 'timeout'):
+                self.save(half[0], result, name, function, message)
+                killed += half
+        return killed
 
 
 class Build:
@@ -905,12 +1353,16 @@ class Build:
         self.extra_object = None
         command = re.sub(r'\s(?:/showIncludes|/FS)(?=\s|$)', ' ', command)
         command = re.sub(r'\s/F[od]\S+', ' ', command)
-        command = re.sub(r'\s[-/]c\s+\S+', ' ', command)
+        command = re.sub(r'\s[-/]c\s+\S+', ' ', command) + ' /Brepro "/I{}"'.format(os.path.dirname(run.sources[0].path))
+        # The mutated header must not be in the precompiled headers, also as a header of another one. Those of the tree are used, when they are
+        # only of Qt and of the standard library.
+        self.command_for_header = command
         forced = re.search(r'\s/FI(\S+)', command)
         command = re.sub(r'\s(?:/Yu|/Fp|/FI)\S+', ' ', command)
-        command += ' /Brepro "/I{}"'.format(os.path.dirname(run.sources[0].path))
-        # Its own header must not be there for the mutations of the header, also as a header of another one
-        self.command_for_header = command + (' "/FI{}"'.format(forced.group(1)) if forced and not user else '')
+        if forced:
+            with open(os.path.join(run.tree.path, forced.group(1)), encoding='utf-8', errors='replace') as file:
+                if re.search(r'#include\s+"', file.read()):
+                    self.command_for_header = command
         if user:
             return
 
@@ -970,12 +1422,17 @@ class Run:
         objects = [output for output, targets in found if any(target[0][0] in used for target in targets)]
         self.builds = [Build(self, index, output) for index, output in enumerate(objects)]
         self.users = {}                 # header: the builds of the other sources, which include it
+        self.left_out = set()           # Headers with too many users
         self.programs_with_header = {}  # header: programs of the tests with such a source
         programs = {os.path.splitext(os.path.basename(statement[0][0]))[0]: statement for statement in self.tree.statements if '_EXECUTABLE_LINKER_' in statement[1]}
         programs = {name: programs[name] for name in self.needed if name in programs}
         for source in self.sources[1:]:
             header = os.path.basename(source.path)
             users = self.tree.get_users(source.path, [self.targets[output] for output in used] + list(programs.values()), objects)
+            if len(users) > self.arguments.users:
+                self.left_out.add(source.name)
+                print('{} is read by {} sources, it is not mutated (--users)'.format(source.name, len(users)), flush=True)
+                users = []
             self.users[header] = [Build(self, '{}_{}'.format(header.split('.')[0], index), output, path) for index, (output, path) in enumerate(users)]
             self.programs_with_header[header] = []
             for name, statement in programs.items():
@@ -989,7 +1446,7 @@ class Run:
     def measure(self, workers):
         """The usual time of the tests with as many processes as later. The programs are linked first, as those of the mutations."""
         for worker in workers:
-            worker.write(None)
+            worker.write([])
 
         def run_program(item):
             worker, program = item
@@ -1017,40 +1474,68 @@ class Run:
         times = [program.times.get(function, 0.0) for function in functions]
         return SLACK_SECONDS + TIME_FACTOR * sum(times), SLACK_SECONDS + TIME_FACTOR * max(times)
 
-    def execute(self, mutations):
+    def get_source(self, mutation):
+        return next(source for source in self.sources if source.name == mutation.file)
+
+    def get_quick(self, mutation):
+        """The quick functions, and those that have found the mutations of the near lines"""
+        limit = QUICK_PART * sum(self.times.values())
+        functions = set()
+        for items in (sorted(self.times, key=self.times.get), self.history.get_best([mutation], self.times)):
+            seconds = 0.0
+            for item in items:
+                seconds += self.times[item]
+                if seconds <= limit:
+                    functions.add(item)
+        return functions
+
+    def save(self, mutation, result, seconds):
+        source = self.get_source(mutation)
+        record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
+                  'text': source.lines[mutation.line - 1].strip()[:200], **result, 'seconds': round(seconds, 2)}
+        with self.write_lock:
+            with open(self.results_path, 'a', encoding='utf-8') as file:
+                file.write(json.dumps(record) + '\n')
+            if record['result'] == 'quick':
+                return
+            self.counts[record['result']] += 1
+            done = sum(self.counts.values())
+            if done % 100 == 0:
+                print('  {} decided, {:.0f} s, {}'.format(done, time.monotonic() - self.begin, dict(self.counts)), flush=True)
+
+    def execute(self, mutations, repeated):
         workers = []
+        first_time = get_processor_time(self.arguments.job)
         with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
             workers = list(executor.map(lambda index: Worker(self, index), range(min(self.arguments.jobs, max(len(mutations), 1)))))
         self.check_headers(workers[0])
-        mutations = [mutation for mutation in mutations if not mutation.file.endswith('.h') or os.path.basename(mutation.file) in self.used_headers]
+        mutations = [mutation for mutation in mutations if not mutation.file.endswith('.h') or os.path.basename(mutation.file) in self.used_headers and mutation.file not in self.left_out]
         self.measure(workers)
-        seconds = sum(sum(program.times.values()) for program in self.programs)
-        print('{}: {} mutations, the tests take {:.0f} s'.format(self.sources[0].name, len(mutations), seconds), flush=True)
-        begin = time.monotonic()
-        pending = queue.Queue()
-        for mutation in mutations:
-            pending.put(mutation)
-        counts = collections.Counter()
-        sources = {source.name: source for source in self.sources}
+        self.times = {(program.name, function): seconds for program in self.programs for function, seconds in program.times.items()}
+        self.functions = set(self.times)
+        print('{}: {} mutations, the tests take {:.0f} s'.format(self.sources[0].name, len(mutations), sum(self.times.values())), flush=True)
+        self.begin = time.monotonic()
+        begin_time = get_processor_time(self.arguments.job)
+        self.counts = collections.Counter()
+        mutations = [Candidate(mutation, self.get_source(mutation).get_switched(mutation) is not None) for mutation in mutations]
+        candidates = []
+        if not self.arguments.alone:
+            candidates = [candidate for candidate in mutations if candidate.mutation.key in repeated]
+            for candidate in candidates:
+                candidate.is_new = False
+            mutations = [candidate for candidate in mutations if candidate.mutation.key not in repeated]
+        pool = Pool(self, mutations, candidates)
 
         def work(worker):
-            while not self.arguments.stop.is_set():
-                try:
-                    mutation = pending.get_nowait()
-                except queue.Empty:
+            while True:
+                group = pool.take()
+                if not group:
                     return
-                result = worker.execute(mutation)
-                source = sources[mutation.file]
-                record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
-                          'text': source.lines[mutation.line - 1].strip()[:200], **result}
-                record['seconds'] = round(record['seconds'], 2)
-                with self.write_lock:
-                    with open(self.results_path, 'a', encoding='utf-8') as file:
-                        file.write(json.dumps(record) + '\n')
-                    counts[record['result']] += 1
-                    done = sum(counts.values())
-                    if done % 100 == 0:
-                        print('  {} of {}, {:.0f} s, {}'.format(done, len(mutations), time.monotonic() - begin, dict(counts)), flush=True)
+                undecided = group
+                try:
+                    undecided = worker.execute(group)
+                finally:
+                    pool.finish(undecided)
                 if time.monotonic() > self.arguments.end:
                     self.arguments.stop.set()
 
@@ -1059,8 +1544,11 @@ class Run:
                 future.result()
         for worker in workers:
             shutil.rmtree(worker.directory, ignore_errors=True)
-        done = sum(counts.values())
-        print('{}: {} mutations in {:.0f} s ({:.2f} s for one), {}'.format(self.sources[0].name, done, time.monotonic() - begin, (time.monotonic() - begin) / max(done, 1), dict(counts)), flush=True)
+        done = sum(self.counts.values())
+        seconds = time.monotonic() - self.begin
+        end_time = get_processor_time(self.arguments.job)
+        print('{}: {} mutations in {:.0f} s ({:.2f} s for one), {}, processor time {:.0f} s and {:.0f} s before them'.format(
+            self.sources[0].name, done, seconds, seconds / max(done, 1), dict(self.counts), end_time - begin_time, begin_time - first_time), flush=True)
 
     def check_headers(self, worker):
         """Is a changed copy of a header really used by the source?"""
@@ -1139,6 +1627,9 @@ def print_report(sources, selected, results, known):
         counted = counts['killed'] + counts['timeout'] + counts['survived']
         print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, len(alive) - judged))
         survivors += [(source, mutation) for mutation, _ in alive if mutation.key not in known]
+    unfinished = sum(1 for source in sources for mutation in selected[source.name] if mutation.key in results and results[mutation.key]['result'] == 'quick')
+    if unfinished:
+        print('{} mutations have passed only the quick functions, the next run goes on with them'.format(unfinished))
     for source, mutation in sorted(survivors, key=lambda item: (item[1].file, item[1].line, item[1].begin)):
         print('{} {}:{}: {}: {}\n             {}'.format(mutation.key, mutation.file, mutation.line, mutation.rule, source.describe(mutation), source.lines[mutation.line - 1].strip()[:170]))
 
@@ -1160,6 +1651,9 @@ def main():
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--report', action='store_true')
     parser.add_argument('--minutes', type=float)
+    parser.add_argument('--alone', action='store_true')
+    parser.add_argument('--users', type=int, default=LARGEST_USERS)
+    parser.add_argument('--group', type=int, default=LARGEST_GROUP)
     arguments = parser.parse_args()
     if os.name != 'nt':
         fail('only a tree of MSVC on Windows is supported')
@@ -1191,6 +1685,12 @@ def main():
             programs.setdefault(program, TestProgram(program, []))
             if function:
                 programs[program].left_out.append(function)
+        built = {program for program in programs if os.path.isfile(os.path.join(tree.binaries, program + '.exe'))}
+        if len(built) < len(programs):
+            print('{}: not in the tree: {}'.format(name, ', '.join(program for program in programs if program not in built)))
+            if arguments.tests or not built:
+                fail('build the tests first')
+            programs = {program: value for program, value in programs.items() if program in built}
         run = Run(tree, path, list(programs.values()), out, arguments)
         selected = []
         for source in run.sources:
@@ -1220,19 +1720,21 @@ def main():
         if arguments.report or arguments.stop.is_set():
             continue
         repeated = arguments.repeat.split(',') if arguments.repeat else []
-        pending = [mutation for mutation in selected if mutation.key not in results or results[mutation.key]['result'] in repeated and mutation.key not in known or mutation.key in repeated]
+        states = {key: {record['result']} | ({'grouped'} if record.get('group') else set()) for key, record in results.items()}
+        pending = [mutation for mutation in selected if mutation.key not in results or 'quick' in states[mutation.key] or mutation.key in repeated or
+                   states[mutation.key] & set(repeated) and mutation.key not in known]
         if repeated:
             pending = [mutation for mutation in pending if mutation.key in results]
         if not pending:
             continue
         if job is None:
-            job = limit_processes()
+            job = arguments.job = limit_processes()
         for record in results.values():
             if record.get('test') and record['file'] in all_selected:
                 program, function = record['test'].split('.')
                 bisect.insort(run.history.kills[record['file']], (record['line'], program, function))
         run.prepare()
-        run.execute(pending)
+        run.execute(pending, {mutation.key for mutation in pending if states.get(mutation.key, set()) & {'quick', 'survived'}})
         results = read_results(os.path.join(out, 'results.jsonl'))
     if not arguments.list:
         print_report(all_sources, all_selected, results, known)
