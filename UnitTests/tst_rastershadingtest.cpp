@@ -2823,9 +2823,9 @@ void RasterShadingTest::wrongShadings()
     QCOMPARE(image.isPainted(), isPainted);
     if (QByteArray(QTest::currentDataTag()) == "function with an error in the half")
     {
-        // The inputs from 1 to 2 give 1 by the range of the function, a failed function gives zeros
+        // The inputs from 1 to 2 give 1 by the range of the function, a failed function gives zeros, also after a right color in the same tile
         QVERIFY(image.getValue(50, 100, 0) == 1.0 && image.getValue(50, 100, 2) == 1.0);
-        QVERIFY(image.getValue(150, 100, 0) == 0.0 && image.getValue(150, 100, 2) == 0.0);
+        QVERIFY(image.getValue(110, 100, 0) == 0.0 && image.getValue(110, 100, 1) == 0.0 && image.getValue(110, 100, 2) == 0.0);
     }
     if (entries.contains("/Decode") && isPainted)
     {
