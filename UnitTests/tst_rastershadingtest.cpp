@@ -246,6 +246,7 @@ private slots:
     void foldedPatch_data();
     void foldedPatch();
     void symmetricFold();
+    void equalV_data();
     void equalV();
     void innerPoints_data();
     void innerPoints();
@@ -1461,17 +1462,26 @@ void RasterShadingTest::symmetricFold()
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
+void RasterShadingTest::equalV_data()
+{
+    QTest::addColumn<bool>("isGrowing");
+    QTest::newRow("slope of the lines grows with v") << true;
+    QTest::newRow("slope of the lines falls with v") << false;
+}
+
 void RasterShadingTest::equalV()
 {
-    // With q = 4 u (1 - u): S(u, v) = (30 + 140 q, 30 + 55 (v + v^2) + 30 q (1 - v)), so S(u, v) = S(1 - u, v) and both parts have the same v everywhere: the larger u
-    // is seen (8.7.4.5.7). The triangles of both parts are not symmetric, their errors of v must not decide.
+    // With q = 4 u (1 - u): S(u, v) = (30 + 140 q, 30 + 55 (v + v^2) + 30 q (1 - v)), or q v at the end, so S(u, v) = S(1 - u, v) and both parts have the same v
+    // everywhere: the larger u is seen (8.7.4.5.7). The triangles of both parts are not symmetric, their errors of v must not decide. The errors have
+    // the opposite signs in both cases.
+    QFETCH(bool, isGrowing);
     constexpr std::array<double, 4> SQUARE = { 0.0, 0.0, 1.0 / 3.0, 1.0 };
     constexpr std::array<double, 4> Q = { 0.0, 4.0 / 3.0, 4.0 / 3.0, 0.0 };
     RasterTestMeshData mesh(-32.0, 1.0 / 128.0);
     addPatch(mesh, getTensorPoints([&](int column, int row)
     {
         const double q = Q[size_t(column)];
-        return QPointF(30.0 + 140.0 * q, 30.0 + 55.0 * (row / 3.0 + SQUARE[size_t(row)]) + 30.0 * q * (1.0 - row / 3.0));
+        return QPointF(30.0 + 140.0 * q, 30.0 + 55.0 * (row / 3.0 + SQUARE[size_t(row)]) + 30.0 * q * (isGrowing ? row / 3.0 : 1.0 - row / 3.0));
     }), { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } });
     const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
     QVERIFY(image.errors.isEmpty());
@@ -1480,10 +1490,11 @@ void RasterShadingTest::equalV()
     {
         for (int x = 0; x < SIZE; ++x)
         {
-            // 55 v^2 + (55 - 30 q) v + 30 + 30 q - y = 0
+            // 55 v^2 + (55 - 30 q) v + 30 + 30 q - y = 0, or 55 v^2 + (55 + 30 q) v + 30 - y = 0
             const double q = (x + 0.5 - 30.0) / 140.0;
-            const double linear = 55.0 - 30.0 * q;
-            const double v = (-linear + std::sqrt(std::max(linear * linear - 220.0 * (30.0 + 30.0 * q - y - 0.5), 0.0))) / 110.0;
+            const double linear = isGrowing ? 55.0 + 30.0 * q : 55.0 - 30.0 * q;
+            const double constant = isGrowing ? 30.0 : 30.0 + 30.0 * q;
+            const double v = (-linear + std::sqrt(std::max(linear * linear - 220.0 * (constant - y - 0.5), 0.0))) / 110.0;
             if (q > 0.02 && q < 0.98 && v > 0.02 && v < 0.98)
             {
                 ++count;
@@ -1510,6 +1521,8 @@ void RasterShadingTest::innerPoints()
 {
     // The outer curves are lines and need no division, only the inner points say how fine the grid has to be. The square is from 20 to 180:
     // S(u, v) = 20 + 160 (u, v) + d B(u, v), where B is the sum of the inner Bernstein polynomials, or their alternating sum.
+    // The triangles are at most 3/32 of a pixel from the surface.
+    constexpr double MAXIMUM_ERROR = 3.0 / 32.0;
     QFETCH(QPointF, displacement);
     QFETCH(double, sign);
     RasterTestMeshData mesh;
@@ -1542,7 +1555,7 @@ void RasterShadingTest::innerPoints()
             v += 0.7 * error.y() / 160.0;
         }
         return getPatchColor(getCornerColors(), u, v);
-    }, 0.0012);
+    }, MAXIMUM_ERROR / 160.0);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
