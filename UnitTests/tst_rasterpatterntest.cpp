@@ -31,6 +31,7 @@
 #include "pdfrastersink.h"
 #include "pdfrastersources.h"
 #include "pdftilerenderer.h"
+#include "rastertestcatalog.h"
 #include "rastertestdrawer.h"
 #include "rastertestpages.h"
 #include "rastertestscene.h"
@@ -40,8 +41,10 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <latch>
 #include <limits>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -136,6 +139,9 @@ private slots:
     void randomPages_data();
     void randomPages();
     void sameBits();
+    void moreThreads();
+    void recordedPages_data();
+    void recordedPages();
 
     void placesOfCells_data();
     void placesOfCells();
@@ -335,6 +341,157 @@ void RasterPatternTest::randomPages()
         const QString failure = RasterRandomPages::run(RasterRandomPages::getFirstSeed(4000), RasterRandomPages::getCount(12), options,
                                                        [&drawer, tolerance](const RasterScene& scene) { return RasterRandomPages::checkScene(scene, drawer, tolerance); });
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
+}
+
+void RasterPatternTest::recordedPages_data()
+{
+    QTest::addColumn<QByteArray>("resources");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<QTransform>("matrix");
+    QTest::addColumn<QTransform>("place");
+    QTest::addColumn<QByteArray>("clip");
+    QTest::addColumn<QByteArray>("color");
+
+    // The pattern P (colored) or U (uncolored) has the object [1 1 7 6] in the cell of 12 x 11. The expected picture are these rectangles in the matrix
+    // of the pattern, then moved to its content stream (place), in the clip and with the color.
+    const QTransform identity;
+    const QTransform quarter = QTransform::fromTranslate(3.25, 5.5);
+    const QByteArray green = "0 0.6 0.2 rg";
+    const QByteArray rect = "20 30 100 90 re";
+    const QByteArray painted = "/Pattern cs /P scn 20 30 100 90 re f";
+    QTest::newRow("path") << QByteArray() << painted << quarter << identity << rect << green;
+    // PaintType 2: the color belongs to scn, the color operators of the cell do nothing (8.7.3.3)
+    QTest::newRow("uncolored") << QByteArray("space") << QByteArray("0.9 0.1 0.3 /U scn 20 30 100 90 re f") << quarter << identity << rect << QByteArray("0.9 0.1 0.3 rg");
+    QTest::newRow("uncolored, two colors") << QByteArray("space") << QByteArray("0.1 0.1 0.9 /U scn 20 30 100 90 re f q 1 g 0 0 200 200 re f Q 0.9 0.8 0.3 /U scn 20 30 100 90 re f") << quarter << identity << QByteArray("1 g 0 0 200 200 re f " + rect) << QByteArray("0.9 0.8 0.3 rg");
+    QTest::newRow("Type 3 font") << QByteArray("font") << QByteArray("/Pattern cs /P scn BT /T 100 Tf 20 30 Td (A) Tj ET") << quarter << identity << QByteArray("20 30 100 100 re") << green;
+    // The form is painted by the color of the page. Its matrix and cm do not move the pattern, which belongs to the page.
+    QTest::newRow("form painted by the pattern") << QByteArray("plain form") << QByteArray("/Pattern cs /P scn q 1 0 0 1 7 9 cm /X Do Q") << quarter << identity << QByteArray("32 45 100 90 re") << green;
+    QTest::newRow("cm does not move the pattern") << QByteArray() << QByteArray("1 0 0 1 7 9 cm /Pattern cs /P scn 13 21 100 90 re f") << quarter << identity << rect << green;
+    // In a form its pattern is in the space of the form at the moment of Do (8.7.3.1)
+    QTest::newRow("pattern in a form") << QByteArray("pattern form") << QByteArray("q 1.5 0 0 1 7 9 cm /X Do Q") << quarter << QTransform::fromTranslate(5.0, 6.0) * QTransform(1.5, 0, 0, 1, 7, 9) << QByteArray("44.5 45 150 90 re") << green;
+    QTest::newRow("pattern in a mask") << QByteArray("mask") << QByteArray("/M gs 0 0.6 0.2 rg 0 0 200 200 re f") << quarter << identity << rect << green;
+    QTest::newRow("turned") << QByteArray() << painted << QTransform().translate(0.4, 0.3).rotate(37.0) << identity << rect << green;
+    QTest::newRow("turned and skewed") << QByteArray() << painted << QTransform(1.2, 0.5, -0.8, 1.1, 3.3, 4.4) << identity << rect << green;
+    QTest::newRow("skewed by a quarter") << QByteArray() << painted << QTransform(1.0, 0.0, 0.25, 1.0, 0.0, 0.0) << identity << rect << green;
+    QTest::newRow("skewed by a quarter and mirrored") << QByteArray() << painted << QTransform(1.0, 0.0, 0.25, -1.0, 0.0, 0.0) << identity << rect << green;
+}
+
+void RasterPatternTest::recordedPages()
+{
+    QFETCH(QByteArray, resources);
+    QFETCH(QByteArray, content);
+    QFETCH(QTransform, matrix);
+    QFETCH(QTransform, place);
+    QFETCH(QByteArray, clip);
+    QFETCH(QByteArray, color);
+
+    RasterTestPair pair;
+    pair.name = QTest::currentDataTag();
+    pair.createFirst = [&]()
+    {
+        RasterTestPage page;
+        const QByteArray cell = "0 0.6 0.2 rg 1 1 6 5 re f";
+        const QRectF box(0, 0, 10, 10);
+        const QByteArray colored = page.addTilingPattern(cell, box, 12.0, 11.0, matrix);
+        const QByteArray uncolored = page.addTilingPattern(cell, box, 12.0, 11.0, matrix, false);
+        QByteArray text = content;
+        text.replace("/P ", colored + " ");
+        text.replace("/U ", uncolored + " ");
+        if (resources == "space")
+        {
+            text.prepend(page.addColorSpace("[/Pattern /DeviceRGB]") + " cs ");
+        }
+        else if (resources == "font")
+        {
+            text.replace("/T ", page.addSquareFont() + " ");
+        }
+        else if (resources == "plain form")
+        {
+            text.replace("/X ", page.addForm("20 30 100 90 re f", "/Matrix [1 0 0 1 5 6]") + " ");
+        }
+        else if (resources == "pattern form")
+        {
+            text.replace("/X ", page.addForm("/Pattern cs " + colored + " scn 20 30 100 90 re f", "/Matrix [1 0 0 1 5 6]") + " ");
+        }
+        else if (resources == "mask")
+        {
+            // A white pattern on black
+            const QByteArray white = page.addTilingPattern("1 g 1 1 6 5 re f", box, 12.0, 11.0, matrix);
+            const QByteArray group = page.addGroup("/Pattern cs " + white + " scn 20 30 100 90 re f", true, false, "/DeviceGray");
+            text.replace("/M ", page.addMaskState(page.createSoftMask("Luminosity", group)) + " ");
+        }
+        page.add(text);
+        return page.build();
+    };
+    pair.createSecond = [&]()
+    {
+        RasterTestPage page;
+        page.add("q " + clip + " W n " + color);
+        for (int row = -40; row < 40; ++row)
+        {
+            for (int column = -40; column < 40; ++column)
+            {
+                const QTransform cell = QTransform::fromTranslate(12.0 * column, 11.0 * row) * matrix * place;
+                page.add("q " + RasterTestPage::numbers({ cell.m11(), cell.m12(), cell.m21(), cell.m22(), cell.dx(), cell.dy() }) + " cm 1 1 6 5 re f Q");
+            }
+        }
+        page.add("Q");
+        return page.build();
+    };
+    for (const RasterTestImage::Kind kind : { RasterTestImage::Kind::Paper, RasterTestImage::Kind::PageGroup })
+    {
+        const QString failure = pair.check(RasterTestTileDrawer(kind));
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    }
+}
+
+void RasterPatternTest::moreThreads()
+{
+    // Masks in cells and patterns in masks drawn by four threads at once: the prepared cells, masks and clips are shared
+    RasterTestTree tree;
+    tree.size = QSize(300, 200);
+    for (quint64 seed = 1; seed <= 12; ++seed)
+    {
+        RasterTestTreeGenerator generator(900 + seed);
+        generator.setNested(true, true, seed % 2 == 0);
+        const RasterTestTree other = generator.create(Model::RGB, tree.size, 2, 4);
+        tree.children.insert(tree.children.end(), other.children.cbegin(), other.children.cend());
+    }
+    Settings settings = tree.createSettings();
+    settings.tileSize = 64;
+    const pdf::PDFRasterScene scene = tree.createScene();
+    QVERIFY(scene.tilings.size() > 5 && scene.softMasks.size() > 5);
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QVERIFY(drawList.isValid());
+    pdf::PDFRasterFloatSink expected(drawList);
+    pdf::PDFTileRenderer(drawList, expected).draw(QRect(QPoint(0, 0), settings.size));
+
+    constexpr int THREADS = 4;
+    std::vector<std::unique_ptr<pdf::PDFRasterFloatSink>> sinks;
+    std::vector<std::thread> threads;
+    std::latch start(THREADS);
+    for (int thread = 0; thread < THREADS; ++thread)
+    {
+        sinks.push_back(std::make_unique<pdf::PDFRasterFloatSink>(drawList));
+        threads.emplace_back([&drawList, &start, &sink = *sinks.back(), thread]()
+        {
+            pdf::PDFTileRenderer renderer(drawList, sink);
+            start.arrive_and_wait();
+            const int tileCount = drawList.getTileCount();
+            for (int i = 0; i < 3 * tileCount; ++i)
+            {
+                renderer.drawTile((thread % 2 == 0 ? i + 5 * thread : 3 * tileCount - 1 - i) % tileCount);
+            }
+        });
+    }
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+    for (const auto& sink : sinks)
+    {
+        QVERIFY(isSame(sink->getValues(), expected.getValues()));
     }
 }
 
