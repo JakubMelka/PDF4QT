@@ -799,25 +799,29 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             return (1.0 - y) * ((1.0 - x) * pixel[0] + x * pixel[1]) + y * ((1.0 - x) * pixel[Data::IMAGE_WIDTH] + x * pixel[Data::IMAGE_WIDTH + 1]);
         });
 
-    // Rows of samples. For reduceColumns, the columns of the image are the first pixels and its rows the numbers of the inner ones.
+    // Rows of samples. For reduceColumns, the rows of the pixels are also the numbers of the inner ones.
     add("addScaledFromUInt8", [](const Table& t, Data& d) { t.addScaledFromUInt8(d.target[0].data(), d.bytes.data(), 1.0f / 1024.0f, d.count); },
         [](const Data& d, int i) { return d.backdrop[0][i] + d.bytes[i] / 1024.0; });
     add("addScaledFromUInt16", [](const Table& t, Data& d) { t.addScaledFromUInt16(d.target[0].data(), d.shorts.data(), 1.0f / 131072.0f, d.count); },
         [](const Data& d, int i) { return d.backdrop[0][i] + d.shorts[i] / 131072.0; });
+    add("addProductFromUInt8", [](const Table& t, Data& d) { t.addProductFromUInt8(d.target[0].data(), d.bytes.data(), d.mask[0].data(), 1.0f / 1024.0f, d.count); },
+        [](const Data& d, int i) { return d.backdrop[0][i] + d.bytes[i] * double(d.mask[0][i]) / 1024.0; });
+    add("addProductFromUInt16", [](const Table& t, Data& d) { t.addProductFromUInt16(d.target[0].data(), d.shorts.data(), d.mask[0].data(), 1.0f / 131072.0f, d.count); },
+        [](const Data& d, int i) { return d.backdrop[0][i] + d.shorts[i] * double(d.mask[0][i]) / 131072.0; });
     kernels.push_back({ "swapBytes", [](const Table& t, Data& d) { t.swapBytes(d.targetShorts.data(), d.shorts.data(), d.count); },
         [](const Data& d, int i) -> Result { return { d.shorts[i] % 256 * 256.0 + d.shorts[i] / 256, 0.0, 0.0, 0.0 }; },
         [](const Data& d, int i) -> Result { return { double(d.targetShorts[i]), 0.0, 0.0, 0.0 }; }, 0.0 });
-    add("gatherFromUInt8", [](const Table& t, Data& d) { t.gatherFromUInt8(d.target[0].data(), d.bytes.data(), Data::STRIDE, d.pixel.data(), 1.0f / 255.0f, d.count); },
-        [](const Data& d, int i) { return d.bytes[d.pixel[i] * Data::STRIDE] / 255.0; });
-    add("gatherFromUInt16", [](const Table& t, Data& d) { t.gatherFromUInt16(d.target[0].data(), d.shorts.data(), Data::STRIDE, d.pixel.data(), 1.0f / 65535.0f, d.count); },
-        [](const Data& d, int i) { return d.shorts[d.pixel[i] * Data::STRIDE] / 65535.0; });
+    add("gatherFromUInt8", [](const Table& t, Data& d) { t.gatherFromUInt8(d.target[0].data(), d.bytes.data(), d.pixel.data(), 1.0f / 255.0f, d.count); },
+        [](const Data& d, int i) { return d.bytes[d.pixel[i]] / 255.0; });
+    add("gatherFromUInt16", [](const Table& t, Data& d) { t.gatherFromUInt16(d.target[0].data(), d.shorts.data(), d.pixel.data(), 1.0f / 65535.0f, d.count); },
+        [](const Data& d, int i) { return d.shorts[d.pixel[i]] / 65535.0; });
     add("reduceColumns", [](const Table& t, Data& d)
         {
-            t.reduceColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.column.data(), d.row.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.mask[3].data(), d.count);
+            t.reduceColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.index.data(), d.row.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.mask[3].data(), d.count);
         },
         [](const Data& d, int i)
         {
-            const auto getPixel = [&d, i](int j) { return double(d.image[(d.column[i] + j) * Data::STRIDE]); };
+            const auto getPixel = [&d, i](int j) { return double(d.image[d.index[i] + j * Data::STRIDE]); };
             const int innerCount = d.row[i];
             double sum = 0.0;
             for (int j = 1; j <= innerCount; ++j)
@@ -825,6 +829,12 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
                 sum += getPixel(j);
             }
             return d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(innerCount + 1) + d.mask[3][i] * getPixel(innerCount + 2);
+        });
+    add("mixColumns", [](const Table& t, Data& d) { t.mixColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.index.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.count); },
+        [](const Data& d, int i)
+        {
+            const float* pixel = d.image.data() + d.index[i];
+            return double(d.mask[0][i]) * pixel[0] + double(d.mask[1][i]) * pixel[Data::STRIDE] + double(d.mask[2][i]) * pixel[2 * Data::STRIDE];
         });
 
     // Colors

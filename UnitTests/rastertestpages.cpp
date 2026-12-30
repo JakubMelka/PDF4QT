@@ -48,6 +48,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -316,6 +317,26 @@ void RasterTestMeshData::addNumber(double value)
     }
     m_data.append(char(number >> 8));
     m_data.append(char(number & 0xFF));
+}
+
+RasterTestImageData RasterTestImageData::createRandom(int width, int height, int bits, int componentCount, QByteArray colorSpace, unsigned int seed, QByteArray entries)
+{
+    RasterTestImageData image;
+    image.width = width;
+    image.height = height;
+    image.bitsPerComponent = bits;
+    image.colorSpace = std::move(colorSpace);
+    image.entries = std::move(entries);
+    std::mt19937 generator(seed);
+    const quint64 valueCount = quint64(1) << bits;
+    for (int i = 0; i < width * height * componentCount; ++i)
+    {
+        // The limits are more often than the others
+        const unsigned int choice = generator() % 5;
+        const unsigned int value = static_cast<unsigned int>(generator() % valueCount);
+        image.samples.push_back(choice == 0 ? 0u : choice == 1 ? static_cast<unsigned int>(valueCount - 1) : value);
+    }
+    return image;
 }
 
 RasterTestMeshData& RasterTestMeshData::addFlag(int flag)

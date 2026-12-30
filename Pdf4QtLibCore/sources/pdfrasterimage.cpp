@@ -97,16 +97,26 @@ PDFRasterImageSampler::Direction PDFRasterImageSampler::getDirection(const QTran
 
 bool PDFRasterImageSampler::isInvertible(const QTransform& toDevice)
 {
-    // The inverse of a tiny determinant overflows. QTransform::isInvertible refuses only 0.
-    const double determinant = toDevice.determinant();
-    if (!toDevice.isAffine() || !std::isfinite(determinant) || !std::isfinite(toDevice.dx() + toDevice.dy()))
+    // A smaller image is not visible and its positions would overflow. Not a number is refused too.
+    constexpr double MINIMUM_SIZE = 1e-6;
+    constexpr double MAXIMUM_AREA = 1e200;
+    const bool isFinite = toDevice.isAffine() && std::isfinite(toDevice.m11()) && std::isfinite(toDevice.m12()) && std::isfinite(toDevice.m21()) && std::isfinite(toDevice.m22()) && std::isfinite(toDevice.dx()) && std::isfinite(toDevice.dy());
+    if (!isFinite)
     {
         return false;
     }
-    const Direction direction = getDirection(toDevice);
-    const double product = direction == Direction::Rows ? toDevice.m11() * toDevice.m22() : direction == Direction::Columns ? toDevice.m12() * toDevice.m21() : determinant;
-    constexpr double MINIMUM_AREA = 1e-12;
-    return std::abs(product) > MINIMUM_AREA;
+    switch (getDirection(toDevice))
+    {
+        case Direction::Rows:
+            return std::min(std::abs(toDevice.m11()), std::abs(toDevice.m22())) > MINIMUM_SIZE;
+        case Direction::Columns:
+            return std::min(std::abs(toDevice.m12()), std::abs(toDevice.m21())) > MINIMUM_SIZE;
+        default:
+        {
+            const double area = std::abs(toDevice.determinant());
+            return area > MINIMUM_SIZE * MINIMUM_SIZE && area < MAXIMUM_AREA;
+        }
+    }
 }
 
 PDFRasterImageSampler::PDFRasterImageSampler(const QTransform& toDevice, QSize size, bool isSmooth) :
@@ -218,6 +228,8 @@ qint64 PDFRasterImageSampler::getMemorySize(int tileSize) const
     const qint64 planeCount = m_plane->getComponentCount() + 1;
     const qint64 filterSize = PDFImageAxis::getFilterMemorySize(Helper::KERNEL_COUNT);
 
+    const auto getRowMemorySize = [this](qint64 sampleCount, int pixelCount) { return m_plane->getColumnsMemorySize(sampleCount, pixelCount) + m_plane->getRowMemorySize(sampleCount, pixelCount); };
+
     // PDFDecodedImagePlane::finishRow for all the pixels at once
     const qint64 finishSize = 2 * Helper::getRowSize(qint64(tileSize) * tileSize);
     qint64 size = 0;
@@ -227,13 +239,13 @@ qint64 PDFRasterImageSampler::getMemorySize(int tileSize) const
         const int columnCount = Helper::getPaddedCount(int(getMaximumCellCount(m_x, tileSize)) + 1);
         const qint64 rowCount = getMaximumCellCount(m_y, tileSize) + 1;
         size = planeCount * Helper::getRowSize(columnCount * rowCount);
-        size += std::max(filterSize + PDFImageAxis::getFilterMemorySize(columnCount) + m_plane->getRowMemorySize(createCellAxis(m_x, m_plane->getWidth()).getMaximumSampleCount(columnCount), columnCount),
+        size += std::max(filterSize + PDFImageAxis::getFilterMemorySize(columnCount) + getRowMemorySize(createCellAxis(m_x, m_plane->getWidth()).getMaximumSampleCount(columnCount), columnCount),
                          4 * Helper::getRowSize(tileSize));
     }
     else
     {
         const PDFImageAxis axis = createPixelAxis(m_x, m_plane->getWidth(), m_plane->getScaleX());
-        size = filterSize + PDFImageAxis::getFilterMemorySize(tileSize) + m_plane->getRowMemorySize(axis.getMaximumSampleCount(tileSize), tileSize) + planeCount * Helper::getRowSize(tileSize);
+        size = filterSize + PDFImageAxis::getFilterMemorySize(tileSize) + getRowMemorySize(axis.getMaximumSampleCount(tileSize), tileSize) + planeCount * Helper::getRowSize(tileSize);
     }
     return std::max(size, finishSize);
 }
@@ -261,19 +273,17 @@ void PDFRasterImageSampler::getRowPixels(const QRect& area, int count, float* co
 {
     const PDFImageAxis axisX = createPixelAxis(m_x, m_plane->getWidth(), m_plane->getScaleX());
     const PDFImageAxis axisY = createPixelAxis(m_y, m_plane->getHeight(), m_plane->getScaleY());
-    const PDFImageFilter filterX = axisX.createFilter(area.left(), count, memory);
+    PDFDecodedImagePlane::Columns columns = m_plane->createColumns(axisX, area.left(), count, memory);
+    PDFImageFilter filterY = axisY.createFilter(area.top(), PDFRasterImageHelper::KERNEL_COUNT, memory);
     const size_t componentCount = size_t(m_plane->getComponentCount());
     std::array<float*, PDFColor::MAXIMUM_SIZE> rows = { };
-    PDFImageFilter filterY;
-    const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
     int previousSample = -1;
     for (int y = 0; y < area.height(); ++y)
     {
         const int filterRow = y % PDFRasterImageHelper::KERNEL_COUNT;
         if (filterRow == 0)
         {
-            memory.release(mark);
-            filterY = axisY.createFilter(area.top() + y, PDFRasterImageHelper::KERNEL_COUNT, memory);
+            axisY.updateFilter(filterY, area.top() + y);
         }
 
         const qsizetype offset = qsizetype(y) * count;
@@ -298,7 +308,7 @@ void PDFRasterImageSampler::getRowPixels(const QRect& area, int count, float* co
             continue;
         }
         previousSample = sample;
-        m_plane->getRow(filterX, filterY, filterRow, rows.data(), weightRow, memory);
+        m_plane->getRow(columns, filterY, filterRow, rows.data(), weightRow, memory);
     }
 }
 
@@ -309,36 +319,34 @@ void PDFRasterImageSampler::getColumnPixels(const QRect& area, int count, float*
     const PDFImageAxis axisY = createPixelAxis(m_y, m_plane->getHeight(), m_plane->getScaleY());
     const int height = area.height();
     const int columnSize = PDFRasterImageHelper::getPaddedCount(height);
-    const PDFImageFilter filterX = axisX.createFilter(area.top(), columnSize, memory);
+    PDFDecodedImagePlane::Columns columns = m_plane->createColumns(axisX, area.top(), columnSize, memory);
+    PDFImageFilter filterY = axisY.createFilter(area.left(), PDFRasterImageHelper::KERNEL_COUNT, memory);
     const size_t componentCount = size_t(m_plane->getComponentCount());
-    std::array<float*, PDFColor::MAXIMUM_SIZE + 1> columns = { };
+    std::array<float*, PDFColor::MAXIMUM_SIZE + 1> values = { };
     for (size_t i = 0; i <= componentCount; ++i)
     {
-        columns[i] = memory.takeFloats(PDFGraphicsKernelMemory::Mark(columnSize));
+        values[i] = memory.takeFloats(PDFGraphicsKernelMemory::Mark(columnSize));
     }
 
-    PDFImageFilter filterY;
-    const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
     int previousSample = -1;
     for (int x = 0; x < count; ++x)
     {
         const int filterRow = x % PDFRasterImageHelper::KERNEL_COUNT;
         if (filterRow == 0)
         {
-            memory.release(mark);
-            filterY = axisY.createFilter(area.left() + x, PDFRasterImageHelper::KERNEL_COUNT, memory);
+            axisY.updateFilter(filterY, area.left() + x);
         }
 
         const int sample = filterY.start[filterRow];
         if (!filterY.isNearest || sample != previousSample)
         {
-            m_plane->getRow(filterX, filterY, filterRow, columns.data(), weights ? columns[componentCount] : nullptr, memory);
+            m_plane->getRow(columns, filterY, filterRow, values.data(), weights ? values[componentCount] : nullptr, memory);
         }
         previousSample = sample;
         for (size_t i = 0; i < componentCount + (weights ? 1 : 0); ++i)
         {
             float* target = (i < componentCount ? targets[i] : weights) + x;
-            const float* column = columns[i];
+            const float* column = values[i];
             for (int y = 0; y < height; ++y)
             {
                 target[qsizetype(y) * count] = column[y];
@@ -369,23 +377,21 @@ void PDFRasterImageSampler::getOtherPixels(const QRect& area, int count, float* 
         std::fill_n(cells[i] + qsizetype(rangeY.count) * stride, stride, 0.0f);
     }
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    const PDFImageFilter filterX = createCellAxis(m_x, m_plane->getWidth()).createFilter(rangeX.begin, stride, memory);
+    PDFDecodedImagePlane::Columns columns = m_plane->createColumns(createCellAxis(m_x, m_plane->getWidth()), rangeX.begin, stride, memory);
     const PDFImageAxis axisY = createCellAxis(m_y, m_plane->getHeight());
-    const PDFGraphicsKernelMemory::Mark filterMark = memory.getMark();
-    PDFImageFilter filterY;
+    PDFImageFilter filterY = axisY.createFilter(rangeY.begin, PDFRasterImageHelper::KERNEL_COUNT, memory);
     for (int y = 0; y < rangeY.count; ++y)
     {
         const int filterRow = y % PDFRasterImageHelper::KERNEL_COUNT;
         if (filterRow == 0)
         {
-            memory.release(filterMark);
-            filterY = axisY.createFilter(rangeY.begin + y, PDFRasterImageHelper::KERNEL_COUNT, memory);
+            axisY.updateFilter(filterY, rangeY.begin + y);
         }
         for (size_t i = 0; i < planeCount; ++i)
         {
             rows[i] = cells[i] + qsizetype(y) * stride;
         }
-        m_plane->getRow(filterX, filterY, filterRow, rows.data(), weights ? rows[componentCount] : nullptr, memory);
+        m_plane->getRow(columns, filterY, filterRow, rows.data(), weights ? rows[componentCount] : nullptr, memory);
     }
     memory.release(mark);
 
@@ -476,6 +482,7 @@ private:
     void getPaintRows(const Rows& rows, const Region& region, const float* mask, PDFTileRenderer& renderer) const;
     void getColorRows(const Rows& rows, const Region& region, const float* mask, PDFGraphicsKernelMemory& memory) const;
 
+    static void clearColors(const Rows& rows, const Region& region);
     static void copyRows(float* target, int rowLength, const float* source, int count, int rowCount);
 
     /// target = offset + source * factor
@@ -636,9 +643,28 @@ void PDFRasterImageSource::getRows(const Rows& rows, PDFTileRenderer& renderer) 
     }
     else if (m_colors && (m_isColorKey || std::any_of(rows.colors, rows.colors + PDFRasterComponents::MAXIMUM, [](const float* plane) { return plane; })))
     {
-        getColorRows(rows, region, mask, memory);
+        if (mask && std::all_of(mask, mask + region.pixelCount, [](float value) { return value == 0.0f; }))
+        {
+            // Nothing of the image is visible here, its colors have no effect
+            clearColors(rows, region);
+        }
+        else
+        {
+            getColorRows(rows, region, mask, memory);
+        }
     }
     memory.release(mark);
+}
+
+void PDFRasterImageSource::clearColors(const Rows& rows, const Region& region)
+{
+    for (size_t i = 0; i < size_t(PDFRasterComponents::MAXIMUM); ++i)
+    {
+        for (int y = 0; rows.colors[i] && y < region.area.height(); ++y)
+        {
+            std::fill_n(rows.colors[i] + qsizetype(y) * rows.rowLength, region.count, 0.0f);
+        }
+    }
 }
 
 void PDFRasterImageSource::getPaintRows(const Rows& rows, const Region& region, const float* mask, PDFTileRenderer& renderer) const
@@ -730,14 +756,13 @@ void PDFRasterImageSource::getColorRows(const Rows& rows, const Region& region, 
 std::shared_ptr<const PDFRasterSource> PDFRasterImageFactory::createSource(const PDFRasterSourceFactory::Request& request)
 {
     const PDFRasterItem& item = *request.item;
-    const QTransform toDevice = item.matrix * request.settings->toDevice;
-    if (item.image < 0 || size_t(item.image) >= request.scene->images.size() || !request.scene->images[size_t(item.image)] || !PDFRasterImageSampler::isInvertible(toDevice))
+    if (item.image < 0 || size_t(item.image) >= request.scene->images.size())
     {
         request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("An image is not valid."));
         return nullptr;
     }
 
-    const std::shared_ptr<const PDFRasterImageSource> source = std::make_shared<const PDFRasterImageSource>(request, toDevice);
+    const std::shared_ptr<const PDFRasterImageSource> source = std::make_shared<const PDFRasterImageSource>(request, item.matrix * request.settings->toDevice);
     return source->isComplete() ? source : nullptr;
 }
 

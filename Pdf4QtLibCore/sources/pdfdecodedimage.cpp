@@ -30,7 +30,6 @@
 #include "pdfdbgheap.h"
 
 #include <QMutexLocker>
-#include <QtEndian>
 
 #include <algorithm>
 #include <array>
@@ -66,32 +65,6 @@ public:
     /// Number of the samples read for a row with the samples from \p begin to \p end
     static int getReadCount(int begin, int end) { return int(getPaddedCount(qint64(end) - begin + FILTER_MARGIN)); }
 
-    /// Reads 64 bits from the bit \p index, the first one is the highest. The bits behind the end are zero.
-    static quint64 getBits(const unsigned char* data, qint64 size, qint64 index)
-    {
-        const qint64 byte = index / 8;
-        const int shift = int(index % 8);
-        std::array<unsigned char, 9> rest = { };
-        const unsigned char* source = data + byte;
-        if (byte + qint64(rest.size()) > size)
-        {
-            std::copy(data + std::min(byte, size), data + size, rest.begin());
-            source = rest.data();
-        }
-        return (qFromBigEndian<quint64>(source) << shift) | (quint64(source[8]) >> (8 - shift));
-    }
-
-    /// Number of the bits 1 of \p count bits
-    static int getBitCount(const unsigned char* data, qint64 size, qint64 index, int count)
-    {
-        int result = 0;
-        for (; count >= 64; count -= 64, index += 64)
-        {
-            result += std::popcount(getBits(data, size, index));
-        }
-        return count > 0 ? result + std::popcount(getBits(data, size, index) >> (64 - count)) : result;
-    }
-
     /// A number of a document as a finite one for the kernels
     static float getFinite(double value) { return std::isfinite(value) ? float(std::clamp(value, -1.0e6, 1.0e6)) : 0.0f; }
 
@@ -117,12 +90,89 @@ public:
         visit(start + innerCount + 2, filter.last[row]);
     }
 
-    /// The samples of the pixels from the beginning of the used ones
-    static const int* getRelativeStarts(const PDFImageFilter& filter, PDFGraphicsKernelMemory& memory)
+    /// Writes the bits as bytes 0 and 1
+    static void expandBits(unsigned char* target, const unsigned char* data, qint64 first, qint64 count)
     {
-        int* starts = memory.takeIntegers(PDFGraphicsKernelMemory::Mark(filter.count));
-        std::transform(filter.start, filter.start + filter.count, starts, [&filter](int start) { return start - filter.begin; });
-        return starts;
+        // The eight bytes of each value of a byte
+        static constexpr std::array<std::array<unsigned char, 8>, 256> TABLE = []()
+        {
+            std::array<std::array<unsigned char, 8>, 256> table = { };
+            for (size_t i = 0; i < table.size(); ++i)
+            {
+                for (size_t j = 0; j < 8; ++j)
+                {
+                    table[i][j] = static_cast<unsigned char>((i >> (7 - j)) & 1);
+                }
+            }
+            return table;
+        }();
+
+        // Up to the next whole byte, the whole bytes, and the rest
+        const unsigned char* source = data + first / 8;
+        const size_t offset = size_t(first % 8);
+        const unsigned char* end = target + count;
+        if (offset != 0)
+        {
+            const std::ptrdiff_t size = std::min(end - target, std::ptrdiff_t(8 - offset));
+            std::memcpy(target, TABLE[*source++].data() + offset, size_t(size));
+            target += size;
+        }
+        for (; end - target >= 8; target += 8)
+        {
+            std::memcpy(target, TABLE[*source++].data(), 8);
+        }
+        if (target != end)
+        {
+            std::memcpy(target, TABLE[*source].data(), size_t(end - target));
+        }
+    }
+
+    /// Adds the numbers of the bits 1 in each byte. A number in the target must not get over 255.
+    static void addBitCounts(unsigned char* target, const unsigned char* source, qint64 count)
+    {
+        // Eight bytes at once; the numbers of the neighboring bits are added to each other
+        qint64 index = 0;
+        for (; index + 8 <= count; index += 8)
+        {
+            quint64 bits = 0;
+            quint64 sums = 0;
+            std::memcpy(&bits, source + index, 8);
+            std::memcpy(&sums, target + index, 8);
+            bits -= (bits >> 1) & 0x5555555555555555ull;
+            bits = (bits & 0x3333333333333333ull) + ((bits >> 2) & 0x3333333333333333ull);
+            sums += (bits + (bits >> 4)) & 0x0F0F0F0F0F0F0F0Full;
+            std::memcpy(target + index, &sums, 8);
+        }
+        for (; index < count; ++index)
+        {
+            target[index] = static_cast<unsigned char>(target[index] + std::popcount(source[index]));
+        }
+    }
+
+    /// The first samples of the pixels among the used ones, times the number of the values of a sample
+    static const int* getIndices(const PDFImageFilter& filter, int stride, PDFGraphicsKernelMemory& memory)
+    {
+        int* indices = memory.takeIntegers(PDFGraphicsKernelMemory::Mark(filter.count));
+        std::transform(filter.start, filter.start + filter.count, indices, [&filter, stride](int start) { return (start - filter.begin) * stride; });
+        return indices;
+    }
+
+    /// Reduces the sums of the rows to the pixels
+    static void reduceColumns(float* target, const float* sums, int stride, const int* indices, const PDFImageFilter& filter)
+    {
+        const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+        if (filter.isNearest)
+        {
+            kernel.gather(target, sums, indices, filter.count);
+        }
+        else if (filter.maximumInnerCount == 0)
+        {
+            kernel.mixColumns(target, sums, stride, indices, filter.first, filter.beforeLast, filter.last, filter.count);
+        }
+        else
+        {
+            kernel.reduceColumns(target, sums, stride, indices, filter.innerCount, filter.first, filter.inner, filter.beforeLast, filter.last, filter.count);
+        }
     }
 };
 
@@ -153,16 +203,33 @@ qint64 PDFImageAxis::getFilterMemorySize(int pixelCount)
 PDFImageFilter PDFImageAxis::createFilter(int first, int count, PDFGraphicsKernelMemory& memory) const
 {
     const PDFGraphicsKernelMemory::Mark size = PDFGraphicsKernelMemory::Mark(count);
-    int* start = memory.takeIntegers(size);
-    int* innerCount = memory.takeIntegers(size);
-    float* firstWeight = memory.takeFloats(size);
-    float* innerWeight = memory.takeFloats(size);
-    float* beforeLastWeight = memory.takeFloats(size);
-    float* lastWeight = memory.takeFloats(size);
+    PDFImageFilter filter;
+    filter.start = memory.takeIntegers(size);
+    filter.innerCount = memory.takeIntegers(size);
+    filter.first = memory.takeFloats(size);
+    filter.inner = memory.takeFloats(size);
+    filter.beforeLast = memory.takeFloats(size);
+    filter.last = memory.takeFloats(size);
+    filter.count = count;
+    filter.isNearest = m_mode == Mode::Nearest;
+    updateFilter(filter, first);
+    return filter;
+}
+
+void PDFImageAxis::updateFilter(PDFImageFilter& filter, int first) const
+{
+    int* start = filter.start;
+    int* innerCount = filter.innerCount;
+    float* firstWeight = filter.first;
+    float* innerWeight = filter.inner;
+    float* beforeLastWeight = filter.beforeLast;
+    float* lastWeight = filter.last;
+    const int count = filter.count;
 
     const double lastSample = std::ceil(m_extent) - 1.0;
     int begin = std::numeric_limits<int>::max();
     int end = 0;
+    int maximumInner = 0;
     for (int i = 0; i < count; ++i)
     {
         const double pixel = double(first) + i;
@@ -213,22 +280,14 @@ PDFImageFilter PDFImageAxis::createFilter(int first, int count, PDFGraphicsKerne
                 usedCount = 1 + inner + (rest > 0.0 ? 1 : 0) + (rest > 1.0 ? 1 : 0);
             }
         }
+        maximumInner = std::max(maximumInner, innerCount[i]);
         begin = std::min(begin, start[i]);
         end = std::max(end, start[i] + usedCount);
     }
 
-    PDFImageFilter filter;
-    filter.start = start;
-    filter.innerCount = innerCount;
-    filter.first = firstWeight;
-    filter.inner = innerWeight;
-    filter.beforeLast = beforeLastWeight;
-    filter.last = lastWeight;
-    filter.count = count;
     filter.begin = begin;
     filter.end = end;
-    filter.isNearest = m_mode == Mode::Nearest;
-    return filter;
+    filter.maximumInnerCount = maximumInner;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -240,25 +299,34 @@ qint64 PDFDecodedImagePlane::getDataSize() const
     return qint64(m_data.size()) + qint64(m_table.size()) + (m_scaleX * m_scaleY > 1 && m_weights ? m_weights->getDataSize() : 0);
 }
 
+qint64 PDFDecodedImagePlane::getColumnsMemorySize(qint64 sampleCount, int pixelCount) const
+{
+    using Helper = PDFDecodedImageHelper;
+
+    // The indices of the pixels; the filters and the indices for the mask, the last row of the weights for each pixel and for each number
+    qint64 size = Helper::getRowSize(pixelCount);
+    if (isWeighted())
+    {
+        const int readCount = int(Helper::getPaddedCount(sampleCount + Helper::FILTER_MARGIN));
+        size += PDFImageAxis::getFilterMemorySize(readCount) + PDFImageAxis::getFilterMemorySize(Helper::KERNEL_COUNT) + 2 * Helper::getRowSize(readCount) + Helper::getRowSize(pixelCount) + Helper::getRowSize(qint64(readCount) * getStoredCount());
+    }
+    return size;
+}
+
 qint64 PDFDecodedImagePlane::getRowMemorySize(qint64 sampleCount, int pixelCount) const
 {
     using Helper = PDFDecodedImageHelper;
 
-    // The samples as numbers and as the colors of an Indexed image, the sums; the starts of the pixels, the part of the second color, the
-    // values after /Decode
+    // The samples as numbers and as the colors of an Indexed image, the sums; the part of the second color, the values after /Decode
     const qint64 readCount = Helper::getPaddedCount(sampleCount + Helper::FILTER_MARGIN);
     const qint64 stride = getStoredCount();
-    qint64 size = Helper::getRowSize(readCount * m_sampleCount, sizeof(unsigned short)) + Helper::getRowSize(readCount * m_componentCount, 1) + Helper::getRowSize(readCount * stride) + 3 * Helper::getRowSize(pixelCount);
+    const qint64 sampleSize = Helper::getRowSize(readCount * m_sampleCount, sizeof(unsigned short));
+    qint64 size = sampleSize + Helper::getRowSize(readCount * m_componentCount, 1) + Helper::getRowSize(readCount * stride) + 2 * Helper::getRowSize(pixelCount);
     if (isWeighted())
     {
-        // The sums of the weights and a row of the weights and of a component; the samples of the color key, or the mask and its filters
-        size += 3 * Helper::getRowSize(readCount) + stride * 64 + Helper::getRowSize(readCount * m_sampleCount, sizeof(unsigned short));
-        if (m_weights)
-        {
-            const PDFImageAxis axis(0.0, m_weights->getWidth() / getWidth(), m_weights->getWidth(), PDFImageAxis::Mode::Mean);
-            size += PDFImageAxis::getFilterMemorySize(int(readCount)) + PDFImageAxis::getFilterMemorySize(Helper::KERNEL_COUNT);
-            size += m_weights->getRowMemorySize(axis.getMaximumSampleCount(int(readCount)), int(readCount));
-        }
+        // The sum of the weights; the samples for the color key, or a row of the mask
+        size += Helper::getRowSize(readCount) + sampleSize;
+        size += m_weights ? m_weights->getRowMemorySize(createWeightAxis(m_weights->getWidth(), getWidth()).getMaximumSampleCount(int(readCount)), int(readCount)) : 0;
     }
     return size;
 }
@@ -276,6 +344,34 @@ unsigned int PDFDecodedImagePlane::getPackedSample(const unsigned char* data, qi
     value >>= 7 - lastBit % 8;
     value &= (quint64(1) << m_bitsPerSample) - 1;
     return static_cast<unsigned int>(m_bitsPerSample > 16 ? value >> (m_bitsPerSample - 16) : value);
+}
+
+PDFImageAxis PDFDecodedImagePlane::createWeightAxis(double maskSize, double size)
+{
+    return PDFImageAxis(0.0, maskSize / size, maskSize, PDFImageAxis::getMode(maskSize / size, false));
+}
+
+PDFDecodedImagePlane::Columns PDFDecodedImagePlane::createColumns(const PDFImageAxis& axis, int first, int count, PDFGraphicsKernelMemory& memory) const
+{
+    Columns columns;
+    columns.filter = axis.createFilter(first, count, memory);
+    columns.indices = PDFDecodedImageHelper::getIndices(columns.filter, getStoredCount(), memory);
+    columns.readCount = PDFDecodedImageHelper::getReadCount(columns.filter.begin, columns.filter.end);
+    if (isWeighted())
+    {
+        const PDFGraphicsKernelMemory::Mark readCount = PDFGraphicsKernelMemory::Mark(columns.readCount);
+        if (m_weights)
+        {
+            // The mean of a finer mask over each used sample of this plane, the nearest sample of a coarser one
+            columns.maskFilter = createWeightAxis(m_weights->getWidth(), getWidth()).createFilter(columns.filter.begin, columns.readCount, memory);
+            columns.maskIndices = PDFDecodedImageHelper::getIndices(columns.maskFilter, 1, memory);
+            columns.maskRows = createWeightAxis(m_weights->getHeight(), getHeight()).createFilter(0, PDFDecodedImageHelper::KERNEL_COUNT, memory);
+        }
+        columns.weights = memory.takeFloats(readCount);
+        columns.weightIndices = PDFDecodedImageHelper::getIndices(columns.filter, 1, memory);
+        columns.factors = memory.takeFloats(readCount * PDFGraphicsKernelMemory::Mark(getStoredCount()));
+    }
+    return columns;
 }
 
 PDFDecodedImagePlane::SampleRow PDFDecodedImagePlane::getSampleRow(int row, int begin, int end, bool isRaw, PDFGraphicsKernelMemory& memory) const
@@ -307,7 +403,11 @@ PDFDecodedImagePlane::SampleRow PDFDecodedImagePlane::getSampleRow(int row, int 
     {
         unsigned char* samples = memory.takeBytes(PDFGraphicsKernelMemory::Mark(readSize));
         std::fill(samples + count, samples + readSize, static_cast<unsigned char>(0));
-        if (8 % m_bitsPerSample == 0)
+        if (m_bitsPerSample == 1)
+        {
+            PDFDecodedImageHelper::expandBits(samples, rowData, first, count);
+        }
+        else if (8 % m_bitsPerSample == 0)
         {
             // A sample is inside of one byte
             const int bits = m_bitsPerSample;
@@ -365,21 +465,49 @@ PDFDecodedImagePlane::SampleRow PDFDecodedImagePlane::getSampleRow(int row, int 
     return result;
 }
 
-void PDFDecodedImagePlane::getWeightRow(float* target, int row, int begin, int count, PDFGraphicsKernelMemory& memory) const
+void PDFDecodedImagePlane::updateWeights(Columns& columns, int row, PDFGraphicsKernelMemory& memory) const
 {
-    const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    const int pixelCount = std::min(count, m_columnCount - begin);
+    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    if (columns.weightRow == row)
+    {
+        // A row cut by the side of two pixels
+        return;
+    }
+
+    const int begin = columns.filter.begin;
+    const int pixelCount = std::min(columns.readCount, m_columnCount - begin);
     if (m_weights)
     {
-        // The mean of the mask over the samples of this plane
-        const auto createAxis = [](double maskSize, double size) { return PDFImageAxis(0.0, maskSize / size, maskSize, maskSize == size ? PDFImageAxis::Mode::Nearest : PDFImageAxis::Mode::Mean); };
-        const PDFImageFilter x = createAxis(m_weights->getWidth(), getWidth()).createFilter(begin, count, memory);
-        const PDFImageFilter y = createAxis(m_weights->getHeight(), getHeight()).createFilter(row, PDFDecodedImageHelper::KERNEL_COUNT, memory);
-        m_weights->getRow(x, y, 0, &target, nullptr, memory);
+        const int block = row / columns.maskRows.count * columns.maskRows.count;
+        if (columns.maskFirstRow != block)
+        {
+            createWeightAxis(m_weights->getHeight(), getHeight()).updateFilter(columns.maskRows, block);
+            columns.maskFirstRow = block;
+        }
+
+        // More rows are often under the same rows of a coarse mask
+        const PDFImageFilter& maskRows = columns.maskRows;
+        const int index = row - block;
+        const Columns::MaskRow maskRow = { maskRows.start[index], maskRows.innerCount[index], { maskRows.first[index], maskRows.inner[index], maskRows.beforeLast[index], maskRows.last[index] } };
+        const bool isSame = columns.weightRow >= 0 && columns.maskRow == maskRow;
+        columns.weightRow = row;
+        columns.maskRow = maskRow;
+        if (isSame)
+        {
+            return;
+        }
+
+        Columns maskColumns;
+        maskColumns.filter = columns.maskFilter;
+        maskColumns.indices = columns.maskIndices;
+        maskColumns.readCount = PDFDecodedImageHelper::getReadCount(columns.maskFilter.begin, columns.maskFilter.end);
+        m_weights->getRow(maskColumns, maskRows, index, &columns.weights, nullptr, memory);
     }
     else
     {
         // 8.9.6.4: a pixel is masked, if all its samples are in their ranges
+        columns.weightRow = row;
+        const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
         const SampleRow samples = getSampleRow(row, begin, begin + pixelCount, true, memory);
         const size_t sampleCount = size_t(m_sampleCount);
         for (size_t i = 0; i < size_t(pixelCount); ++i)
@@ -390,186 +518,125 @@ void PDFDecodedImagePlane::getWeightRow(float* target, int row, int begin, int c
                 const unsigned int sample = samples.bytes ? samples.bytes[i * sampleCount + j] : samples.shorts[i * sampleCount + j];
                 isMasked = isMasked && sample >= m_colorKey[2 * j] && sample <= m_colorKey[2 * j + 1];
             }
-            target[i] = isMasked ? 0.0f : 1.0f;
+            columns.weights[i] = isMasked ? 0.0f : 1.0f;
         }
+        memory.release(mark);
     }
-    std::fill(target + pixelCount, target + count, 0.0f);
-    memory.release(mark);
+    std::fill(columns.weights + pixelCount, columns.weights + columns.readCount, 0.0f);
+
+    // A factor for each number of the samples
+    std::array<const float*, PDFColor::MAXIMUM_SIZE> sources = { };
+    std::fill(sources.begin(), sources.end(), columns.weights);
+    kernel.interleave(columns.factors, sources.data(), getStoredCount(), 1.0f, columns.readCount);
 }
 
-void PDFDecodedImagePlane::getBitonalRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* target) const
-{
-    using Helper = PDFDecodedImageHelper;
-
-    std::fill_n(target, x.count, 0.0f);
-    const unsigned char* data = reinterpret_cast<const unsigned char*>(m_data.constData());
-    const qint64 size = m_data.size();
-    Helper::visitRows(y, row, [&](int sampleRow, float weight)
-    {
-        // What is read behind the end of a row has the weight 0
-        const qint64 firstBit = sampleRow * m_stride * 8;
-        for (int i = 0; i < x.count; ++i)
-        {
-            const int innerCount = x.innerCount[i];
-            const qint64 bit = firstBit + x.start[i];
-            const quint64 bits = Helper::getBits(data, size, bit);
-            constexpr int MAXIMUM_INNER = 61;
-            int inner = 0;
-            quint64 rest = 0;       // The samples behind the inner ones, from the highest bit
-            if (innerCount <= MAXIMUM_INNER)
-            {
-                rest = (bits << 1) << innerCount;
-                inner = std::popcount((bits << 1) >> 1 >> (63 - innerCount));
-            }
-            else
-            {
-                rest = Helper::getBits(data, size, bit + 1 + innerCount);
-                inner = Helper::getBitCount(data, size, bit + 1, innerCount);
-            }
-            const float value = float(int(bits >> 63)) * x.first[i] + float(inner) * x.inner[i] + float(int(rest >> 63)) * x.beforeLast[i] + float(int((rest >> 62) & 1)) * x.last[i];
-            target[i] += value * weight;
-        }
-    });
-}
-
-void PDFDecodedImagePlane::getNearestRow(const PDFImageFilter& x, int sampleRow, float* const* targets, PDFGraphicsKernelMemory& memory) const
+void PDFDecodedImagePlane::getNearestRow(const Columns& columns, int sampleRow, float* const* targets, PDFGraphicsKernelMemory& memory) const
 {
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const PDFImageFilter& x = columns.filter;
     const SampleRow samples = getSampleRow(sampleRow, x.begin, x.end, false, memory);
-    const int* starts = PDFDecodedImageHelper::getRelativeStarts(x, memory);
     const int stride = getStoredCount();
     for (int i = 0; i < stride; ++i)
     {
         if (samples.bytes)
         {
-            kernel.gatherFromUInt8(targets[i], samples.bytes + i, stride, starts, m_factor, x.count);
+            kernel.gatherFromUInt8(targets[i], samples.bytes + i, columns.indices, m_factor, x.count);
         }
         else
         {
-            kernel.gatherFromUInt16(targets[i], samples.shorts + i, stride, starts, m_factor, x.count);
+            kernel.gatherFromUInt16(targets[i], samples.shorts + i, columns.indices, m_factor, x.count);
         }
     }
 }
 
-void PDFDecodedImagePlane::getMeanRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, PDFGraphicsKernelMemory& memory) const
+void PDFDecodedImagePlane::getMeanRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
 {
+    // The rows are added first, all their numbers at once; behind them is the sum of the weights
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
+    const PDFImageFilter& x = columns.filter;
     const int stride = getStoredCount();
-    const int valueCount = PDFDecodedImageHelper::getReadCount(x.begin, x.end) * stride;
+    const int valueCount = columns.readCount * stride;
     float* sums = memory.takeFloats(PDFGraphicsKernelMemory::Mark(valueCount));
+    float* weightSums = weights ? memory.takeFloats(PDFGraphicsKernelMemory::Mark(columns.readCount)) : nullptr;
     kernel.fill(sums, 0.0f, valueCount);
+    if (weights)
+    {
+        kernel.fill(weightSums, 0.0f, columns.readCount);
+    }
     PDFDecodedImageHelper::visitRows(y, row, [&](int sampleRow, float weight)
     {
         const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+        const float factor = weight * m_factor;
+        if (weights)
+        {
+            updateWeights(columns, sampleRow, memory);
+            kernel.addScaled(weightSums, columns.weights, weight, columns.readCount);
+        }
         const SampleRow samples = getSampleRow(sampleRow, x.begin, x.end, false, memory);
         if (samples.bytes)
         {
-            kernel.addScaledFromUInt8(sums, samples.bytes, weight * m_factor, valueCount);
+            weights ? kernel.addProductFromUInt8(sums, samples.bytes, columns.factors, factor, valueCount) : kernel.addScaledFromUInt8(sums, samples.bytes, factor, valueCount);
         }
         else
         {
-            kernel.addScaledFromUInt16(sums, samples.shorts, weight * m_factor, valueCount);
+            weights ? kernel.addProductFromUInt16(sums, samples.shorts, columns.factors, factor, valueCount) : kernel.addScaledFromUInt16(sums, samples.shorts, factor, valueCount);
         }
         memory.release(mark);
     });
 
-    const int* starts = PDFDecodedImageHelper::getRelativeStarts(x, memory);
     for (int i = 0; i < stride; ++i)
     {
-        kernel.reduceColumns(targets[i], sums + i, stride, starts, x.innerCount, x.first, x.inner, x.beforeLast, x.last, x.count);
+        PDFDecodedImageHelper::reduceColumns(targets[i], sums + i, stride, columns.indices, x);
+    }
+    if (weights)
+    {
+        PDFDecodedImageHelper::reduceColumns(weights, weightSums, 1, columns.weightIndices, x);
     }
 }
 
-void PDFDecodedImagePlane::getWeightedRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
-{
-    const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
-    const int stride = getStoredCount();
-    const int readCount = PDFDecodedImageHelper::getReadCount(x.begin, x.end);
-
-    // The sums of the colors times their weights, behind them the sum of the weights
-    const int planeCount = stride + 1;
-    float* sums = memory.takeFloats(PDFGraphicsKernelMemory::Mark(readCount) * PDFGraphicsKernelMemory::Mark(planeCount));
-    float* weightRow = memory.takeFloats(PDFGraphicsKernelMemory::Mark(readCount));
-    float* colorRow = memory.takeFloats(PDFGraphicsKernelMemory::Mark(readCount));
-    kernel.fill(sums, 0.0f, readCount * planeCount);
-    PDFDecodedImageHelper::visitRows(y, row, [&](int sampleRow, float weight)
-    {
-        const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-        getWeightRow(weightRow, sampleRow, x.begin, readCount, memory);
-        kernel.addScaled(sums + qsizetype(stride) * readCount, weightRow, weight, readCount);
-        const SampleRow samples = getSampleRow(sampleRow, x.begin, x.end, false, memory);
-        for (int i = 0; i < stride; ++i)
-        {
-            if (samples.bytes)
-            {
-                kernel.extractFromUInt8(colorRow, samples.bytes + i, stride, m_factor, 0.0f, readCount);
-            }
-            else
-            {
-                kernel.extractFromUInt16(colorRow, samples.shorts + i, stride, m_factor, 0.0f, readCount);
-            }
-            kernel.multiplyBy(colorRow, weightRow, readCount);
-            kernel.addScaled(sums + qsizetype(i) * readCount, colorRow, weight, readCount);
-        }
-        memory.release(mark);
-    });
-
-    const int* starts = PDFDecodedImageHelper::getRelativeStarts(x, memory);
-    for (int i = 0; i < planeCount; ++i)
-    {
-        kernel.reduceColumns(i < stride ? targets[i] : weights, sums + qsizetype(i) * readCount, 1, starts, x.innerCount, x.first, x.inner, x.beforeLast, x.last, x.count);
-    }
-}
-
-void PDFDecodedImagePlane::getStoredRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
+void PDFDecodedImagePlane::getStoredRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
 {
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    if (weights && isWeighted())
+    float* usedWeights = isWeighted() ? weights : nullptr;
+    if (!usedWeights && columns.filter.isNearest && y.isNearest)
     {
-        getWeightedRow(x, y, row, targets, weights, memory);
-    }
-    else if (isCounted())
-    {
-        getBitonalRow(x, y, row, targets[0]);
-    }
-    else if (x.isNearest && y.isNearest)
-    {
-        getNearestRow(x, y.start[row], targets, memory);
+        getNearestRow(columns, y.start[row], targets, memory);
     }
     else
     {
-        getMeanRow(x, y, row, targets, memory);
+        getMeanRow(columns, y, row, targets, usedWeights, memory);
     }
     memory.release(mark);
 }
 
-void PDFDecodedImagePlane::getRow(const PDFImageFilter& x, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
+void PDFDecodedImagePlane::getRow(Columns& columns, const PDFImageFilter& y, int row, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const
 {
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
+    const int count = columns.filter.count;
     if (m_ends.empty())
     {
-        getStoredRow(x, y, row, targets, weights, memory);
+        getStoredRow(columns, y, row, targets, weights, memory);
     }
     else
     {
         // Between the two colors of an Indexed image of 1 bit, the part of the second one is enough
-        float* part = memory.takeFloats(PDFGraphicsKernelMemory::Mark(x.count));
-        getStoredRow(x, y, row, &part, nullptr, memory);
+        float* part = memory.takeFloats(PDFGraphicsKernelMemory::Mark(count));
+        getStoredRow(columns, y, row, &part, nullptr, memory);
         const size_t componentCount = size_t(m_componentCount);
         for (size_t i = 0; i < componentCount; ++i)
         {
-            kernel.fill(targets[i], m_ends[i], x.count);
-            kernel.addScaled(targets[i], part, m_ends[i + componentCount] - m_ends[i], x.count);
+            kernel.fill(targets[i], m_ends[i], count);
+            kernel.addScaled(targets[i], part, m_ends[i + componentCount] - m_ends[i], count);
         }
     }
 
     if (m_decodeOffset != 0.0f || m_decodeFactor != 1.0f)
     {
-        float* decoded = memory.takeFloats(PDFGraphicsKernelMemory::Mark(x.count));
-        kernel.fill(decoded, m_decodeOffset, x.count);
-        kernel.addScaled(decoded, targets[0], m_decodeFactor, x.count);
-        kernel.clamp(targets[0], decoded, 0.0f, 1.0f, x.count);
+        float* decoded = memory.takeFloats(PDFGraphicsKernelMemory::Mark(count));
+        kernel.fill(decoded, m_decodeOffset, count);
+        kernel.addScaled(decoded, targets[0], m_decodeFactor, count);
+        kernel.clamp(targets[0], decoded, 0.0f, 1.0f, count);
     }
     memory.release(mark);
 }
@@ -803,6 +870,7 @@ void PDFDecodedImage::createColors()
         // The means are between two colors
         std::transform(plane->m_table.cbegin(), plane->m_table.cend(), std::back_inserter(plane->m_ends), [](unsigned char value) { return float(value) / 255.0f; });
         plane->m_table.clear();
+        plane->m_factor = 1.0f;
     }
     m_colorPart.image = plane;
 }
@@ -848,18 +916,16 @@ PDFDecodedImagePlanePointer PDFDecodedImage::getPlane(Part& part, double reducti
         reductionY = smaller;
     }
 
-    int firstScale = 1;
-    if (part.image->m_isBitonal)
-    {
-        if (smaller < BITONAL_LEVEL_REDUCTION)
-        {
-            return part.image;
-        }
-        firstScale = BITONAL_STEP;
-    }
-    const auto getScale = [firstScale](double reduction)
+    // The first level of an image of 1 bit is reduced in both directions
+    const bool isBitonal = part.image->m_isBitonal;
+    const int firstScale = isBitonal && smaller >= BITONAL_LEVEL_REDUCTION ? BITONAL_STEP : 1;
+    const auto getScale = [isBitonal, firstScale](double reduction)
     {
         int scale = firstScale;
+        if (isBitonal && reduction < BITONAL_LEVEL_REDUCTION)
+        {
+            return scale;
+        }
         while (reduction / scale >= LEVEL_REDUCTION && scale < MAXIMUM_SCALE)
         {
             scale *= LEVEL_STEP;
@@ -884,7 +950,9 @@ PDFDecodedImagePlanePointer PDFDecodedImage::getLevel(Part& part, int scaleX, in
     }
 
     // A level is always created from the same one, so it does not depend on what has been drawn before
-    const int firstScale = part.image->m_isBitonal ? BITONAL_STEP : 1;
+    // An image of 1 bit has the levels 8, 32, 128, ... in both directions, or 4, 16, 64, ... in one direction.
+    const bool isEighth = part.image->m_isBitonal && std::countr_zero(static_cast<unsigned int>(scaleX)) % 2 != 0;
+    const int firstScale = isEighth ? BITONAL_STEP : 1;
     const bool isFirst = scaleX == firstScale && scaleY == firstScale;
     const int parentX = isFirst ? 1 : std::max(scaleX / LEVEL_STEP, firstScale);
     const int parentY = isFirst ? 1 : std::max(scaleY / LEVEL_STEP, firstScale);
@@ -918,12 +986,55 @@ std::shared_ptr<PDFDecodedImagePlane> PDFDecodedImage::createLevelPlane(const PD
     return plane;
 }
 
+bool PDFDecodedImage::fillBitCounts(const PDFDecodedImagePlane& source, PDFDecodedImagePlane& level, const PDFOperationControl* operationControl)
+{
+    using Helper = PDFDecodedImageHelper;
+
+    // A byte of the source is a row of a cell. The bits behind the width are not samples.
+    const unsigned char* sourceData = reinterpret_cast<const unsigned char*>(source.m_data.constData());
+    unsigned char* levelData = reinterpret_cast<unsigned char*>(level.m_data.data());
+    const int restWidth = source.m_width % BITONAL_STEP;
+    const unsigned char lastMask = restWidth == 0 ? 0xFF : static_cast<unsigned char>(0xFF00 >> restWidth);
+    const int lastColumn = level.m_columnCount - 1;
+    for (int row = 0; row < level.m_rowCount; ++row)
+    {
+        if (row % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            return false;
+        }
+
+        unsigned char* target = levelData + row * level.m_stride;
+        std::fill_n(target, level.m_columnCount, static_cast<unsigned char>(0));
+        const int firstRow = row * BITONAL_STEP;
+        const int rowCount = std::min(BITONAL_STEP, source.m_height - firstRow);
+        for (int i = 0; i < rowCount; ++i)
+        {
+            const unsigned char* samples = sourceData + (firstRow + i) * source.m_stride;
+            Helper::addBitCounts(target, samples, lastColumn);
+            target[lastColumn] = static_cast<unsigned char>(target[lastColumn] + std::popcount(static_cast<unsigned char>(samples[lastColumn] & lastMask)));
+        }
+
+        // The number of a cell with less samples is that of a whole one with the same mean
+        const auto scaleCell = [](unsigned char& cell, int sampleCount)
+        {
+            constexpr int CELL = int(Helper::BITONAL_CELL);
+            cell = static_cast<unsigned char>((2 * int(cell) * CELL + sampleCount) / (2 * sampleCount));
+        };
+        for (int i = 0; i < lastColumn && rowCount < BITONAL_STEP; ++i)
+        {
+            scaleCell(target[i], rowCount * BITONAL_STEP);
+        }
+        scaleCell(target[lastColumn], rowCount * (restWidth == 0 ? BITONAL_STEP : restWidth));
+    }
+    return true;
+}
+
 PDFDecodedImagePlanePointer PDFDecodedImage::createLevel(const PDFDecodedImagePlane& source, int stepX, int stepY, const PDFOperationControl* operationControl)
 {
     using Helper = PDFDecodedImageHelper;
 
     // The samples of a level are the stored numbers of the source, without its /Decode and its two colors
-    const bool isCount = source.isCounted();
+    const bool isCount = source.m_isBitonal && source.m_format == PDFDecodedImagePlane::Format::Packed && stepX == BITONAL_STEP && stepY == BITONAL_STEP;
     const int valueCount = source.getStoredCount();
     const std::shared_ptr<PDFDecodedImagePlane> level = createLevelPlane(source, stepX, stepY, valueCount, isCount);
     level->m_isBitonal = source.m_isBitonal;
@@ -931,19 +1042,22 @@ PDFDecodedImagePlanePointer PDFDecodedImage::createLevel(const PDFDecodedImagePl
     level->m_ends = source.m_ends;
     level->m_decodeOffset = source.m_decodeOffset;
     level->m_decodeFactor = source.m_decodeFactor;
+    if (isCount)
+    {
+        return fillBitCounts(source, *level, operationControl) ? level : nullptr;
+    }
     char* levelData = level->m_data.data();
     const std::shared_ptr<PDFDecodedImagePlane> weights = source.isWeighted() ? createLevelPlane(source, stepX, stepY, 1, false) : nullptr;
     char* weightData = weights ? weights->m_data.data() : nullptr;
 
     // By strips of columns, whose samples stay in the cache of the processor
     constexpr int STRIP = 512;
-    constexpr int CONTROL_PERIOD = 64;
     constexpr int ROWS = Helper::KERNEL_COUNT;
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFImageAxis axisX(0.0, stepX, source.getWidth(), PDFImageAxis::Mode::Mean);
     const PDFImageAxis axisY(0.0, stepY, source.getHeight(), PDFImageAxis::Mode::Mean);
     PDFGraphicsKernelMemory memory;
-    memory.allocate(PDFGraphicsKernelMemory::Mark(PDFImageAxis::getFilterMemorySize(STRIP) + PDFImageAxis::getFilterMemorySize(ROWS) + source.getRowMemorySize(axisX.getMaximumSampleCount(STRIP), STRIP) +
+    memory.allocate(PDFGraphicsKernelMemory::Mark(PDFImageAxis::getFilterMemorySize(STRIP) + PDFImageAxis::getFilterMemorySize(ROWS) + source.getColumnsMemorySize(axisX.getMaximumSampleCount(STRIP), STRIP) + source.getRowMemorySize(axisX.getMaximumSampleCount(STRIP), STRIP) +
                                                   (valueCount + 4) * Helper::getRowSize(STRIP)));
     std::vector<float*> targets(size_t(valueCount), nullptr);
     std::generate(targets.begin(), targets.end(), [&memory]() { return memory.takeFloats(STRIP); });
@@ -954,39 +1068,31 @@ PDFDecodedImagePlanePointer PDFDecodedImage::createLevel(const PDFDecodedImagePl
     {
         memory.release(mark);
         const int pixelCount = std::min(STRIP, level->m_columnCount - column);
-        const PDFImageFilter x = axisX.createFilter(column, int(Helper::getPaddedCount(pixelCount)), memory);
-        const PDFGraphicsKernelMemory::Mark rowMark = memory.getMark();
-        PDFImageFilter y;
+        PDFDecodedImagePlane::Columns columns = source.createColumns(axisX, column, int(Helper::getPaddedCount(pixelCount)), memory);
+        const int count = columns.filter.count;
+        PDFImageFilter y = axisY.createFilter(0, ROWS, memory);
         for (int row = 0; row < level->m_rowCount; ++row)
         {
             if (row % ROWS == 0)
             {
-                memory.release(rowMark);
-                y = axisY.createFilter(row, ROWS, memory);
+                axisY.updateFilter(y, row);
             }
             if (row % CONTROL_PERIOD == 0 && PDFOperationControl::isOperationCanceled(operationControl))
             {
                 return nullptr;
             }
 
-            source.getStoredRow(x, y, row % ROWS, targets.data(), weightRow, memory);
-            char* target = levelData + row * level->m_stride;
-            if (isCount)
-            {
-                std::transform(targets[0], targets[0] + pixelCount, target + column, [](float value) { return static_cast<char>(int(value * Helper::BITONAL_CELL + 0.5f)); });
-                continue;
-            }
-
+            source.getStoredRow(columns, y, row % ROWS, targets.data(), weightRow, memory);
             if (weights)
             {
-                PDFDecodedImagePlane::finishRow(targets.data(), valueCount, weightRow, x.count, memory);
-                kernel.convertToUInt16(shorts, weightRow, x.count);
+                PDFDecodedImagePlane::finishRow(targets.data(), valueCount, weightRow, count, memory);
+                kernel.convertToUInt16(shorts, weightRow, count);
                 std::copy_n(shorts, pixelCount, reinterpret_cast<unsigned short*>(weightData + row * weights->m_stride) + column);
             }
-            unsigned short* samples = reinterpret_cast<unsigned short*>(target) + qsizetype(column) * valueCount;
+            unsigned short* samples = reinterpret_cast<unsigned short*>(levelData + row * level->m_stride) + qsizetype(column) * valueCount;
             for (int i = 0; i < valueCount; ++i)
             {
-                kernel.convertToUInt16(shorts, targets[size_t(i)], x.count);
+                kernel.convertToUInt16(shorts, targets[size_t(i)], count);
                 for (int j = 0; j < pixelCount; ++j)
                 {
                     samples[qsizetype(j) * valueCount + i] = shorts[j];

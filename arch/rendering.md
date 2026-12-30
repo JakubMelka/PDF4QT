@@ -97,6 +97,14 @@ The result has the same bits for every size and order of the tiles and for every
 - **Sinks** ([pdfrastersink.h](../Pdf4QtLibCore/sources/pdfrastersink.h)): `PDFRasterImageSink` is the picture of a device without spot inks. `PDFRasterInkSink` keeps the amounts of the inks in 16 bits, `PDFRasterInkPicture` makes the picture on the paper from them, again after a change of the visible inks without drawing the page. `PDFRasterCoverageSink` only adds the amounts, as whole numbers, so the result does not depend on the threads.
 - **Content filter** (`PDFRasterContentFilter`): kinds of objects and of source color spaces that are not drawn. It never applies inside of a soft mask.
 
+**Images.** `PDFDecodedImage` ([pdfdecodedimage.h](../Pdf4QtLibCore/sources/pdfdecodedimage.h)) has the samples as they are in the document, with the mask in its own resolution, and creates reduced levels at the first need. All who draw the image share one object: the page, its cells and soft masks, every zoom. It knows no renderer. `PDFRasterImageFactory` ([pdfrasterimage.h](../Pdf4QtLibCore/sources/pdfrasterimage.h)) makes the source for one matrix:
+
+- The order is reduce, `/Decode`, remove `/Matte`, convert. Only the drawn pixels go through the color management.
+- Parallel to the axes (also mirrored or turned by 90 degrees) a pixel is the exact mean over its area, an enlarged image has the sample under the middle of the pixel. Other matrices divide the image into cells of about a pixel and interpolate them.
+- Colors are weighted by their alpha, so what a mask hides does not leak into a reduced picture.
+- The sides parallel to the axes are rounded to whole pixels, so strips of a scan have neither a gap nor an overlap. An image that would disappear keeps its exact area.
+- `/Mask`, a color key and a stencil are the shape, `/SMask` is the opacity (the shape with `AIS`).
+
 What a caller and a new source of colors have to do:
 
 - Errors are at two places, `PDFRasterDrawList::getErrors` (the preparation) and `PDFTileRenderer::getErrors` (the drawing). Read both, and the errors of the recorder.
