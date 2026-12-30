@@ -61,6 +61,7 @@
 #include "pdfrasterdrawlist.h"
 #include "pdfrasterscenerecorder.h"
 #include "pdfrastersink.h"
+#include "pdfrastersources.h"
 #include "pdfrenderer.h"
 #include "pdftilerenderer.h"
 #include "pdftransparencyrenderer.h"
@@ -392,6 +393,8 @@ public:
         settings.toDevice = pdf::PDFRenderer::createPagePointToDevicePointMatrix(document.getPage(pageIndex), QRectF(QPointF(0, 0), QSizeF(size)));
         settings.tileSize = m_tileSize;
         settings.cms = document.cms;
+        const pdf::PDFRasterContentFactory sourceFactory;
+        settings.sourceFactory = &sourceFactory;
         const pdf::PDFRasterDrawList drawList(*m_scene, settings);
         m_isComplete = !drawList.getMissingFeatures();
         pdf::PDFRasterImageSink sink(drawList, pdf::PDFRasterImageSink::Depth::Bits8, pdf::PDFRGB{ 1.0f, 1.0f, 1.0f });

@@ -30,6 +30,7 @@
 #include "pdfoptionalcontent.h"
 #include "pdfrasterscenerecorder.h"
 #include "pdfrastersink.h"
+#include "pdfrastersources.h"
 #include "pdfrenderer.h"
 #include "pdftilerenderer.h"
 
@@ -63,6 +64,9 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
     settings.pageColorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, &iccProfileCache, DEVICE_NAMES[int(options.pageSpace.model)]);
+
+    const pdf::PDFRasterContentFactory sourceFactory;
+    settings.sourceFactory = &sourceFactory;
 
     Page result;
     result.scene = pdf::PDFRasterSceneRecorder::record(page, &document, &fontCache, &iccProfileCache, settings.cms.data(), &activity, options.control, &result.errors);
