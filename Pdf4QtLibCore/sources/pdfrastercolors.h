@@ -198,7 +198,10 @@ public:
 
     /// Process components that the nonzero overprint mode keeps for a color given directly in DeviceCMYK (OPM 1; 8.6.7, Table 146, the first
     /// row). It is not for images and shadings.
-    Mask getZeroComponents(const PDFColorComponent* color) const;
+    /// \param color Components of the color
+    /// \param isDefaultCmyk The color was given in DeviceCMYK and /DefaultCMYK has replaced the space. When it is the space of the group, nothing
+    ///        is converted, so the color is as if it were given directly in DeviceCMYK (the implicit conversion of 8.6.5.7).
+    Mask getZeroComponents(const PDFColorComponent* color, bool isDefaultCmyk = false) const;
 
     /// Components of a color of the space
     int getSourceCount() const { return m_sourceCount; }
@@ -243,6 +246,7 @@ private:
     Mask m_components = 0;
     int m_sourceCount = 0;
     bool m_isDirectCmyk = false;
+    bool m_isGroupSpace = false;                ///< The colors are given in the space of the group
 
     /// Indexed, Separation and DeviceN spaces that are converted to the next one
     std::vector<PDFColorSpacePointer> m_steps;

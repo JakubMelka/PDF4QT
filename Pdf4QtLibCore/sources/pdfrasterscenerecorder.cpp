@@ -539,6 +539,7 @@ PDFRasterPaint PDFRasterSceneRecorder::createPaint(bool isStroke)
         {
             paint.type = PDFRasterPaint::Type::Color;
             paint.colorSpace = colorSpace;
+            paint.isDefaultCmyk = isDefaultCmykColorSpace(colorSpace.data());
             paint.color = PDFRasterSceneRecorderHelper::getColor<PDFRasterColor>(isStroke ? state.getStrokeColorOriginal() : state.getFillColorOriginal());
         }
         return paint;

@@ -81,6 +81,12 @@ Section 8: Issues
    not the one sample under its middle (the tile renderer, in development)
  - 8.6.3 transfer functions and halftones are not used at all, color
    management system is used to convert colors
+ - 8.6.5.7 A color of a CIE-based CMYK space, which is the space of the
+   transparency group, is not converted, but the nonzero overprint mode (OPM 1)
+   applies to it only when it was given in DeviceCMYK and replaced by
+   DefaultCMYK. A color given directly in the ICCBased space paints all process
+   colorants (the choice of the implicit conversion is left to the processor;
+   owner 2026-12-30; the new transparency renderer)
  - 8.6.5.8 default rendering intent is perceptual instead of relative colorimetric
  - 8.6.5.9 Black point compensation is user setting, graphic state setting
    is not respected (it is ignored)

@@ -1909,6 +1909,9 @@ private:
     /// Cache of the named color spaces, for each color space dictionary used
     std::map<const PDFDictionary*, PDFColorSpaceCacheItem> m_colorSpaceCache;
 
+    /// The spaces of /DefaultCMYK in m_colorSpaceCache, which replace DeviceCMYK
+    std::vector<const PDFAbstractColorSpace*> m_defaultCmykColorSpaces;
+
     /// Array with current operand arguments
     PDFFlatArray<PDFLexicalAnalyzer::Token, 33> m_operands;
 
@@ -2041,6 +2044,10 @@ protected:
     /// limit and a procedure, which is being processed already, are not processed: the glyph is
     /// not painted, its advance is kept, the error is reported once.
     static constexpr size_t MAXIMUM_TYPE3_GLYPH_NESTING = 8;
+
+    /// Has the content selected DeviceCMYK (k, K, cs, CS), which /DefaultCMYK of its resources has replaced by the color space of the graphic
+    /// state? The same space selected by its name in the resources is another object.
+    bool isDefaultCmykColorSpace(const PDFAbstractColorSpace* colorSpace) const;
 
     /// Numbers of the form XObjects, tiling patterns and glyphs of Type 3 fonts, which are being drawn inside of each other. Each of them
     /// has its own limit: a content drawn, where none of them is larger, has everything, what fits here.

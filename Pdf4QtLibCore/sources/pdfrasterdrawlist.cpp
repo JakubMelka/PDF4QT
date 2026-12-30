@@ -708,7 +708,7 @@ bool PDFRasterDrawListBuilder::preparePaint(const PDFRasterItem& item, const PDF
     }
 
     // With the nonzero overprint mode the zeros of a color given directly in DeviceCMYK are not painted (Table 146, the first row)
-    const Mask zeros = item.state.overprint.overprintMode == 1 ? conversion.getZeroComponents(color.data()) : 0;
+    const Mask zeros = item.state.overprint.overprintMode == 1 ? conversion.getZeroComponents(color.data(), paint.isDefaultCmyk) : 0;
     result.kept = getKeptComponents(item, isStroke, context, conversion.getComponents() & ~zeros);
     result.isPainted = true;
     if (m_root.isAlphaOnly)
