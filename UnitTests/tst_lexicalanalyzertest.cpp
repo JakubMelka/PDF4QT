@@ -36,6 +36,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <array>
 #include <regex>
 #include <string>
 
@@ -1698,6 +1699,35 @@ void LexicalAnalyzerTest::test_postscript_function()
     test01("pop 4 3 2 1   3 -1 roll 3 eq { 1 eq { 2 eq { 4 eq { 1.0 } { 0.0 } ifelse } { 0.0 } ifelse } { 0.0 } ifelse } { 0.0 } ifelse", [](double) { return 1.0; }); // we should have 4 2 1 3
     test01("2.0 2 copy div 3 1 roll exp add", [](double x) { return qBound(0.0, 0.5 * x + std::pow(x, 2.0), 1.0); });
     test01("2.0 1 index exch div exch pop", [](double x) { return x / 2.0; });
+
+    // More operands than those kept without an allocation: the order of 40 numbers after a roll, each one has another weight in the result
+    QByteArray numbers;
+    for (int i = 0; i < 40; ++i)
+    {
+        numbers += " " + QByteArray::number(i);
+    }
+    for (const int count : { 40, 33 })
+    {
+        for (const int shift : { 7, -7, 0, 32, -32, 40, -73 })
+        {
+            // The number at the position i goes to the position i + shift, from the last one again to the first one
+            std::array<double, 40> order = { };
+            for (int i = 0; i < 40; ++i)
+            {
+                const int first = 40 - count;
+                order[size_t(i < first ? i : first + ((i - first + shift) % count + count) % count)] = i;
+            }
+            double expected = order.back();
+            for (size_t i = order.size() - 1; i > 0; --i)
+            {
+                expected = 0.9 * expected + order[i - 1];
+            }
+            test01("pop" + numbers + " " + QByteArray::number(count) + " " + QByteArray::number(shift) + " roll" + QByteArray(" 0.9 mul add").repeated(39) + " 1000 div", [expected](double) { return expected / 1000.0; });
+        }
+    }
+
+    // Twenty nested blocks
+    test01("0 exch " + QByteArray("true { ").repeated(20) + "0.5 mul" + QByteArray(" exch 0.02 add exch } if").repeated(20) + " add", [](double x) { return 0.5 * x + 0.4; });
 }
 
 void LexicalAnalyzerTest::test_jbig2_arithmetic_decoder()
