@@ -96,6 +96,7 @@ private slots:
     void iccBased();
     void operators_data();
     void operators();
+    void sceneColorRange();
     void uncoloredPattern_data();
     void uncoloredPattern();
     void backdropColor_data();
@@ -618,6 +619,19 @@ void ColorTest::operators()
     }
 }
 
+void ColorTest::sceneColorRange()
+{
+    // The components of a scene are at most a million on both sides, far out of the range of every color space
+    RasterTestPage page;
+    page.add("-20000000 0.5 20000000 rg 0 0 10 10 re f");
+    const PDFDocument document = page.build();
+    QList<PDFRenderError> errors;
+    const PDFRasterScenePointer scene = record(document, &errors);
+    QVERIFY(errors.isEmpty());
+    QCOMPARE(scene->items.size(), size_t(1));
+    QVERIFY(scene->items.front().fill.color == PDFRasterColor(-1.0e6f, 0.5f, 1.0e6f));
+}
+
 void ColorTest::uncoloredPattern_data()
 {
     QTest::addColumn<int>("count");
@@ -696,6 +710,7 @@ void ColorTest::backdropColor()
     {
         QCOMPARE(errors.size(), 1);
         QVERIFY2(errors.front().message.contains(QString::number(count)), qPrintable(errors.front().message));
+        QCOMPARE(errors.front().message.contains("group has 3"), count <= LIMIT);
         QVERIFY(backdrop.empty() || backdrop == PDFColor(0.0f, 0.0f, 0.0f));
     }
 }
