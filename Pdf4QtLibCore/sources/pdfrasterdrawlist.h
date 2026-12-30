@@ -191,6 +191,10 @@ public:
         /// colors, shape and alpha.
         std::shared_ptr<const PDFRasterSource> paintSource;
 
+        /// Images joined by their common sides, which are painted together as one object (PDFRasterImageStrips). \p item is the first of
+        /// them. Empty for a single image.
+        std::vector<const PDFRasterItem*> strips;
+
         PDFRasterNesting nesting;                   ///< For the lists of cells
         const PDFRasterDrawListSettings* settings = nullptr;    ///< Of the draw list: the matrix, the size, the color management, ...
         std::shared_ptr<const PDFRasterClips> clips;            ///< Prepared clips of the scene, also for the lists of masks and cells
