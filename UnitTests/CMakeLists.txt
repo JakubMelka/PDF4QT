@@ -2622,8 +2622,9 @@ endforeach()
 
 # Step 7c of phase 2 (plan 8, 9.2), the core: package P5 the comparison (Diff: PDFDiff, the report, the tool
 # Compare; Measure is the existing UnitTestsMeasure of P7, R7-20), the skeleton the search of the installed ICC
-# profiles of Linux and macOS (ColorProfiles, owner 18. 11.)
-foreach(PDF4QT_STEP7C_CORE_TEST Diff ColorProfiles)
+# profiles of Linux and macOS (ColorProfiles, owner 18. 11.); the cache of the converted colors of the images
+# (ColorTransformCache)
+foreach(PDF4QT_STEP7C_CORE_TEST Diff ColorProfiles ColorTransformCache)
     string(TOLOWER "${PDF4QT_STEP7C_CORE_TEST}" PDF4QT_STEP7C_CORE_TEST_FILE)
     add_executable(UnitTests${PDF4QT_STEP7C_CORE_TEST}
         tst_${PDF4QT_STEP7C_CORE_TEST_FILE}test.cpp

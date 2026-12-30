@@ -34,9 +34,11 @@
 #include <QSet>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <tuple>
 
 #include "pdfdbgheap.h"
@@ -232,6 +234,129 @@ static PDFColorProfileIdentifiers getInstalledWindowsColorProfiles()
 }
 #endif
 
+// Buffers of the colors of a single call, which are not in the cache of the converted colors, reused by
+// the threads converting the rows of an image.
+static thread_local std::vector<float> s_missedColors;
+static thread_local std::vector<unsigned char> s_missedOutput;
+static thread_local std::vector<std::pair<size_t, quint64>> s_missedPixels;
+
+/// Cache of the colors converted by one transform to 8-bit RGB. The samples of an image have mostly 8 bits
+/// or less and their colors repeat (a scanned page has millions of pixels, but only a few colors), while the
+/// conversion of one pixel by Little CMS is slow. Each color is converted by the transform once, so the
+/// result is the same as without the cache. A color, which is not a multiple of 1/255 (samples of 16 bits),
+/// is always converted.
+///
+/// The cache has a fixed size, a new color replaces the old one at its place. An entry is a single atomic
+/// number with the color and its result, so it is always consistent and the threads need no lock.
+class PDFLittleCMSColorCache
+{
+public:
+    explicit PDFLittleCMSColorCache() : m_entries(size_t(1) << INDEX_BITS) { }
+
+    /// Converts the colors
+    /// \param transform Transform to 8-bit RGB (the same one for each call)
+    /// \param colors Colors, components are in the range [0, 1]
+    /// \param channels Number of the components of a color (1 - 4)
+    /// \param scale Scale of the components of the input of the transform
+    /// \param pixels Number of the colors
+    /// \param outputBuffer Output buffer in format RGB_888
+    void convert(cmsHTRANSFORM transform, const float* colors, size_t channels, float scale, size_t pixels, unsigned char* outputBuffer);
+
+private:
+    static constexpr int INDEX_BITS = 16;
+    static constexpr quint64 VALID_FLAG = quint64(1) << 63;     ///< The entry (or the key) is valid
+    static constexpr int COLOR_SHIFT = 24;                      ///< The color is above the 24 bits of the result
+
+    /// Returns the key of the color (the valid flag and the color, the bits of the result are zero),
+    /// or zero, if a component is not a multiple of 1/255.
+    static inline quint64 getKey(const float* color, size_t channels);
+
+    /// Returns the index of the entry of the key
+    static inline size_t getIndex(quint64 key) { return (quint32(key >> COLOR_SHIFT) * quint32(2654435769u)) >> (32 - INDEX_BITS); }
+
+    std::vector<std::atomic<quint64>> m_entries;
+};
+
+quint64 PDFLittleCMSColorCache::getKey(const float* color, size_t channels)
+{
+    // The rounding error of the samples in the float format is about 1e-5 (in the units of 1/255),
+    // the samples of 16 bits differ by at least 1/257 from the multiples, which they are not equal to.
+    constexpr float TOLERANCE = 1e-4f;
+
+    quint32 packedColor = 0;
+    for (size_t i = 0; i < channels; ++i)
+    {
+        const float value = color[i] * 255.0f;
+        if (!(value >= 0.0f && value <= 255.0f))
+        {
+            return 0;
+        }
+
+        const quint32 sample = static_cast<quint32>(value + 0.5f);
+        if (std::abs(value - float(sample)) > TOLERANCE)
+        {
+            return 0;
+        }
+
+        packedColor = (packedColor << 8) | sample;
+    }
+
+    return VALID_FLAG | (quint64(packedColor) << COLOR_SHIFT);
+}
+
+void PDFLittleCMSColorCache::convert(cmsHTRANSFORM transform, const float* colors, size_t channels, float scale, size_t pixels, unsigned char* outputBuffer)
+{
+    Q_ASSERT(channels >= 1 && channels <= 4);
+
+    s_missedColors.clear();
+    s_missedPixels.clear();
+
+    for (size_t i = 0; i < pixels; ++i)
+    {
+        const float* color = colors + i * channels;
+        const quint64 key = getKey(color, channels);
+
+        if (key)
+        {
+            const quint64 entry = m_entries[getIndex(key)].load(std::memory_order_relaxed);
+            if ((entry >> COLOR_SHIFT) == (key >> COLOR_SHIFT))
+            {
+                unsigned char* output = outputBuffer + i * 3;
+                output[0] = static_cast<unsigned char>(entry >> 16);
+                output[1] = static_cast<unsigned char>(entry >> 8);
+                output[2] = static_cast<unsigned char>(entry);
+                continue;
+            }
+        }
+
+        s_missedPixels.emplace_back(i, key);
+        for (size_t j = 0; j < channels; ++j)
+        {
+            s_missedColors.push_back(color[j] * scale);
+        }
+    }
+
+    if (s_missedPixels.empty())
+    {
+        return;
+    }
+
+    s_missedOutput.resize(s_missedPixels.size() * 3);
+    cmsDoTransform(transform, s_missedColors.data(), s_missedOutput.data(), static_cast<cmsUInt32Number>(s_missedPixels.size()));
+
+    const unsigned char* result = s_missedOutput.data();
+    for (const auto& [pixel, key] : s_missedPixels)
+    {
+        std::copy(result, result + 3, outputBuffer + pixel * 3);
+        if (key)
+        {
+            const quint64 entry = key | (quint64(result[0]) << 16) | (quint64(result[1]) << 8) | quint64(result[2]);
+            m_entries[getIndex(key)].store(entry, std::memory_order_relaxed);
+        }
+        result += 3;
+    }
+}
+
 /// Color management by Little CMS 2. Each instance has its own context of Little CMS (B200, R7-16 of the plan
 /// of step 7 of phase 2): the alarm codes of the gamut check (PDFCMSSettings::outOfGamutColor) are a value of
 /// a context, which a transform reads from its own context at the moment of the conversion; with the global
@@ -348,6 +473,10 @@ private:
 
     cmsHTRANSFORM getTransformBetweenColorSpaces(const ColorSpaceTransformParams& params) const;
 
+    /// Returns the cache of the colors converted by the transform. If it doesn't exist, then it is created.
+    /// \param transform Transform from the caches of this instance, with 8-bit RGB output buffer
+    PDFLittleCMSColorCache* getColorCache(cmsHTRANSFORM transform) const;
+
     const PDFCMSManager* m_manager;
     PDFCMSSettings m_settings;
     cmsContext m_context = nullptr;     ///< Own context of Little CMS (B200); created first, deleted last
@@ -364,7 +493,31 @@ private:
 
     mutable QReadWriteLock m_transformColorSpaceCacheLock;
     mutable std::map<QByteArray, cmsHTRANSFORM> m_transformColorSpaceCache;
+
+    // The transforms live as long as this instance, so they can be the keys
+    mutable QReadWriteLock m_colorCachesLock;
+    mutable std::unordered_map<cmsHTRANSFORM, std::unique_ptr<PDFLittleCMSColorCache>> m_colorCaches;
 };
+
+PDFLittleCMSColorCache* PDFLittleCMS::getColorCache(cmsHTRANSFORM transform) const
+{
+    {
+        QReadLocker lock(&m_colorCachesLock);
+        auto it = m_colorCaches.find(transform);
+        if (it != m_colorCaches.cend())
+        {
+            return it->second.get();
+        }
+    }
+
+    QWriteLocker lock(&m_colorCachesLock);
+    std::unique_ptr<PDFLittleCMSColorCache>& cache = m_colorCaches[transform];
+    if (!cache)
+    {
+        cache = std::make_unique<PDFLittleCMSColorCache>();
+    }
+    return cache.get();
+}
 
 bool PDFLittleCMS::fillRGBBufferFromDeviceGray(const std::vector<float>& colors,
                                                RenderingIntent intent,
@@ -382,7 +535,7 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceGray(const std::vector<float>& colors,
     if (cmsGetTransformInputFormat(transform) == TYPE_GRAY_FLT)
     {
         Q_ASSERT(cmsGetTransformOutputFormat(transform) == TYPE_RGB_8);
-        cmsDoTransform(transform, colors.data(), outputBuffer, static_cast<cmsUInt32Number>(colors.size()));
+        getColorCache(transform)->convert(transform, colors.data(), 1, 1.0f, colors.size(), outputBuffer);
         return true;
     }
     else
@@ -407,7 +560,7 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceRGB(const std::vector<float>& colors, 
     if (inputFormat == TYPE_RGB_FLT && (colors.size()) % T_CHANNELS(inputFormat) == 0)
     {
         Q_ASSERT(cmsGetTransformOutputFormat(transform) == TYPE_RGB_8);
-        cmsDoTransform(transform, colors.data(), outputBuffer, static_cast<cmsUInt32Number>(colors.size()) / T_CHANNELS(inputFormat));
+        getColorCache(transform)->convert(transform, colors.data(), T_CHANNELS(inputFormat), 1.0f, colors.size() / T_CHANNELS(inputFormat), outputBuffer);
         return true;
     }
     else
@@ -432,12 +585,7 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors,
     if (inputFormat == TYPE_CMYK_FLT && (colors.size()) % T_CHANNELS(inputFormat) == 0)
     {
         Q_ASSERT(cmsGetTransformOutputFormat(transform) == TYPE_RGB_8);
-        std::vector<float> fixedColors = colors;
-        for (size_t i = 0, count = fixedColors.size(); i < count; ++i)
-        {
-            fixedColors[i] = fixedColors[i] * 100.0f;
-        }
-        cmsDoTransform(transform, fixedColors.data(), outputBuffer, static_cast<cmsUInt32Number>(colors.size()) / T_CHANNELS(inputFormat));
+        getColorCache(transform)->convert(transform, colors.data(), T_CHANNELS(inputFormat), 100.0f, colors.size() / T_CHANNELS(inputFormat), outputBuffer);
         return true;
     }
     else
@@ -504,23 +652,10 @@ bool PDFLittleCMS::fillRGBBufferFromICC(const std::vector<float>& colors, Render
     const cmsUInt32Number channels = T_CHANNELS(format);
     const cmsUInt32Number colorSpace = T_COLORSPACE(format);
     const bool isCMYK = colorSpace == PT_CMYK;
-    const float* inputColors = colors.data();
-    std::vector<float> cmykColors;
-
-    if (isCMYK)
-    {
-        cmykColors = colors;
-        for (size_t i = 0; i < cmykColors.size(); ++i)
-        {
-            cmykColors[i] = cmykColors[i] * 100.0f;
-        }
-        inputColors = cmykColors.data();
-    }
 
     if (colors.size() % channels == 0)
     {
-        const cmsUInt32Number pixels = static_cast<cmsUInt32Number>(colors.size()) / channels;
-        cmsDoTransform(transform, inputColors, outputBuffer, pixels);
+        getColorCache(transform)->convert(transform, colors.data(), channels, isCMYK ? 100.0f : 1.0f, colors.size() / channels, outputBuffer);
         return true;
     }
     else
