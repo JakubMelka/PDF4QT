@@ -552,6 +552,40 @@ public:
                 page.add("q 1 0 0 1 " + RasterTestPage::numbers({ 40.0 + 130.0 * (i % 4), 60.0 + 150.0 * (i / 4) }) + " cm " + state + " gs 0.8 0.2 0 0.1 k 0 0 100 80 re f Q");
             }
         });
+        add("1000 objects with one soft mask", 2, [](RasterTestPage& page)
+        {
+            // The mask over the whole page: a grid of 400 gray rectangles
+            QByteArray content;
+            for (int i = 0; i < 400; ++i)
+            {
+                content += RasterTestPage::number(0.2 + 0.002 * i) + " g " + RasterTestPage::rect(QRectF(30.0 * (i % 20), 42.0 * (i / 20), 28.0, 40.0)) + "f ";
+            }
+            page.add(page.addMaskState(page.createSoftMask("Luminosity", page.addGroup(content, true, false, "/DeviceGray", QByteArray(), QRectF(0, 0, WIDTH, HEIGHT)))) + " gs");
+            for (int i = 0; i < 1000; ++i)
+            {
+                page.add(RasterTestPage::numbers({ 0.001 * i, 0.5, 0.2, 0.0 }) + " k " + RasterTestPage::rect(QRectF(10.0 + 14.0 * (i % 40), 20.0 + 32.0 * (i / 40), 24.0, 28.0)) + "f");
+            }
+        });
+        add("100000 small cells of a pattern", 1, [](RasterTestPage& page)
+        {
+            const double step = std::sqrt(WIDTH * HEIGHT / 100000.0);
+            const QByteArray pattern = page.addTilingPattern("0 0.8 0.9 0 k 0.4 0.4 1 1 re f", QRectF(0, 0, step, step), step, step);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        });
+        add("large cell of a pattern", 1, [](RasterTestPage& page)
+        {
+            // 3000 small paths of many colors, repeated nine times
+            QByteArray content;
+            for (int i = 0; i < 3000; ++i)
+            {
+                const double x = 4.0 * (i % 50);
+                const double y = 4.6 * (i / 50);
+                content += RasterTestPage::numbers({ 0.01 * (i % 97), 0.01 * (i % 89), 0.01 * (i % 83), 0.0 }) + " k " + RasterTestPage::numbers({ x, y }) + " m " + RasterTestPage::numbers({ x + 6.0, y + 1.0 }) + " l " +
+                           RasterTestPage::numbers({ x + 7.0, y + 6.0, x + 3.0, y + 7.0, x, y + 5.0 }) + " c f ";
+            }
+            const QByteArray pattern = page.addTilingPattern(content, QRectF(0, 0, 200, 280), 200, 280);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        });
         add("scan", 0, [](RasterTestPage& page)
         {
             // 150 DPI in gray and 300 DPI in black and white

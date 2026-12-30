@@ -657,7 +657,7 @@ set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLA
 pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
 
 # The benchmark measures only with PDF4QT_RASTER_BENCHMARK, ctest runs just its self-check
-foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSpaces RasterBenchmark RasterColor RasterDrawList RasterReference RasterScene RasterShading RasterSink TileRenderer)
+foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSpaces RasterBenchmark RasterColor RasterDrawList RasterImage RasterPattern RasterReference RasterScene RasterShading RasterSink RasterSoftMask TileRenderer)
     string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
     add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
     target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE UnitTestsRasterTestBase Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
@@ -668,7 +668,7 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSp
         target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE ${LCMS2_LIBRARIES})
         target_include_directories(UnitTests${PDF4QT_RASTER_TEST} PRIVATE $<$<BOOL:${PDF4QT_LCMS2_INCLUDE_DIR}>:${PDF4QT_LCMS2_INCLUDE_DIR}>)
     endif()
-    if(PDF4QT_RASTER_TEST MATCHES "^(Compositor|DecodedImage|RasterColor|RasterShading|RasterSink|TileRenderer)$")
+    if(PDF4QT_RASTER_TEST MATCHES "^(Compositor|DecodedImage|RasterColor|RasterImage|RasterShading|RasterSink|TileRenderer)$")
         target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE Pdf4QtGraphicsKernel)
     endif()
     pdf4qt_target_precompile_headers(UnitTests${PDF4QT_RASTER_TEST} REUSE_FROM UnitTestsPchCore)

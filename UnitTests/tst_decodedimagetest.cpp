@@ -45,50 +45,6 @@ using namespace pdftest;
 // The shared decoded image (pdfdecodedimage.h) without any renderer: every expected value is computed here in double from the samples and
 // from the definition of the mean over an area. A reference picture made by another renderer does not exist.
 
-/// Samples of an image as fractions of the largest one, by their definition
-class ReferenceSamples
-{
-public:
-    explicit ReferenceSamples(const RasterTestImageData& image) :
-        width(image.width),
-        height(image.height),
-        componentCount(int(image.samples.size() / (size_t(image.width) * size_t(image.height)))),
-        value([image, count = componentCount](int x, int y, int component)
-        {
-            return image.samples[(size_t(y) * size_t(image.width) + size_t(x)) * size_t(count) + size_t(component)] / (std::pow(2.0, image.bitsPerComponent) - 1.0);
-        })
-    {
-
-    }
-
-    /// Mean of the values times their weights over the rectangle; behind the components is the mean of the weights
-    std::vector<double> getMean(double left, double right, double top, double bottom) const
-    {
-        std::vector<double> sums(size_t(componentCount) + 1, 0.0);
-        const double area = (right - left) * (bottom - top);
-        for (int y = int(std::floor(top)); y < std::min(height, int(std::ceil(bottom))); ++y)
-        {
-            for (int x = int(std::floor(left)); x < std::min(width, int(std::ceil(right))); ++x)
-            {
-                const double part = (std::min(right, x + 1.0) - std::max(left, double(x))) * (std::min(bottom, y + 1.0) - std::max(top, double(y))) / area;
-                const double sampleWeight = weight ? weight(x, y) : 1.0;
-                for (int i = 0; i < componentCount; ++i)
-                {
-                    sums[size_t(i)] += part * sampleWeight * value(x, y, i);
-                }
-                sums.back() += part * sampleWeight;
-            }
-        }
-        return sums;
-    }
-
-    int width;
-    int height;
-    int componentCount;
-    std::function<double(int, int, int)> value;
-    std::function<double(int, int)> weight;     ///< Empty = 1
-};
-
 /// A cancellation at a question
 class DecodedImageTestControl : public PDFOperationControl
 {
@@ -156,8 +112,6 @@ private:
     using Mode = PDFImageAxis::Mode;
     using MaskType = PDFDecodedImage::MaskType;
 
-    static RasterTestImageData createRandom(int width, int height, int bits, int componentCount, QByteArray colorSpace, unsigned int seed, QByteArray entries = QByteArray());
-
     /// Decodes the image that was added as an object of the page
     static PDFDecodedImagePointer decode(RasterTestPage& page, const RasterTestImageData& image);
     static PDFDecodedImagePointer decode(const RasterTestImageData& image)
@@ -183,26 +137,6 @@ private:
 
     static std::vector<int> getScales(const PDFDecodedImagePlane& plane) { return { plane.getScaleX(), plane.getScaleY(), plane.getColumnCount(), plane.getRowCount() }; }
 };
-
-RasterTestImageData DecodedImageTest::createRandom(int width, int height, int bits, int componentCount, QByteArray colorSpace, unsigned int seed, QByteArray entries)
-{
-    RasterTestImageData image;
-    image.width = width;
-    image.height = height;
-    image.bitsPerComponent = bits;
-    image.colorSpace = std::move(colorSpace);
-    image.entries = std::move(entries);
-    std::mt19937 generator(seed);
-    const quint64 valueCount = quint64(1) << bits;
-    for (int i = 0; i < width * height * componentCount; ++i)
-    {
-        // The limits are more often than the others
-        const unsigned int choice = generator() % 5;
-        const unsigned int value = static_cast<unsigned int>(generator() % valueCount);
-        image.samples.push_back(choice == 0 ? 0u : choice == 1 ? static_cast<unsigned int>(valueCount - 1) : value);
-    }
-    return image;
-}
 
 PDFDecodedImagePointer DecodedImageTest::decode(RasterTestPage& page, const RasterTestImageData& image)
 {
@@ -426,7 +360,7 @@ void DecodedImageTest::depths()
     // Each sample alone, also the last one of the data
     QFETCH(int, bits);
     QFETCH(int, componentCount);
-    const RasterTestImageData image = createRandom(37, 5, bits, componentCount, componentCount == 1 ? "/DeviceGray" : componentCount == 3 ? "/DeviceRGB" : "/DeviceCMYK", unsigned(bits * 10 + componentCount));
+    const RasterTestImageData image = RasterTestImageData::createRandom(37, 5, bits, componentCount, componentCount == 1 ? "/DeviceGray" : componentCount == 3 ? "/DeviceRGB" : "/DeviceCMYK", unsigned(bits * 10 + componentCount));
     const PDFDecodedImagePointer decoded = decode(image);
     const PDFDecodedImagePlanePointer plane = decoded->getColors(1.0, 1.0);
     QCOMPARE(plane->getColumnCount(), 37);
@@ -435,7 +369,7 @@ void DecodedImageTest::depths()
     QCOMPARE(plane->isBitonal(), bits == 1 && componentCount == 1);
     QVERIFY(!plane->isWeighted());
 
-    const ReferenceSamples reference(image);
+    const RasterTestImageReference reference(image);
     const PDFImageAxis x(0.0, 1.0, 37.0, Mode::Nearest);
     const PDFImageAxis y(0.0, 1.0, 5.0, Mode::Nearest);
     const Picture picture = getPicture(*plane, x, y, QRect(0, 0, 37, 5), false);
@@ -463,10 +397,10 @@ void DecodedImageTest::means()
     // Pixels of any size at any place, also mirrored, partly and whole out of the image
     QFETCH(int, bits);
     QFETCH(int, componentCount);
-    const RasterTestImageData image = createRandom(83, 61, bits, componentCount, componentCount == 1 ? "/DeviceGray" : componentCount == 3 ? "/DeviceRGB" : "/DeviceCMYK", unsigned(bits * 10 + componentCount));
+    const RasterTestImageData image = RasterTestImageData::createRandom(83, 61, bits, componentCount, componentCount == 1 ? "/DeviceGray" : componentCount == 3 ? "/DeviceRGB" : "/DeviceCMYK", unsigned(bits * 10 + componentCount));
     const PDFDecodedImagePointer decoded = decode(image);
     const PDFDecodedImagePlanePointer plane = decoded->getColors(1.0, 1.0);
-    const ReferenceSamples reference(image);
+    const RasterTestImageReference reference(image);
     const double tolerance = bits > 16 ? 2e-5 : 2e-6;
     for (const auto& [originX, stepX, originY, stepY] : std::vector<std::array<double, 4>>{ { 0.0, 2.0, 0.0, 3.0 }, { -4.3, 3.37, 61.5, -1.71 }, { 84.1, -7.9, 3.21, 11.3 }, { 10.0, 70.0, -5.0, 90.0 }, { 0.25, 0.5, 0.0, 2.5 } })
     {
@@ -505,9 +439,9 @@ void DecodedImageTest::rowsAtTheEnd()
     {
         for (int width = 1; width <= 200; width += width < 40 ? 1 : 13)
         {
-            const RasterTestImageData image = createRandom(width, 2, bits, 1, "/DeviceGray", unsigned(width));
+            const RasterTestImageData image = RasterTestImageData::createRandom(width, 2, bits, 1, "/DeviceGray", unsigned(width));
             const PDFDecodedImagePointer decoded = decode(image);
-            const ReferenceSamples reference(image);
+            const RasterTestImageReference reference(image);
             const PDFImageAxis x(0.3, width * 0.97, width, Mode::Mean);
             const PDFImageAxis y(0.0, 1.0, 2.0, Mode::Nearest);
             const Picture picture = getPicture(*decoded->getColors(1.0, 1.0), x, y, QRect(0, 0, 1, 2), false);
@@ -560,7 +494,7 @@ void DecodedImageTest::indexedColors()
     {
         for (const bool isReversed : { false, true })
         {
-            RasterTestImageData image = createRandom(31, 17, bits, 1, RasterTestPage::createIndexed("/DeviceRGB", table, 3), 5);
+            RasterTestImageData image = RasterTestImageData::createRandom(31, 17, bits, 1, RasterTestPage::createIndexed("/DeviceRGB", table, 3), 5);
             const unsigned int maximum = (1u << bits) - 1;
             if (isReversed)
             {
@@ -571,7 +505,7 @@ void DecodedImageTest::indexedColors()
             QCOMPARE(decoded->getSampleColorSpace()->getColorSpace(), PDFAbstractColorSpace::ColorSpace::DeviceRGB);
             QCOMPARE(decoded->getDecode(), (std::vector<float>{ 0, 1, 0, 1, 0, 1 }));
 
-            ReferenceSamples reference(image);
+            RasterTestImageReference reference(image);
             reference.componentCount = 3;
             reference.value = [&](int x, int y, int component)
             {
@@ -605,7 +539,7 @@ void DecodedImageTest::indexedColors()
     }
 
     // The bytes of the table are parts of the ranges of the base space (8.6.6.3)
-    const PDFDecodedImagePointer lab = decode(createRandom(2, 1, 8, 1, RasterTestPage::createIndexed("[/Lab << /WhitePoint [0.95 1 1.09] /Range [-100 50 -20 80] >>]", { 0, 0, 0, 255, 255, 255 }, 3), 1));
+    const PDFDecodedImagePointer lab = decode(RasterTestImageData::createRandom(2, 1, 8, 1, RasterTestPage::createIndexed("[/Lab << /WhitePoint [0.95 1 1.09] /Range [-100 50 -20 80] >>]", { 0, 0, 0, 255, 255, 255 }, 3), 1));
     QCOMPARE(lab->getDecode(), (std::vector<float>{ 0, 100, -100, 50, -20, 80 }));
 }
 
@@ -614,9 +548,9 @@ void DecodedImageTest::indexedBitonal()
     // An Indexed image of 1 bit is counted as a black and white one, its colors are between both of the table
     for (const bool isReversed : { false, true })
     {
-        const RasterTestImageData image = createRandom(300, 200, 1, 1, RasterTestPage::createIndexed("/DeviceRGB", { 255, 0, 51, 0, 102, 204 }, 3), 3, isReversed ? "/Decode [1 0]" : "");
+        const RasterTestImageData image = RasterTestImageData::createRandom(300, 200, 1, 1, RasterTestPage::createIndexed("/DeviceRGB", { 255, 0, 51, 0, 102, 204 }, 3), 3, isReversed ? "/Decode [1 0]" : "");
         const PDFDecodedImagePointer decoded = decode(image);
-        ReferenceSamples reference(image);
+        RasterTestImageReference reference(image);
         reference.componentCount = 3;
         reference.value = [&](int x, int y, int component)
         {
@@ -649,19 +583,19 @@ void DecodedImageTest::indexedBitonal()
 
 void DecodedImageTest::decodeOfColors()
 {
-    QCOMPARE(decode(createRandom(2, 2, 8, 3, "/DeviceRGB", 1))->getDecode(), (std::vector<float>{ 0, 1, 0, 1, 0, 1 }));
-    QCOMPARE(decode(createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Decode [1 0 0.25 0.5 -1 2]"))->getDecode(), (std::vector<float>{ 1, 0, 0.25f, 0.5f, -1, 2 }));
+    QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1))->getDecode(), (std::vector<float>{ 0, 1, 0, 1, 0, 1 }));
+    QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Decode [1 0 0.25 0.5 -1 2]"))->getDecode(), (std::vector<float>{ 1, 0, 0.25f, 0.5f, -1, 2 }));
 
     // Without /Decode the samples are the ranges of the components (Table 88)
-    QCOMPARE(decode(createRandom(2, 2, 8, 3, "[/Lab << /WhitePoint [0.95 1 1.09] /Range [-100 50 -20 80] >>]", 1))->getDecode(), (std::vector<float>{ 0, 100, -100, 50, -20, 80 }));
+    QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, "[/Lab << /WhitePoint [0.95 1 1.09] /Range [-100 50 -20 80] >>]", 1))->getDecode(), (std::vector<float>{ 0, 100, -100, 50, -20, 80 }));
 
     // A number out of all limits is finite
-    const std::vector<float> decode1 = decode(createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [-1" + QByteArray(300, '0') + " 0]"))->getDecode();
+    const std::vector<float> decode1 = decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [-1" + QByteArray(300, '0') + " 0]"))->getDecode();
     QVERIFY(std::isfinite(decode1[0]) && decode1[1] == 0.0f);
-    QCOMPARE(decode(createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Intent /AbsoluteColorimetric"))->getRenderingIntent(), RenderingIntent::AbsoluteColorimetric);
-    QCOMPARE(decode(createRandom(2, 2, 8, 1, "/DeviceGray", 1))->getRenderingIntent(), RenderingIntent::Saturation);
-    QVERIFY(decode(createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Interpolate true"))->isInterpolated());
-    QVERIFY(!decode(createRandom(2, 2, 8, 1, "/DeviceGray", 1))->isInterpolated());
+    QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Intent /AbsoluteColorimetric"))->getRenderingIntent(), RenderingIntent::AbsoluteColorimetric);
+    QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1))->getRenderingIntent(), RenderingIntent::Saturation);
+    QVERIFY(decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Interpolate true"))->isInterpolated());
+    QVERIFY(!decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1))->isInterpolated());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -673,14 +607,14 @@ void DecodedImageTest::colorKeys()
     // 8.9.6.4: a pixel is masked, if all its components are in the ranges with their limits, before /Decode. The mean of the others.
     const auto test = [](const QByteArray& key, const std::function<bool(const unsigned int*)>& isMasked)
     {
-        const RasterTestImageData image = createRandom(40, 30, 2, 3, "/DeviceRGB", 11, "/Decode [1 0 0 1 0 1] /Mask [" + key + "]");
+        const RasterTestImageData image = RasterTestImageData::createRandom(40, 30, 2, 3, "/DeviceRGB", 11, "/Decode [1 0 0 1 0 1] /Mask [" + key + "]");
         const PDFDecodedImagePointer decoded = decode(image);
         QCOMPARE(decoded->getMaskType(), MaskType::ColorKey);
         QVERIFY(!decoded->getMask(1.0, 1.0));
         const PDFDecodedImagePlanePointer plane = decoded->getColors(1.0, 1.0);
         QVERIFY(plane->isWeighted());
 
-        ReferenceSamples reference(image);
+        RasterTestImageReference reference(image);
         reference.weight = [&](int x, int y) { return isMasked(image.samples.data() + (y * 40 + x) * 3) ? 0.0 : 1.0; };
         for (const double step : { 1.0, 2.6 })
         {
@@ -729,7 +663,7 @@ void DecodedImageTest::colorKeyOfDepths()
     }
 
     // Of a sample over 16 bits only the higher ones are used
-    RasterTestImageData deep = createRandom(3, 1, 24, 1, "/DeviceGray", 1, "/Mask [2560 5375]");
+    RasterTestImageData deep = RasterTestImageData::createRandom(3, 1, 24, 1, "/DeviceGray", 1, "/Mask [2560 5375]");
     deep.samples = { 2559, 2560, 5376 };
     const Picture picture = getPicture(*decode(deep)->getColors(1.0, 1.0), PDFImageAxis(0.0, 1.0, 3.0, Mode::Nearest), PDFImageAxis(0.0, 1.0, 1.0, Mode::Nearest), QRect(0, 0, 3, 1), true);
     QCOMPARE(std::vector<float>(picture.planes.back().cbegin(), picture.planes.back().cbegin() + 3), (std::vector<float>{ 1, 0, 1 }));
@@ -739,14 +673,14 @@ void DecodedImageTest::masksOfImages()
 {
     // The type of the mask, its own resolution and its alpha with /Decode
     RasterTestPage page;
-    const RasterTestImageData mask = createRandom(7, 5, 8, 1, "/DeviceGray", 2, "/Decode [0.75 0.25]");
+    const RasterTestImageData mask = RasterTestImageData::createRandom(7, 5, 8, 1, "/DeviceGray", 2, "/Decode [0.75 0.25]");
     const QByteArray softMask = page.addImageObject(mask);
-    const PDFDecodedImagePointer soft = decode(page, createRandom(3, 3, 8, 1, "/DeviceGray", 1, "/SMask " + softMask + " /Mask [0 255]"));
+    const PDFDecodedImagePointer soft = decode(page, RasterTestImageData::createRandom(3, 3, 8, 1, "/DeviceGray", 1, "/SMask " + softMask + " /Mask [0 255]"));
     QCOMPARE(soft->getMaskType(), MaskType::Soft);
     QVERIFY(!soft->isStencilMask());
     const PDFDecodedImagePlanePointer plane = soft->getMask(1.0, 1.0);
     QCOMPARE(getScales(*plane), (std::vector<int>{ 1, 1, 7, 5 }));
-    const ReferenceSamples reference(mask);
+    const RasterTestImageReference reference(mask);
     const Picture picture = getPicture(*plane, PDFImageAxis(0.0, 1.0, 7.0, Mode::Nearest), PDFImageAxis(0.0, 2.5, 5.0, Mode::Mean), QRect(0, 0, 7, 2), false);
     for (int y = 0; y < 2; ++y)
     {
@@ -758,9 +692,9 @@ void DecodedImageTest::masksOfImages()
 
     // The values are limited to 0 ... 1
     RasterTestPage limitedPage;
-    RasterTestImageData limitedMask = createRandom(3, 1, 8, 1, "/DeviceGray", 1, "/Decode [-1 2]");
+    RasterTestImageData limitedMask = RasterTestImageData::createRandom(3, 1, 8, 1, "/DeviceGray", 1, "/Decode [-1 2]");
     limitedMask.samples = { 0, 127, 255 };
-    const PDFDecodedImagePointer limited = decode(limitedPage, createRandom(3, 1, 8, 1, "/DeviceGray", 1, "/SMask " + limitedPage.addImageObject(limitedMask)));
+    const PDFDecodedImagePointer limited = decode(limitedPage, RasterTestImageData::createRandom(3, 1, 8, 1, "/DeviceGray", 1, "/SMask " + limitedPage.addImageObject(limitedMask)));
     const Picture limitedPicture = getPicture(*limited->getMask(1.0, 1.0), PDFImageAxis(0.0, 1.0, 3.0, Mode::Nearest), PDFImageAxis(0.0, 1.0, 1.0, Mode::Nearest), QRect(0, 0, 3, 1), false);
     QCOMPARE(limitedPicture.getValue(0, 0, 0), 0.0f);
     QVERIFY(std::abs(limitedPicture.getValue(1, 0, 0) - (-1.0 + 3.0 * 127.0 / 255.0)) < 1e-6);
@@ -770,16 +704,16 @@ void DecodedImageTest::masksOfImages()
     for (const bool isReversed : { false, true })
     {
         RasterTestPage explicitPage;
-        RasterTestImageData stencil = createRandom(2, 1, 1, 1, QByteArray(), 1, isReversed ? "/ImageMask true /Decode [1 0]" : "/ImageMask true");
+        RasterTestImageData stencil = RasterTestImageData::createRandom(2, 1, 1, 1, QByteArray(), 1, isReversed ? "/ImageMask true /Decode [1 0]" : "/ImageMask true");
         stencil.samples = { 0, 1 };
-        const PDFDecodedImagePointer image = decode(explicitPage, createRandom(3, 3, 8, 1, "/DeviceGray", 1, "/Mask " + explicitPage.addImageObject(stencil)));
+        const PDFDecodedImagePointer image = decode(explicitPage, RasterTestImageData::createRandom(3, 3, 8, 1, "/DeviceGray", 1, "/Mask " + explicitPage.addImageObject(stencil)));
         QCOMPARE(image->getMaskType(), MaskType::Explicit);
         const Picture alpha = getPicture(*image->getMask(1.0, 1.0), PDFImageAxis(0.0, 1.0, 2.0, Mode::Nearest), PDFImageAxis(0.0, 1.0, 1.0, Mode::Nearest), QRect(0, 0, 2, 1), false);
         QCOMPARE(alpha.getValue(0, 0, 0), isReversed ? 0.0f : 1.0f);
         QCOMPARE(alpha.getValue(1, 0, 0), isReversed ? 1.0f : 0.0f);
     }
 
-    const PDFDecodedImagePointer plain = decode(createRandom(3, 3, 8, 1, "/DeviceGray", 1));
+    const PDFDecodedImagePointer plain = decode(RasterTestImageData::createRandom(3, 3, 8, 1, "/DeviceGray", 1));
     QCOMPARE(plain->getMaskType(), MaskType::None);
     QVERIFY(!plain->getMask(1.0, 1.0));
 }
@@ -789,13 +723,13 @@ void DecodedImageTest::stencilMasks()
     // 8.9.6.2: the sample 0 is painted, with /Decode [1 0] the sample 1
     for (const bool isReversed : { false, true })
     {
-        const RasterTestImageData image = createRandom(100, 40, 1, 1, QByteArray(), 9, isReversed ? "/ImageMask true /Decode [1 0]" : "/ImageMask true");
+        const RasterTestImageData image = RasterTestImageData::createRandom(100, 40, 1, 1, QByteArray(), 9, isReversed ? "/ImageMask true /Decode [1 0]" : "/ImageMask true");
         const PDFDecodedImagePointer decoded = decode(image);
         QCOMPARE(decoded->getMaskType(), MaskType::Stencil);
         QVERIFY(decoded->isStencilMask() && !decoded->getColorSpace() && !decoded->getColors(1.0, 1.0));
         const PDFDecodedImagePlanePointer plane = decoded->getMask(3.0, 3.0);
         QVERIFY(plane && plane->isBitonal() && plane->getComponentCount() == 1);
-        const ReferenceSamples reference(image);
+        const RasterTestImageReference reference(image);
         const Picture picture = getPicture(*plane, PDFImageAxis(0.0, 3.0, 100.0, Mode::Mean), PDFImageAxis(40.0, -3.0, 40.0, Mode::Mean), QRect(0, 0, 33, 13), false);
         for (int y = 0; y < 13; ++y)
         {
@@ -808,7 +742,7 @@ void DecodedImageTest::stencilMasks()
     }
 
     // A stencil mask that paints everything stays a mask
-    RasterTestImageData full = createRandom(8, 1, 1, 1, QByteArray(), 9, "/ImageMask true /Decode [1 0]");
+    RasterTestImageData full = RasterTestImageData::createRandom(8, 1, 1, 1, QByteArray(), 9, "/ImageMask true /Decode [1 0]");
     std::fill(full.samples.begin(), full.samples.end(), 1u);
     QVERIFY(decode(full)->getMask(1.0, 1.0));
 }
@@ -819,10 +753,10 @@ void DecodedImageTest::opaqueMasks()
     const auto isMaskUsed = [](unsigned int value, const QByteArray& entries, bool isLastOther = false)
     {
         RasterTestPage page;
-        RasterTestImageData mask = createRandom(8, 3, 8, 1, "/DeviceGray", 2, entries);
+        RasterTestImageData mask = RasterTestImageData::createRandom(8, 3, 8, 1, "/DeviceGray", 2, entries);
         std::fill(mask.samples.begin(), mask.samples.end(), value);
         mask.samples.back() = isLastOther ? value ^ 1 : value;
-        const PDFDecodedImagePointer image = decode(page, createRandom(8, 3, 8, 1, "/DeviceGray", 1, "/SMask " + page.addImageObject(mask)));
+        const PDFDecodedImagePointer image = decode(page, RasterTestImageData::createRandom(8, 3, 8, 1, "/DeviceGray", 1, "/SMask " + page.addImageObject(mask)));
         const bool isUsed = bool(image->getMask(1.0, 1.0));
         return image->getMaskType() == MaskType::Soft && image->getColors(1.0, 1.0)->isWeighted() == isUsed ? int(isUsed) : -1;
     };
@@ -855,13 +789,13 @@ void DecodedImageTest::weightsOfMasks()
     QFETCH(QSize, maskSize);
     QFETCH(int, bits);
     RasterTestPage page;
-    const RasterTestImageData mask = createRandom(maskSize.width(), maskSize.height(), bits, 1, "/DeviceGray", 4, "/Decode [1 0]");
-    const RasterTestImageData image = createRandom(48, 36, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask));
+    const RasterTestImageData mask = RasterTestImageData::createRandom(maskSize.width(), maskSize.height(), bits, 1, "/DeviceGray", 4, "/Decode [1 0]");
+    const RasterTestImageData image = RasterTestImageData::createRandom(48, 36, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask));
     const PDFDecodedImagePlanePointer plane = decode(page, image)->getColors(1.0, 1.0);
     QVERIFY(plane->isWeighted());
 
-    const ReferenceSamples maskReference(mask);
-    ReferenceSamples reference(image);
+    const RasterTestImageReference maskReference(mask);
+    RasterTestImageReference reference(image);
     const double maskStepX = maskSize.width() / 48.0;
     const double maskStepY = maskSize.height() / 36.0;
     const auto getSides = [](double step, int index)
@@ -878,7 +812,7 @@ void DecodedImageTest::weightsOfMasks()
     const Picture picture = getPicture(*plane, PDFImageAxis(47.0, -3.3, 48.0, Mode::Mean), PDFImageAxis(0.5, 2.9, 36.0, Mode::Mean), QRect(0, 0, 14, 12), true);
     const Picture finished = getPicture(*plane, PDFImageAxis(47.0, -3.3, 48.0, Mode::Mean), PDFImageAxis(0.5, 2.9, 36.0, Mode::Mean), QRect(0, 0, 14, 12), true, true);
     const Picture unweighted = getPicture(*plane, PDFImageAxis(47.0, -3.3, 48.0, Mode::Mean), PDFImageAxis(0.5, 2.9, 36.0, Mode::Mean), QRect(0, 0, 14, 12), false);
-    ReferenceSamples plainReference(image);
+    RasterTestImageReference plainReference(image);
     for (int y = 0; y < 12; ++y)
     {
         for (int x = 0; x < 14; ++x)
@@ -905,9 +839,9 @@ void DecodedImageTest::matteColors()
     const auto decodeMatte = [](const QByteArray& matte, const QByteArray& colorSpace, int componentCount, unsigned int maskValue)
     {
         RasterTestPage page;
-        RasterTestImageData mask = createRandom(4, 4, 8, 1, "/DeviceGray", 1, "/Matte [" + matte + "]");
+        RasterTestImageData mask = RasterTestImageData::createRandom(4, 4, 8, 1, "/DeviceGray", 1, "/Matte [" + matte + "]");
         std::fill(mask.samples.begin(), mask.samples.end(), maskValue);
-        return decode(page, createRandom(4, 4, 8, componentCount, colorSpace, 1, "/SMask " + page.addImageObject(mask)));
+        return decode(page, RasterTestImageData::createRandom(4, 4, 8, componentCount, colorSpace, 1, "/SMask " + page.addImageObject(mask)));
     };
     const PDFDecodedImagePointer valid = decodeMatte("1 0.5 0", "/DeviceRGB", 3, 100);
     QCOMPARE(valid->getMatte(), (std::vector<float>{ 1.0f, 0.5f, 0.0f }));
@@ -925,7 +859,7 @@ void DecodedImageTest::matteColors()
     QVERIFY(opaque->getMatte().empty() && !opaque->isMatteInvalid());
 
     RasterTestPage page;
-    const PDFDecodedImagePointer none = decode(page, createRandom(4, 4, 8, 1, "/DeviceGray", 1, "/SMask " + page.addImageObject(createRandom(4, 4, 8, 1, "/DeviceGray", 1))));
+    const PDFDecodedImagePointer none = decode(page, RasterTestImageData::createRandom(4, 4, 8, 1, "/DeviceGray", 1, "/SMask " + page.addImageObject(RasterTestImageData::createRandom(4, 4, 8, 1, "/DeviceGray", 1))));
     QVERIFY(none->getMatte().empty() && !none->isMatteInvalid() && none->getColors(1.0, 1.0)->isWeighted());
 }
 
@@ -935,9 +869,9 @@ void DecodedImageTest::interpolatedMasks()
     {
         const QByteArray entries = isInterpolated ? "/Interpolate true" : "";
         RasterTestPage softPage;
-        QCOMPARE(decode(softPage, createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + softPage.addImageObject(createRandom(2, 2, 8, 1, "/DeviceGray", 1, entries))))->isMaskInterpolated(), isInterpolated);
+        QCOMPARE(decode(softPage, RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + softPage.addImageObject(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, entries))))->isMaskInterpolated(), isInterpolated);
         RasterTestPage explicitPage;
-        const PDFDecodedImagePointer image = decode(explicitPage, createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Mask " + explicitPage.addImageObject(createRandom(2, 2, 1, 1, QByteArray(), 1, "/ImageMask true " + entries))));
+        const PDFDecodedImagePointer image = decode(explicitPage, RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Mask " + explicitPage.addImageObject(RasterTestImageData::createRandom(2, 2, 1, 1, QByteArray(), 1, "/ImageMask true " + entries))));
         QCOMPARE(image->isMaskInterpolated(), isInterpolated);
         QVERIFY(!image->isInterpolated());
     }
@@ -950,7 +884,7 @@ void DecodedImageTest::interpolatedMasks()
 void DecodedImageTest::usedLevels()
 {
     // A level is used from LEVEL_REDUCTION samples of it in a pixel, for 1 bit from BITONAL_LEVEL_REDUCTION samples of the image
-    const PDFDecodedImagePointer gray = decode(createRandom(1000, 650, 8, 1, "/DeviceGray", 1));
+    const PDFDecodedImagePointer gray = decode(RasterTestImageData::createRandom(1000, 650, 8, 1, "/DeviceGray", 1));
     const double limit = PDFDecodedImage::LEVEL_REDUCTION;
     const auto getScalesFor = [](const PDFDecodedImagePointer& image, double x, double y) { return getScales(*image->getColors(x, y)); };
     QCOMPARE(getScalesFor(gray, 1.0, 1.0), (std::vector<int>{ 1, 1, 1000, 650 }));
@@ -971,7 +905,7 @@ void DecodedImageTest::usedLevels()
     // An endless reduction ends at one sample
     QCOMPARE(getScalesFor(gray, 1e300, 1e300), (std::vector<int>{ 1 << 28, 1 << 28, 1, 1 }));
 
-    const PDFDecodedImagePointer bitonal = decode(createRandom(1000, 650, 1, 1, "/DeviceGray", 1));
+    const PDFDecodedImagePointer bitonal = decode(RasterTestImageData::createRandom(1000, 650, 1, 1, "/DeviceGray", 1));
     const double bitonalLimit = PDFDecodedImage::BITONAL_LEVEL_REDUCTION;
     QCOMPARE(getScalesFor(bitonal, bitonalLimit * 0.999, bitonalLimit * 0.999), (std::vector<int>{ 1, 1, 1000, 650 }));
     QCOMPARE(getScalesFor(bitonal, bitonalLimit, bitonalLimit), (std::vector<int>{ 8, 8, 125, 82 }));
@@ -1004,9 +938,9 @@ void DecodedImageTest::levels()
     // A sample of a level is the mean of the samples of the image under it, rounded to 16 bits for each level. The last ones have less samples.
     QFETCH(int, bits);
     QFETCH(int, componentCount);
-    const RasterTestImageData image = createRandom(537, 83, bits, componentCount, componentCount == 1 ? "/DeviceGray" : "/DeviceCMYK", 21);
+    const RasterTestImageData image = RasterTestImageData::createRandom(537, 83, bits, componentCount, componentCount == 1 ? "/DeviceGray" : "/DeviceCMYK", 21);
     const PDFDecodedImagePointer decoded = decode(image);
-    const ReferenceSamples reference(image);
+    const RasterTestImageReference reference(image);
     for (const auto& [scaleX, scaleY] : std::vector<std::pair<int, int>>{ { 4, 4 }, { 16, 16 }, { 4, 1 }, { 1, 16 } })
     {
         const PDFDecodedImagePlanePointer plane = decoded->getColors(scaleX * 2.0 + (scaleX > 1 ? 0.0 : -1.0), scaleY * 2.0 + (scaleY > 1 ? 0.0 : -1.0));
@@ -1032,9 +966,9 @@ void DecodedImageTest::levels()
 void DecodedImageTest::bitonalLevels()
 {
     // The first level has the numbers of the samples exactly, the next one is made from them
-    const RasterTestImageData image = createRandom(4213, 71, 1, 1, "/DeviceGray", 5);
+    const RasterTestImageData image = RasterTestImageData::createRandom(4213, 71, 1, 1, "/DeviceGray", 5);
     const PDFDecodedImagePointer decoded = decode(image);
-    const ReferenceSamples reference(image);
+    const RasterTestImageReference reference(image);
     for (const int scale : { 8, 32 })
     {
         const PDFDecodedImagePlanePointer plane = decoded->getColors(scale * 2.0, scale * 2.0);
@@ -1061,11 +995,11 @@ void DecodedImageTest::levelsOfWeightedColors()
 {
     // The colors of a level are the means by the weight of the mask, and the level has the means of the mask as its weights
     RasterTestPage page;
-    const RasterTestImageData mask = createRandom(200, 120, 8, 1, "/DeviceGray", 4);
-    const RasterTestImageData image = createRandom(200, 120, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask));
+    const RasterTestImageData mask = RasterTestImageData::createRandom(200, 120, 8, 1, "/DeviceGray", 4);
+    const RasterTestImageData image = RasterTestImageData::createRandom(200, 120, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask));
     const PDFDecodedImagePointer decoded = decode(page, image);
-    const ReferenceSamples maskReference(mask);
-    ReferenceSamples reference(image);
+    const RasterTestImageReference maskReference(mask);
+    RasterTestImageReference reference(image);
     reference.weight = [&](int x, int y) { return maskReference.value(x, y, 0); };
     const PDFDecodedImagePlanePointer plane = decoded->getColors(8.0, 8.0);
     QVERIFY(plane->isWeighted() && plane->getScaleX() == 4);
@@ -1086,8 +1020,8 @@ void DecodedImageTest::levelsOfWeightedColors()
     }
 
     // The color key in a level
-    const RasterTestImageData keyedImage = createRandom(64, 64, 2, 1, "/DeviceGray", 3, "/Mask [1 2]");
-    ReferenceSamples keyedReference(keyedImage);
+    const RasterTestImageData keyedImage = RasterTestImageData::createRandom(64, 64, 2, 1, "/DeviceGray", 3, "/Mask [1 2]");
+    RasterTestImageReference keyedReference(keyedImage);
     keyedReference.weight = [&](int x, int y) { const unsigned int sample = keyedImage.samples[size_t(y) * 64 + size_t(x)]; return sample == 1 || sample == 2 ? 0.0 : 1.0; };
     const PDFDecodedImagePlanePointer keyed = decode(keyedImage)->getColors(8.0, 8.0);
     QVERIFY(keyed->isWeighted() && keyed->getScaleX() == 4);
@@ -1105,7 +1039,7 @@ void DecodedImageTest::levelsOfWeightedColors()
 void DecodedImageTest::levelsDoNotDependOnOrder()
 {
     // The level 16 x 16 has the same bits, whether another level was there before or not
-    const RasterTestImageData image = createRandom(300, 300, 8, 1, "/DeviceGray", 8);
+    const RasterTestImageData image = RasterTestImageData::createRandom(300, 300, 8, 1, "/DeviceGray", 8);
     const PDFDecodedImagePointer first = decode(image);
     const PDFDecodedImagePointer second = decode(image);
     second->getColors(8.0, 1.0);
@@ -1126,9 +1060,9 @@ void DecodedImageTest::errorOfLevels()
     // error is at most 1 / (2 r) for each axis (f (1 - f) / r on each of both sides, for the part f of the cut sample).
     for (const int bits : { 1, 8 })
     {
-        const RasterTestImageData image = createRandom(1024, 1024, bits, 1, "/DeviceGray", 8);
+        const RasterTestImageData image = RasterTestImageData::createRandom(1024, 1024, bits, 1, "/DeviceGray", 8);
         const PDFDecodedImagePointer decoded = decode(image);
-        const ReferenceSamples reference(image);
+        const RasterTestImageReference reference(image);
         for (const double reduction : { 16.3, 40.1, 70.7 })
         {
             const PDFDecodedImagePlanePointer plane = decoded->getColors(reduction, reduction);
@@ -1157,7 +1091,7 @@ void DecodedImageTest::errorOfLevels()
 void DecodedImageTest::levelsInThreads()
 {
     // More threads need the same levels at once: each level is created once
-    const PDFDecodedImagePointer decoded = decode(createRandom(700, 500, 8, 3, "/DeviceRGB", 8));
+    const PDFDecodedImagePointer decoded = decode(RasterTestImageData::createRandom(700, 500, 8, 3, "/DeviceRGB", 8));
     std::vector<std::vector<PDFDecodedImagePlanePointer>> planes(8);
     std::vector<std::thread> threads;
     for (std::vector<PDFDecodedImagePlanePointer>& result : planes)
@@ -1185,14 +1119,14 @@ void DecodedImageTest::levelsInThreads()
 void DecodedImageTest::canceledLevels()
 {
     // A canceled level does not exist, later it can be created
-    const PDFDecodedImagePointer decoded = decode(createRandom(700, 2000, 8, 1, "/DeviceGray", 8));
+    const PDFDecodedImagePointer decoded = decode(RasterTestImageData::createRandom(700, 2000, 8, 1, "/DeviceGray", 8));
     const DecodedImageTestControl counter(1000000);
-    QVERIFY(decode(createRandom(700, 2000, 8, 1, "/DeviceGray", 8))->getColors(32.0, 32.0, &counter));
+    QVERIFY(decode(RasterTestImageData::createRandom(700, 2000, 8, 1, "/DeviceGray", 8))->getColors(32.0, 32.0, &counter));
     // 500 rows of the first level and 125 of the second one
     QCOMPARE(counter.getCount(), 8 + 2);
     for (const int question : { 1, 2, 8, 9, 10 })
     {
-        const PDFDecodedImagePointer canceled = decode(createRandom(700, 2000, 8, 1, "/DeviceGray", 8));
+        const PDFDecodedImagePointer canceled = decode(RasterTestImageData::createRandom(700, 2000, 8, 1, "/DeviceGray", 8));
         const DecodedImageTestControl control(question);
         QVERIFY(!canceled->getColors(32.0, 32.0, &control));
         QCOMPARE(canceled->getMemorySize(), qint64(700 * 2000) + (question > 8 ? 175 * 500 * 2 : 0));
@@ -1205,8 +1139,8 @@ void DecodedImageTest::memorySize()
 {
     // The samples of the image are not copied. A level has 16 bits, that of 1 bit a byte for 64 samples.
     RasterTestPage page;
-    const RasterTestImageData mask = createRandom(100, 50, 8, 1, "/DeviceGray", 4);
-    const PDFDecodedImagePointer masked = decode(page, createRandom(200, 120, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask)));
+    const RasterTestImageData mask = RasterTestImageData::createRandom(100, 50, 8, 1, "/DeviceGray", 4);
+    const PDFDecodedImagePointer masked = decode(page, RasterTestImageData::createRandom(200, 120, 8, 3, "/DeviceRGB", 3, "/SMask " + page.addImageObject(mask)));
     qint64 size = 200 * 120 * 3 + 100 * 50;
     QCOMPARE(masked->getMemorySize(), size);
     masked->getMask(8.0, 8.0);
@@ -1216,19 +1150,19 @@ void DecodedImageTest::memorySize()
     size += 50 * 30 * (3 + 1) * 2;     // With the weights
     QCOMPARE(masked->getMemorySize(), size);
 
-    const PDFDecodedImagePointer bitonal = decode(createRandom(1001, 80, 1, 1, "/DeviceGray", 3));
+    const PDFDecodedImagePointer bitonal = decode(RasterTestImageData::createRandom(1001, 80, 1, 1, "/DeviceGray", 3));
     QCOMPARE(bitonal->getMemorySize(), qint64(126 * 80));
     bitonal->getColors(20.0, 20.0);
     QCOMPARE(bitonal->getMemorySize(), qint64(126 * 80 + 126 * 10));
 
-    const PDFDecodedImagePointer stencil = decode(createRandom(1001, 80, 1, 1, QByteArray(), 3, "/ImageMask true"));
+    const PDFDecodedImagePointer stencil = decode(RasterTestImageData::createRandom(1001, 80, 1, 1, QByteArray(), 3, "/ImageMask true"));
     QCOMPARE(stencil->getMemorySize(), qint64(126 * 80));
 
-    const PDFDecodedImagePointer indexed = decode(createRandom(10, 10, 4, 1, RasterTestPage::createIndexed("/DeviceRGB", { 1, 2, 3 }, 3), 3));
+    const PDFDecodedImagePointer indexed = decode(RasterTestImageData::createRandom(10, 10, 4, 1, RasterTestPage::createIndexed("/DeviceRGB", { 1, 2, 3 }, 3), 3));
     QCOMPARE(indexed->getMemorySize(), qint64(5 * 10 + 16 * 3));
 
     // The data are those of PDFImage
-    const PDFDecodedImagePointer plain = decode(createRandom(10, 10, 8, 1, "/DeviceGray", 3));
+    const PDFDecodedImagePointer plain = decode(RasterTestImageData::createRandom(10, 10, 8, 1, "/DeviceGray", 3));
     const PDFImageData data = plain->getImageData();
     QVERIFY(data.getData().constData() == plain->getImageData().getData().constData());
 }
@@ -1238,9 +1172,9 @@ void DecodedImageTest::memoryOfRows()
     // getRowMemorySize is enough for every kind of samples: nothing is allocated over it. The helper getPicture has not a byte more, here are
     // the kinds that the other tests do not have with the largest numbers of samples.
     RasterTestPage page;
-    const QByteArray mask = page.addImageObject(createRandom(907, 13, 1, 1, "/DeviceGray", 4));
+    const QByteArray mask = page.addImageObject(RasterTestImageData::createRandom(907, 13, 1, 1, "/DeviceGray", 4));
     const QByteArray indexed = RasterTestPage::createIndexed("/DeviceCMYK", { 1, 2, 3, 4, 5, 6, 7, 8 }, 4);
-    const std::vector<PDFDecodedImagePointer> images = { decode(page, createRandom(303, 31, 16, 1, indexed, 3, "/SMask " + mask)), decode(createRandom(303, 31, 12, 1, indexed, 3, "/Mask [1 4]")), decode(createRandom(303, 31, 16, 4, "/DeviceCMYK", 3, "/Mask [1 4 1 9999 1 9999 1 9999]")) };
+    const std::vector<PDFDecodedImagePointer> images = { decode(page, RasterTestImageData::createRandom(303, 31, 16, 1, indexed, 3, "/SMask " + mask)), decode(RasterTestImageData::createRandom(303, 31, 12, 1, indexed, 3, "/Mask [1 4]")), decode(RasterTestImageData::createRandom(303, 31, 16, 4, "/DeviceCMYK", 3, "/Mask [1 4 1 9999 1 9999 1 9999]")) };
     for (const PDFDecodedImagePointer& image : images)
     {
         for (const double step : { 1.0, 1.9, 6.0 })
@@ -1257,11 +1191,11 @@ void DecodedImageTest::invalidImages()
 {
     // The samples do not agree with the space, wrong /Decode and /Mask, a mask with more components or a mask of its own
     RasterTestPage page;
-    const QByteArray smallMask = page.addImageObject(createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [0 1 0 1]"));
-    QVERIFY_THROWS_EXCEPTION(PDFException, decode(page, createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + smallMask)));
-    QVERIFY_THROWS_EXCEPTION(PDFException, decode(createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Decode [0 1]")));
-    QVERIFY_THROWS_EXCEPTION(PDFException, decode(createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Mask [0 1]")));
-    QVERIFY_THROWS_EXCEPTION(PDFException, decode(createRandom(2, 2, 1, 1, QByteArray(), 1, "/ImageMask true /Decode [0]")));
+    const QByteArray smallMask = page.addImageObject(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [0 1 0 1]"));
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(page, RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/SMask " + smallMask)));
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Decode [0 1]")));
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 8, 3, "/DeviceRGB", 1, "/Mask [0 1]")));
+    QVERIFY_THROWS_EXCEPTION(PDFException, decode(RasterTestImageData::createRandom(2, 2, 1, 1, QByteArray(), 1, "/ImageMask true /Decode [0]")));
     QVERIFY_THROWS_EXCEPTION(PDFException, PDFDecodedImage image{ PDFImage() });
 }
 

@@ -97,21 +97,25 @@ public:
         const float* backdropAlpha = nullptr;
     };
 
-    // For a nested renderer
-
-    /// Takes the planes for the result from the memory
-    GroupPlanes takePlanes(const QRect& area);
+    /// Takes the planes for the result of a nested list, or of more of them, from the memory
+    /// \param area Pixels of the planes
+    /// \param components Components of the groups of the lists
+    /// \param isShape Are the lists not opaque?
+    GroupPlanes takePlanes(const QRect& area, Mask components, bool isShape);
 
     /// Initializes all planes by zeros
     void clearPlanes(GroupPlanes& planes) const;
 
-    /// Paints the elements of the nested list over what is in the planes. If they are empty, only the pixels of the part are initialized.
+    /// Adds the planes in the pixels: both groups cover different areas also inside of a pixel. The target has to be initialized.
+    /// \param pixels Result of drawNested
+    void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;
+
+    /// Only for a nested renderer: paints the elements of its list over what is in the planes. If they are empty, only the returned
+    /// pixels are initialized.
     /// \param part Changed pixels, a part of the area
     /// \param offset The picture is moved by this vector; zero for a list that is not movable
-    void drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset);
-
-    /// Adds the planes in the pixels of the part: both groups cover different areas also inside of a pixel. The target has to be initialized.
-    void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& part) const;
+    /// \returns the pixels that can be changed, their left side and width are multiples of 16 (or they end at the area)
+    QRect drawNested(GroupPlanes& planes, const QRect& part, const QPointF& offset);
 
 private:
 
@@ -184,7 +188,10 @@ private:
     void takeCachedPlanes();
     void resetCachedPlanes();
 
-    Region getRegion(const QRect& rect) const;
+    Region getRegion(const QRect& rect) const { return getRegion(rect, m_tileRect); }
+
+    /// \param area Pixels of the planes, the first one is at their beginning
+    Region getRegion(const QRect& rect, const QRect& area) const;
 
     /// Pixels touched by a rectangle of the list, which is moved
     QRect getMovedRect(const QRect& rect) const;

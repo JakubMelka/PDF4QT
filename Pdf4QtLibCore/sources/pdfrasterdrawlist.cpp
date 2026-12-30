@@ -469,6 +469,7 @@ void PDFRasterDrawListBuilder::build()
     }
 
     m_preparation->elementCount += m_root.kind != PDFRasterDrawListRoot::Kind::Page ? PDFRasterPreparation::LIST_COST : 0;
+    m_preparation->elementCount += m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? qint64(m_scene.clips.size()) / PDFRasterPreparation::CLIPS_OF_ELEMENT : 0;
     if (m_preparation->elementCount > m_settings.maximumElementCount)
     {
         m_preparation->isTooLarge = true;
@@ -517,7 +518,8 @@ void PDFRasterDrawListBuilder::build()
     group.bounds = m_visible;
     group.space = context.space;
     group.isKnockout = rootGroup.knockout;
-    group.isShapeUsed = m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? !m_list.m_isOpaque : m_settings.isPageShapeUsed && m_root.kind == PDFRasterDrawListRoot::Kind::Page;
+    const bool isShapeOfKind = m_root.kind == PDFRasterDrawListRoot::Kind::Cell ? !m_list.m_isOpaque : m_settings.isPageShapeUsed && m_root.kind == PDFRasterDrawListRoot::Kind::Page;
+    group.isShapeUsed = m_root.isShapeNeeded || isShapeOfKind;
     group.isBackdropUsed = m_root.isBackdrop && !(isShortcut(Shortcut::IsolateNormal) && isNormalOnly(nodes));
     m_list.m_groups.push_back(group);
     flatten(0, std::move(nodes));
@@ -778,7 +780,11 @@ int PDFRasterDrawListBuilder::addSource(const PDFRasterItem& item, bool isStroke
     }
     if (!source)
     {
-        reportMissing(feature);
+        // Nothing is missing, if the creation was canceled; the list is not valid then
+        if (!isStopped())
+        {
+            reportMissing(feature);
+        }
         return -1;
     }
 
@@ -1515,7 +1521,7 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
     {
         node.bounds = node.bounds.united(child.bounds);
     }
-    if (m_boxClip != 0 && node.clips[0] == m_boxClip && isContained(node.children, m_boxClip))
+    if (m_boxClip != 0 && node.clips[0] != 0 && isContained(node.children, node.clips[0]))
     {
         // The content ends at the sides of the cell. A clip would make the common edge of two cells visible.
         node.clips[0] = 0;
@@ -1544,7 +1550,9 @@ void PDFRasterDrawListBuilder::addGroupNode(Node&& node, const Context& context,
         {
             childBounds = childBounds.united(child.bounds);
         }
-        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), [this, &childBounds](int clip) { return isClipFull(clip, childBounds); }))
+        // The bounds are cut by the visible area. Outside of the page nothing matters, but the cell of a pattern must not paint out of its box.
+        const auto isWithoutEffect = [this, &childBounds](int clip) { return clip == 0 || (m_boxClip == 0 && isClipFull(clip, childBounds)); };
+        if (isDissolved && std::all_of(node.clips.cbegin(), node.clips.cend(), isWithoutEffect))
         {
             std::move(node.children.begin(), node.children.end(), std::back_inserter(nodes));
             return;
@@ -1674,9 +1682,9 @@ void PDFRasterDrawListBuilder::finishGroups()
 {
     // The groups are after their parents. What is painted in a group is known from the innermost ones.
     std::vector<PDFRasterDrawGroup>& groups = m_list.m_groups;
-    if (groups.front().isBackdropUsed)
+    if (groups.front().isBackdropUsed || m_root.isGroupShared)
     {
-        // The backdrop of a nested list is not known, it can have every component
+        // The backdrop of a nested list and the objects of the other lists are not known, they can have every component
         groups.front().components = PDFRasterComponents::getAll(m_list.m_spaceComponentCounts[groups.front().space], int(m_list.m_inks.size()));
     }
     for (int index = int(groups.size()) - 1; index >= 0; --index)
@@ -1900,17 +1908,23 @@ qint64 PDFRasterDrawList::getNestedMemorySize() const
     return m_memorySize + (m_clipPlaneCount + m_maskPlaneCount) * qint64(m_tileSize) * m_tileSize * qint64(sizeof(float));
 }
 
-bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect) const
+QRect PDFRasterDrawList::getListRect(const QRect& rect, const QPointF& offset)
 {
-    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const auto begin = m_elements.cbegin() + group.firstElement;
-    return rect.intersects(group.bounds) && std::any_of(begin, begin + group.elementCount, [&rect](const PDFRasterDrawElement& element) { return element.bounds.intersects(rect); });
+    return QRect(QPoint(rect.left() - qCeil(offset.x()), rect.top() - qCeil(offset.y())), QPoint(rect.right() - qFloor(offset.x()), rect.bottom() - qFloor(offset.y())));
 }
 
-void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, std::vector<int>& elements) const
+bool PDFRasterDrawList::hasElements(int groupIndex, const QRect& rect, const QPointF& offset) const
 {
     const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
-    const QRect groupRect = rect.intersected(group.bounds);
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
+    const auto begin = m_elements.cbegin() + group.firstElement;
+    return !groupRect.isEmpty() && std::any_of(begin, begin + group.elementCount, [&groupRect](const PDFRasterDrawElement& element) { return element.bounds.intersects(groupRect); });
+}
+
+void PDFRasterDrawList::addElements(int groupIndex, const QRect& rect, const QPointF& offset, std::vector<int>& elements) const
+{
+    const PDFRasterDrawGroup& group = m_groups[size_t(groupIndex)];
+    const QRect groupRect = getListRect(rect, offset).intersected(group.bounds);
     const auto addElement = [&](int index)
     {
         if (m_elements[size_t(index)].bounds.intersects(groupRect))

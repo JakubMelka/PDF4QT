@@ -39,12 +39,17 @@
 #include <QSize>
 #include <QString>
 
+#include <memory>
 #include <optional>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace pdftest
 {
+
+struct RasterTestTreeMask;
+struct RasterTestTreeTiling;
 
 struct RasterTestTreeNode
 {
@@ -77,6 +82,12 @@ struct RasterTestTreeNode
     /// The soft mask RasterTestTree::getMaskValue
     bool isMasked = false;
 
+    /// A soft mask made from a group, in place of the other one
+    std::shared_ptr<const RasterTestTreeMask> softMask;
+
+    /// The fill, or the only paint of the object, is this tiling pattern in place of the color
+    std::shared_ptr<const RasterTestTreeTiling> tiling;
+
     /// Painted by RasterTestTree::getSourceColor in place of the color (also the stroke): a color that changes with the
     /// pixel, as those of images and shadings. Its shape and its opacity can change too.
     bool isSource = false;
@@ -104,7 +115,28 @@ struct RasterTestTreeNode
     RasterTestTreeNode withSpace(RasterColorSpace::Model model) const;
     RasterTestTreeNode withOverprint(int mode = 0) const;
     RasterTestTreeNode withMask() const;
+    RasterTestTreeNode withMask(RasterTestTreeMask newMask) const;
+    RasterTestTreeNode withTiling(RasterTestTreeTiling newTiling) const;
     RasterTestTreeNode withSource(bool isShape, bool isOpacity, bool isAlpha = false) const;
+};
+
+/// Soft mask of the graphic state (11.6.5.1)
+struct RasterTestTreeMask
+{
+    bool isLuminosity = true;
+    RasterTestTreeNode group;                               ///< Its parameters of a painted group are not used
+    std::vector<double> backdrop;                           ///< /BC, empty = black
+    std::optional<std::pair<double, double>> transfer;      ///< /TR, the linear function with these values for 0 and 1
+};
+
+/// Tiling pattern (11.6.7). The pattern matrix is a translation, so the space of the pattern has pixels too.
+struct RasterTestTreeTiling
+{
+    QRectF box;                                             ///< Its sides have to be at whole pixels, else the coverages of the box and of a group are multiplied
+    double xStep = 1.0;
+    double yStep = 1.0;
+    QPointF origin;
+    std::vector<RasterTestTreeNode> children;
 };
 
 struct RasterTestTree
@@ -144,7 +176,7 @@ struct RasterTestTree
     /// Draws the tree and compares it. An empty text is a success.
     QString check(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const;
 
-    /// Leaves out nodes, as long as the check fails
+    /// Leaves out nodes and their parameters, as long as the check fails
     RasterTestTree reduce(const pdf::PDFRasterDrawListSettings& settings, double tolerance) const;
 
     QString toString() const;
@@ -182,6 +214,16 @@ class RasterTestTreeGenerator
 public:
     explicit RasterTestTreeGenerator(quint64 seed) : m_generator(seed) { }
 
+    /// Uses also soft masks and tiling patterns made from groups. The trees without them are not changed by it.
+    /// \param isFractional The cells are at any part of a pixel, their content is at least two pixels from the sides of the box. So no pixel
+    ///        has parts of two cells, where the reference compositor would unite the areas.
+    void setNested(bool isMask, bool isTiling, bool isFractional = false)
+    {
+        m_isMask = isMask;
+        m_isTiling = isTiling;
+        m_isFractional = isFractional;
+    }
+
     /// \param pageSpace Space of the page
     /// \param size Size of the picture
     /// \param maximumDepth Nesting of the groups
@@ -195,9 +237,16 @@ private:
     QRectF getRect(QSize size);
     RasterSourceColor getColor();
     RasterTestTreeNode createNode(QSize size, int depth, int maximumChildren);
+    std::vector<RasterTestTreeNode> createNodes(QSize size, int depth, int maximumChildren);
+    RasterTestTreeMask createMask(QSize size, int depth, int maximumChildren);
+    RasterTestTreeTiling createTiling(QSize size, int depth, int maximumChildren);
 
     std::mt19937_64 m_generator;
     std::vector<QByteArray> m_spotInks;
+    bool m_isMask = false;
+    bool m_isTiling = false;
+    bool m_isFractional = false;
+    int m_nesting = 0;          ///< Masks and patterns around the node
 };
 
 }   // namespace pdftest

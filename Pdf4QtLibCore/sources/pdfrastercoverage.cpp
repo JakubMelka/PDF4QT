@@ -2992,7 +2992,7 @@ PDFRasterClips::PDFRasterClips(const std::vector<PDFRasterClipNode>& nodes, cons
 
     if (mode == Mode::Everything)
     {
-        for (size_t i = 0; i < nodes.size(); ++i)
+        for (size_t i = 0; i < m_indices.size(); ++i)
         {
             prepare(int(i));
         }

@@ -89,6 +89,14 @@ The result has the same bits for every size and order of the tiles and for every
 
 **Clips** (`PDFRasterClips`): nested clips are intersected as shapes by the same resolver, what is too complicated is a mask whose coverage is multiplied. The renderer has its own intersection, because the integer grid of Clipper2 moves the edges and its version 2.0.1 could loop forever on thin shapes (the patch in [vcpkg/overlays/general/clipper2](../vcpkg/overlays/general/clipper2)); the redaction and Blend2D use Clipper2. The proofs of the end and of the error are in the header of the resolver. The budgets (`PDFRasterClipLimits`) are counted in work and bytes, never in time.
 
+**Images.** `PDFDecodedImage` ([pdfdecodedimage.h](../Pdf4QtLibCore/sources/pdfdecodedimage.h)) has the samples as they are in the document, with the mask in its own resolution, and creates reduced levels at the first need. All who draw the image share one object: the page, its cells and soft masks, every zoom. It knows no renderer. `PDFRasterImageFactory` ([pdfrasterimage.h](../Pdf4QtLibCore/sources/pdfrasterimage.h)) makes the source for one matrix:
+
+- The order is reduce, `/Decode`, remove `/Matte`, convert. Only the drawn pixels go through the color management.
+- Parallel to the axes (also mirrored or turned by 90 degrees) a pixel is the exact mean over its area, an enlarged image has the sample under the middle of the pixel. Other matrices divide the image into cells of about a pixel and interpolate them.
+- Colors are weighted by their alpha, so what a mask hides does not leak into a reduced picture.
+- The sides parallel to the axes are rounded to whole pixels, so strips of a scan have neither a gap nor an overlap. An image that would disappear keeps its exact area.
+- `/Mask`, a color key and a stencil are the shape, `/SMask` is the opacity (the shape with `AIS`).
+
 What a caller and a new source of colors have to do:
 
 - Errors are at two places, `PDFRasterDrawList::getErrors` (the preparation) and `PDFTileRenderer::getErrors` (the drawing). Read both, and the errors of the recorder.

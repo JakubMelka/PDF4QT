@@ -756,14 +756,13 @@ void PDFRasterImageSource::getColorRows(const Rows& rows, const Region& region, 
 std::shared_ptr<const PDFRasterSource> PDFRasterImageFactory::createSource(const PDFRasterSourceFactory::Request& request)
 {
     const PDFRasterItem& item = *request.item;
-    const QTransform toDevice = item.matrix * request.settings->toDevice;
-    if (item.image < 0 || size_t(item.image) >= request.scene->images.size() || !request.scene->images[size_t(item.image)] || !PDFRasterImageSampler::isInvertible(toDevice))
+    if (item.image < 0 || size_t(item.image) >= request.scene->images.size())
     {
         request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("An image is not valid."));
         return nullptr;
     }
 
-    const std::shared_ptr<const PDFRasterImageSource> source = std::make_shared<const PDFRasterImageSource>(request, toDevice);
+    const std::shared_ptr<const PDFRasterImageSource> source = std::make_shared<const PDFRasterImageSource>(request, item.matrix * request.settings->toDevice);
     return source->isComplete() ? source : nullptr;
 }
 
