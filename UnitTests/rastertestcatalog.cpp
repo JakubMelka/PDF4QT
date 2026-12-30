@@ -170,20 +170,12 @@ public:
         return testCase;
     }
 
-    /// A color by LittleCMS: the tables of the profiles and the 8-bit transformations are less exact
-    static RasterTestCase withColorManagement(RasterTestCase testCase, double tolerance)
+    /// The colors are converted by LittleCMS, also on a page whose group has a device space
+    /// \param groupTolerance Larger only for expected colors that are not those of the profile: they come from the formula of its tables
+    static RasterTestCase withColorManagement(RasterTestCase testCase, double groupTolerance = RasterTestComparison::TOLERANCE_PAGE_GROUP)
     {
         testCase.options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
-        testCase.tolerance = tolerance;
-        testCase.groupTolerance = tolerance;
-        return testCase;
-    }
-
-    /// The colors are given in the CIE-based space of the page group, so only the conversion to the paper uses the profile
-    static RasterTestCase withPaperTolerance(RasterTestCase testCase, double tolerance)
-    {
-        testCase.options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
-        testCase.tolerance = tolerance;
+        testCase.groupTolerance = groupTolerance;
         return testCase;
     }
 
@@ -469,7 +461,7 @@ public:
             p.add(space + " cs 0 1 0 scn 20 20 80 60 re f 0 0 0 scn 20 80 80 40 re f 1 1 1 scn 20 120 80 60 re f");
             p.add(drawImage(p.addImage(createColumns(40, 60, 16, profile, { { 0, 65535, 0 } })), QRectF(100, 20, 40, 60)));
             p.add(p.addGroup(space + " cs 0 1 0 scn 140 20 40 60 re f", true, false, profile) + " Do");
-        }), createRgbScene({ Node::fill(QRectF(20, 20, 160, 60), green()), Node::fill(QRectF(20, 80, 80, 40), black()), Node::fill(QRectF(20, 120, 80, 60), Color::gray(1.0)) })), 0.02)));
+        }), createRgbScene({ Node::fill(QRectF(20, 20, 160, 60), green()), Node::fill(QRectF(20, 80, 80, 40), black()), Node::fill(QRectF(20, 120, 80, 60), Color::gray(1.0)) })))));
 
         //     The same for the whole page in a CMYK space with these primaries: (1, 0, 1, 0) is the pure green
         RasterTestCase clampedPage = withColorManagement(createCase("defect-26-clamped-page", { "defect 26" }, "8.6.5.5, 11.4.7", [halfPage = QRectF(0, 0, 200, 100)]()
@@ -479,7 +471,7 @@ public:
             p.setGroup("/CS " + profile);
             p.add(p.addColorSpace(profile) + " cs 1 0 1 0 scn " + RasterTestPage::rect(halfPage) + "f");
             return p.build();
-        }, createRgbScene({ Node::fill(QRectF(0, 0, 200, 100), green()) })), 0.02);
+        }, createRgbScene({ Node::fill(QRectF(0, 0, 200, 100), green()) })));
         for (RasterTestArea& area : clampedPage.areas)
         {
             area.pageGroup->process = { 1.0, 0.0, 1.0, 0.0 };
@@ -655,17 +647,17 @@ public:
         {
             return createScene(page, { Node::fill(QRectF(0, 0, 200, 100), lower), Node::group(true, false, { Node::fill(QRectF(20, 20, 100, 160), upper), Node::fill(QRectF(60, 60, 120, 120), lower, withMode(Mode::Multiply, 0.7)) }, withMode(Mode::Screen, 0.8), group) });
         };
-        cases.push_back(withPaperTolerance(createCase("model-device-space-in-icc-cmyk", { "model Blending space" }, "11.7.2", createInherited(cieCmyk, RasterColorSpace::cmyk(), Color::cmyk(0.5, 0.1, 0.4, 0.2), Color::cmyk(0.1, 0.7, 0.3, 0.1))), 0.04));
-        cases.push_back(withPaperTolerance(createCase("model-device-space-in-icc-rgb", { "model Blending space" }, "11.7.2", createInherited(cieRgb, RasterColorSpace::rgb(), Color::rgb(0.5, 0.9, 0.3), Color::rgb(0.9, 0.3, 0.6))), 0.02));
+        cases.push_back(withColorManagement(createCase("model-device-space-in-icc-cmyk", { "model Blending space" }, "11.7.2", createInherited(cieCmyk, RasterColorSpace::cmyk(), Color::cmyk(0.5, 0.1, 0.4, 0.2), Color::cmyk(0.1, 0.7, 0.3, 0.1)))));
+        cases.push_back(withColorManagement(createCase("model-device-space-in-icc-rgb", { "model Blending space" }, "11.7.2", createInherited(cieRgb, RasterColorSpace::rgb(), Color::rgb(0.5, 0.9, 0.3), Color::rgb(0.9, 0.3, 0.6)))));
 
         // The page has no /CS: its space is that of the output device, here of the profile of the output intent
-        RasterTestCase intentPage = withPaperTolerance(createCase("model-page-space-of-output-intent", { "model Page group", "model Blending space" }, "11.4.7, 14.11.5", [profile = RasterScene::createProfile(cieCmyk)]()
+        RasterTestCase intentPage = withColorManagement(createCase("model-page-space-of-output-intent", { "model Page group", "model Blending space" }, "11.4.7, 14.11.5", [profile = RasterScene::createProfile(cieCmyk)]()
         {
             RasterTestPage p;
             p.setOutputIntent(profile, 4);
             p.add("0.5 0.1 0.4 0.2 k 0 0 200 100 re f " + p.addState("/BM /Multiply /ca 0.8") + " gs 0.1 0.7 0.3 0.1 k 40 40 120 120 re f");
             return p.build();
-        }, createScene(cieCmyk, { Node::fill(QRectF(0, 0, 200, 100), Color::cmyk(0.5, 0.1, 0.4, 0.2)), Node::fill(QRectF(40, 40, 120, 120), Color::cmyk(0.1, 0.7, 0.3, 0.1), withMode(Mode::Multiply, 0.8)) })), 0.04);
+        }, createScene(cieCmyk, { Node::fill(QRectF(0, 0, 200, 100), Color::cmyk(0.5, 0.1, 0.4, 0.2)), Node::fill(QRectF(40, 40, 120, 120), Color::cmyk(0.1, 0.7, 0.3, 0.1), withMode(Mode::Multiply, 0.8)) })));
         cases.push_back(std::move(intentPage));
 
         // DeviceGray in a CMYK group is only black: K = 1 - gray
@@ -1570,18 +1562,18 @@ public:
                 Color::cmyk(0.7, 0.1, 0.3, 0.2), Color::cmyk(0.2, 0.8, 0.4, 0.1), Color::cmyk(0.4, 0.3, 0.9, 0.35), 0.8)));
             cases.push_back(createCase("ghent-blend-modes-rgb-" + kind.name, { "model Page group" }, "11.3.5, 11.4.5, 11.4.6", createBlendModes(RasterColorSpace::rgb(), kind.isIsolated, kind.isKnockout,
                 Color::rgb(0.3, 0.9, 0.7), Color::rgb(0.8, 0.2, 0.6), Color::rgb(0.6, 0.7, 0.1), 0.8)));
-            cases.push_back(withPaperTolerance(createCase("ghent-blend-modes-icc-rgb-" + kind.name, { "ghent 16.1 (ICC)" }, "11.3.4, 11.3.5", createBlendModes(cieRgb, kind.isIsolated, kind.isKnockout,
-                Color::process(cieRgb, { 0.3, 0.9, 0.7 }), Color::process(cieRgb, { 0.8, 0.2, 0.6 }), Color::process(cieRgb, { 0.6, 0.7, 0.1 }), 0.8)), 0.02));
-            cases.push_back(withPaperTolerance(createCase("ghent-blend-modes-icc-cmyk-" + kind.name, { "ghent 16.4" }, "11.3.4, 11.3.5", createBlendModes(cieCmyk, kind.isIsolated, kind.isKnockout,
-                Color::process(cieCmyk, { 0.7, 0.1, 0.3, 0.2 }), Color::process(cieCmyk, { 0.2, 0.8, 0.4, 0.1 }), Color::process(cieCmyk, { 0.4, 0.3, 0.9, 0.35 }), 0.8)), 0.04));
+            cases.push_back(withColorManagement(createCase("ghent-blend-modes-icc-rgb-" + kind.name, { "ghent 16.1 (ICC)" }, "11.3.4, 11.3.5", createBlendModes(cieRgb, kind.isIsolated, kind.isKnockout,
+                Color::process(cieRgb, { 0.3, 0.9, 0.7 }), Color::process(cieRgb, { 0.8, 0.2, 0.6 }), Color::process(cieRgb, { 0.6, 0.7, 0.1 }), 0.8))));
+            cases.push_back(withColorManagement(createCase("ghent-blend-modes-icc-cmyk-" + kind.name, { "ghent 16.4" }, "11.3.4, 11.3.5", createBlendModes(cieCmyk, kind.isIsolated, kind.isKnockout,
+                Color::process(cieCmyk, { 0.7, 0.1, 0.3, 0.2 }), Color::process(cieCmyk, { 0.2, 0.8, 0.4, 0.1 }), Color::process(cieCmyk, { 0.4, 0.3, 0.9, 0.35 }), 0.8))));
         }
         cases.push_back(createCase("ghent-blend-modes-gray", { "model Page group" }, "11.3.5.3", createBlendModes(RasterColorSpace::gray(), false, false, Color::gray(0.4), Color::gray(0.7), Color::gray(0.2), 0.8)));
 
-        // A luminosity mask in a CIE-based space uses Y of XYZ: 0.2126 R + 0.7152 G + 0.0722 B for a linear space with
-        // the primaries of sRGB
+        // A luminosity mask in a CIE-based space uses Y of XYZ: with the white D50 of the profiles about 0.2225 R + 0.7169 G + 0.0606 B for a
+        // linear space with the primaries of sRGB
         State masked;
         masked.softMask = createMask(RasterReferenceMask::Type::Luminosity, { Node::fill(QRectF(0, 0, 60, 200), Color::process(cieRgb, { 1, 0, 0 })), Node::fill(QRectF(60, 0, 60, 200), Color::process(cieRgb, { 0, 1, 0 })) }, cieRgb, { 0.0, 0.0, 1.0 });
-        cases.push_back(withColorManagement(createCase("model-mask-luminosity-cie", { "model Soft mask", "ghent 16.7" }, "11.5.3", createRgbScene({ Node::fill(QRectF(20, 20, 160, 160), black(), masked) })), 0.02));
+        cases.push_back(withColorManagement(createCase("model-mask-luminosity-cie", { "model Soft mask", "ghent 16.7" }, "11.5.3", createRgbScene({ Node::fill(QRectF(20, 20, 160, 160), black(), masked) }))));
 
         // Images in spaces with a profile, also with a soft mask; 16 bits in all spaces
         const auto createImages = [](const RasterColorSpace& space, const RasterColorValues& first, const RasterColorValues& second)
@@ -1592,9 +1584,9 @@ public:
         cases.push_back(drawnByNormalView(createCase("ghent-image-16-bit-rgb", { "model Image masks" }, "8.9.5.1", createImages(RasterColorSpace::rgb(), { 0.8, 0.3, 0.1 }, { 0.2, 0.6, 0.9 }))));
         cases.push_back(drawnByNormalView(createCase("ghent-image-16-bit-cmyk", { "ghent 18.1" }, "8.9.5.1", createImages(RasterColorSpace::cmyk(), { 0.8, 0.3, 0.1, 0.2 }, { 0.2, 0.6, 0.9, 0.0 }))));
         cases.push_back(drawnByNormalView(createCase("ghent-image-16-bit-gray", { "ghent 18.3" }, "8.9.5.1", createImages(RasterColorSpace::gray(), { 0.35 }, { 0.8 }))));
-        cases.push_back(drawnByNormalView(withPaperTolerance(createCase("ghent-image-16-bit-icc-rgb", { "ghent 18.0", "ghent 16.7", "ghent 20.6" }, "8.9.5.1, 8.6.5.5", createImages(cieRgb, { 0.8, 0.3, 0.1 }, { 0.2, 0.6, 0.9 })), 0.02)));
-        cases.push_back(drawnByNormalView(withPaperTolerance(createCase("ghent-image-16-bit-icc-gray", { "ghent 18.2" }, "8.9.5.1, 8.6.5.5", createImages(cieGray, { 0.35 }, { 0.8 })), 0.02)));
-        cases.push_back(drawnByNormalView(withPaperTolerance(createCase("ghent-image-16-bit-icc-cmyk", { "ghent 18.4" }, "8.9.5.1, 8.6.5.5", createImages(cieCmyk, { 0.8, 0.3, 0.1, 0.2 }, { 0.2, 0.6, 0.9, 0.0 })), 0.04)));
+        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-image-16-bit-icc-rgb", { "ghent 18.0", "ghent 16.7", "ghent 20.6" }, "8.9.5.1, 8.6.5.5", createImages(cieRgb, { 0.8, 0.3, 0.1 }, { 0.2, 0.6, 0.9 })))));
+        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-image-16-bit-icc-gray", { "ghent 18.2" }, "8.9.5.1, 8.6.5.5", createImages(cieGray, { 0.35 }, { 0.8 })))));
+        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-image-16-bit-icc-cmyk", { "ghent 18.4" }, "8.9.5.1, 8.6.5.5", createImages(cieCmyk, { 0.8, 0.3, 0.1, 0.2 }, { 0.2, 0.6, 0.9, 0.0 })))));
 
         // The same colors with profiles of the version 4 on an RGB page
         const auto createIccPage = [](bool isVersion4)
@@ -1617,8 +1609,8 @@ public:
         };
         const RasterScene iccColors = createRgbScene({ Node::fill(QRectF(20, 20, 80, 80), encode(0.8, 0.3, 0.1)), Node::fill(QRectF(100, 20, 80, 80), encode(0.16, 0.56, 0.72)),
                                                        Node::fill(QRectF(20, 120, 80, 60), encode(0.2, 0.6, 0.8)), Node::fill(QRectF(100, 120, 80, 60), encode(0.8, 0.4, 0.2)) });
-        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-icc-source-profile", { "ghent 13.0", "model Conversions" }, "8.6.5.5", createIccPage(false), iccColors), 0.04)));
-        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-icc-version-4", { "ghent 20.5", "ghent 20.6" }, "8.6.5.5", createIccPage(true), iccColors), 0.04)));
+        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-icc-source-profile", { "ghent 13.0", "model Conversions" }, "8.6.5.5", createIccPage(false), iccColors), 0.005)));
+        cases.push_back(drawnByNormalView(withColorManagement(createCase("ghent-icc-version-4", { "ghent 20.5", "ghent 20.6" }, "8.6.5.5", createIccPage(true), iccColors), 0.005)));
 
         // The rendering intent: the profile gives red for Perceptual, green for RelativeColorimetric, blue for Saturation
         // (createIntentRgb). A group is converted by the intent of the moment of its Do, whatever its content uses.
@@ -1626,14 +1618,14 @@ public:
         {
             const QByteArray space = p.addColorSpace(p.createIccBased(RasterTestProfiles::createIntentRgb(), 3));
             p.add(space + " cs 1 1 1 scn /Perceptual ri 0 0 60 200 re f /RelativeColorimetric ri 60 0 60 200 re f /Saturation ri 120 0 80 200 re f");
-        }), createRgbScene({ Node::fill(QRectF(0, 0, 60, 200), red()), Node::fill(QRectF(60, 0, 60, 200), green()), Node::fill(QRectF(120, 0, 80, 200), blue()) })), 0.03));
+        }), createRgbScene({ Node::fill(QRectF(0, 0, 60, 200), red()), Node::fill(QRectF(60, 0, 60, 200), green()), Node::fill(QRectF(120, 0, 80, 200), blue()) })), 0.001));
         cases.push_back(withColorManagement(createCase("model-intent-of-group", { "model Conversions" }, "11.6.6, 11.7.5.3", page([](RasterTestPage& p)
         {
             const QByteArray space = p.createIccBased(RasterTestProfiles::createIntentRgb(), 3);
             const QByteArray name = p.addColorSpace(space);
             const auto createGroup = [&](const QByteArray& intent, const QByteArray& rect) { return p.addGroup("/" + intent + " ri " + name + " cs 1 1 1 scn " + rect + " re f", true, false, space) + " Do "; };
             p.add("/Perceptual ri " + createGroup("Saturation", "0 0 60 200") + "/RelativeColorimetric ri " + createGroup("Perceptual", "60 0 60 200") + "/Saturation ri " + createGroup("Perceptual", "120 0 80 200"));
-        }), createRgbScene({ Node::fill(QRectF(0, 0, 60, 200), red()), Node::fill(QRectF(60, 0, 60, 200), green()), Node::fill(QRectF(120, 0, 80, 200), blue()) })), 0.03));
+        }), createRgbScene({ Node::fill(QRectF(0, 0, 60, 200), red()), Node::fill(QRectF(60, 0, 60, 200), green()), Node::fill(QRectF(120, 0, 80, 200), blue()) })), 0.001));
 
         // Overprint in a CMYK group with a profile. A color of the ICCBased space is not given in DeviceCMYK, so OPM 1
         // does not apply to it and it erases all process inks; for a DeviceCMYK color it applies.
@@ -1646,9 +1638,9 @@ public:
             }
             return createScene(cieCmyk, std::move(nodes));
         };
-        cases.push_back(withPaperTolerance(createCase("ghent-icc-cmyk-overprint", { "ghent 13.2", "model Overprint" }, "8.6.7, 11.7.2", createIccOverprint({ Color::process(cieCmyk, { 0.0, 0.8, 0.0, 0.0 }), Color::cmyk(0.0, 0.8, 0.0, 0.0), RasterScene::separation("Magenta", 0.8) })), 0.04));
+        cases.push_back(withColorManagement(createCase("ghent-icc-cmyk-overprint", { "ghent 13.2", "model Overprint" }, "8.6.7, 11.7.2", createIccOverprint({ Color::process(cieCmyk, { 0.0, 0.8, 0.0, 0.0 }), Color::cmyk(0.0, 0.8, 0.0, 0.0), RasterScene::separation("Magenta", 0.8) }))));
         // (1, 0.6, 0.5) of the linear RGB space is (0, 0.4, 0.5, 0) in the CMYK space of the test
-        cases.push_back(withColorManagement(createCase("ghent-icc-rgb-overprint", { "ghent 13.3", "model Overprint", "model Conversions" }, "8.6.7, 11.7.2", createIccOverprint({ Color::process(cieRgb, { 1.0, 0.6, 0.5 }) })), 0.04));
+        cases.push_back(withColorManagement(createCase("ghent-icc-rgb-overprint", { "ghent 13.3", "model Overprint", "model Conversions" }, "8.6.7, 11.7.2", createIccOverprint({ Color::process(cieRgb, { 1.0, 0.6, 0.5 }) }))));
 
         // Shadings with a gradient: axial from black to (1, 0.5, 0) along the page, radial with a common center, and a
         // function-based one. The color of a pixel is that of its center, t = (x + 0.5) / 200.
