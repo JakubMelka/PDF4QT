@@ -475,6 +475,7 @@ void PDFRasterObjectColorConversion::setConversion(PDFColorSpacePointer space)
     if (m_space->equals(m_target.data()))
     {
         m_sources = m_targets;
+        m_isGroupSpace = m_steps.empty();
         return;
     }
     if (m_space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray && targetCount == PDFRasterComponents::MAXIMUM_PROCESS)
@@ -504,10 +505,11 @@ void PDFRasterObjectColorConversion::limitColors(PDFColorBuffer colors) const
     }
 }
 
-PDFRasterComponents::Mask PDFRasterObjectColorConversion::getZeroComponents(const PDFColorComponent* color) const
+PDFRasterComponents::Mask PDFRasterObjectColorConversion::getZeroComponents(const PDFColorComponent* color, bool isDefaultCmyk) const
 {
+    const bool isDirect = m_isDirectCmyk || (isDefaultCmyk && m_isGroupSpace);
     Mask components = 0;
-    for (int i = 0; i < PDFRasterComponents::MAXIMUM_PROCESS && m_isDirectCmyk; ++i)
+    for (int i = 0; i < PDFRasterComponents::MAXIMUM_PROCESS && isDirect; ++i)
     {
         components |= PDFRasterColorSpaceHelper::clamp(color[i]) == 0.0f ? PDFRasterComponents::getMask(i) : Mask(0);
     }

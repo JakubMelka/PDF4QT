@@ -85,6 +85,7 @@ private slots:
     void deviceSpaceOfGroup();
     void defaultSpaceIsSpaceOfGroup_data();
     void defaultSpaceIsSpaceOfGroup();
+    void overprintModeWithDefaultCmyk();
     void equalProfiles();
     void nearestValidColors_data();
     void nearestValidColors();
@@ -1188,6 +1189,83 @@ void RasterColorTest::defaultSpaceIsSpaceOfGroup()
             // Black is black in all of them
             QVERIFY2(failure.isEmpty() || isOther, qPrintable(QString("Nested %1: %2").arg(isNested).arg(failure)));
             QVERIFY(!isOther || !failure.isEmpty() || color == "0 0 0 1 k");
+        }
+    }
+}
+
+void RasterColorTest::overprintModeWithDefaultCmyk()
+{
+    // 8.6.5.7, 8.6.7: the magenta 0.8 over the backdrop with OPM 1. Given in DeviceCMYK it keeps the other inks, also when /DefaultCMYK replaces
+    // the space by the profile of the group (nothing is converted). Everything else paints all four.
+    struct Case
+    {
+        const char* name;
+        bool isOther;               ///< /DefaultCMYK is another profile
+        QByteArray content;         ///< Paints the square 50 50 100 100
+        bool isKept;
+    };
+    const QByteArray area = " 50 50 100 100 re f";
+    const std::vector<Case> cases = { { "k", false, "0 0.8 0 0 k" + area, true },
+                                      { "K", false, "0 0.8 0 0 K 100 w 50 100 m 150 100 l S", true },
+                                      { "cs", false, "/DeviceCMYK cs 0 0.8 0 0 scn" + area, true },
+                                      { "text", false, "0 0.8 0 0 k BT FONT 100 Tf 50 50 Td (A) Tj ET", true },
+                                      { "stencil", false, "0 0.8 0 0 k q 100 0 0 100 50 50 cm STENCIL Do Q", true },
+                                      { "another profile", true, "0 0.8 0 0 k" + area, false },
+                                      { "nested group", false, "GROUP Do", true },
+                                      { "ICCBased", false, "ICC cs 0 0.8 0 0 scn" + area, false },
+                                      { "Separation", false, "SEPARATION cs 1 scn" + area, false },
+                                      { "form with the profile of the group", true, "FORM Do", true },
+                                      { "form with another profile", false, "OTHERFORM Do", false },
+                                      { "color of the page in a form", false, "0 0.8 0 0 k EMPTYFORM Do", true },
+                                      { "image", false, "q 100 0 0 100 50 50 cm IMAGE Do Q", false },
+                                      { "sh", false, "q 50 50 100 100 re W n SHADING sh Q", false },
+                                      { "shading pattern", false, "/Pattern cs PATTERN scn" + area, false } };
+    for (const Case& testCase : cases)
+    {
+        RasterTestPage page;
+        const QByteArray profile = page.createIccBased(RasterTestProfiles::createCmyk(), 4);
+        const QByteArray otherProfile = page.createIccBased(RasterTestProfiles::createCmyk(false, true), 4);
+        page.setGroup("/CS " + profile);
+        page.setResource("ColorSpace", "DefaultCMYK", testCase.isOther ? otherProfile : profile);
+        const auto getResources = [](const QByteArray& defaultSpace) { return QByteArray("/Resources << /ColorSpace << /DefaultCMYK " + defaultSpace + " >> >>"); };
+        const QByteArray shading = "/ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0, 0.8, 0, 0 }, { 0, 0.8, 0, 0 });
+        const QByteArray object = "0 0.8 0 0 k" + area;
+        QByteArray content = testCase.content;
+        const auto replace = [&content](const QByteArray& name, const std::function<QByteArray()>& create)
+        {
+            if (content.contains(name))
+            {
+                content.replace(name, create());
+            }
+        };
+        // A longer name before the shorter one in it
+        replace("EMPTYFORM", [&]() { return page.addForm(area.trimmed()); });
+        replace("OTHERFORM", [&]() { return page.addForm(object, getResources(otherProfile)); });
+        replace("FORM", [&]() { return page.addForm(object, getResources(profile)); });
+        replace("FONT", [&]() { return page.addOutlineFont(); });
+        replace("STENCIL", [&]() { return page.addImage(RasterTestImageData{ 1, 1, 1, QByteArray(), { 0 }, "/ImageMask true" }); });
+        replace("IMAGE", [&]() { return page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceCMYK", { 0, 204, 0, 0 }, QByteArray() }); });
+        replace("GROUP", [&]() { return page.addGroup(object, false, false, "/DeviceCMYK"); });
+        replace("ICC", [&]() { return page.addColorSpace(profile); });
+        replace("SEPARATION", [&]() { return page.addColorSpace(RasterTestPage::createSeparation("Missing", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.8, 0, 0 })); });
+        replace("SHADING", [&]() { return page.addShading(shading); });
+        replace("PATTERN", [&]() { return page.addShadingPattern(shading); });
+
+        // The backdrop is given in the space of the group itself
+        page.add(page.addColorSpace(profile) + " cs 0.2 0.4 0.6 0.3 scn 0 0 200 200 re f " + page.addState("/op true /OP true /OPM 1") + " gs " + content);
+        RasterTestDrawOptions options;
+        options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+        const RasterTestImage image = draw(page, options);
+        QVERIFY2(image.isValid() && image.errors.empty(), qPrintable(QString("%1: %2").arg(testCase.name, image.errors.join("; "))));
+        if (testCase.isKept)
+        {
+            const QString failure = compare(image, 100, 100, { 0.2, 0.8, 0.6, 0.3, 1 });
+            QVERIFY2(failure.isEmpty(), qPrintable(QString("%1: %2").arg(testCase.name, failure)));
+        }
+        else
+        {
+            // Nothing of the cyan and of the black is left; another profile can make other tints of the magenta and the yellow
+            QVERIFY2(std::abs(image.getValue(100, 100, 3)) < 0.1f && image.getValue(100, 100, 1) > 0.5f && std::abs(image.getValue(100, 100, 0) - 0.2f) > 0.05f, testCase.name);
         }
     }
 }

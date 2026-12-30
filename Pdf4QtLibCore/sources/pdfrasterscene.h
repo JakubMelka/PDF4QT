@@ -102,6 +102,7 @@ struct PDFRasterPaint
     PDFColorSpacePointer colorSpace;    ///< Color: the original color space, never a pattern
     PDFRasterColor color;               ///< Color: the original components
     int pattern = -1;                   ///< Shading, Tiling: the index
+    bool isDefaultCmyk = false;         ///< Color: given in DeviceCMYK, \p colorSpace is /DefaultCMYK of the content (8.6.5.6)
 };
 
 /// Parameters of the compositing of one item, from the graphic state at the moment of its painting

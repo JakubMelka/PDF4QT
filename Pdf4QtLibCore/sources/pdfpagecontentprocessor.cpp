@@ -399,6 +399,10 @@ PDFColorSpacePointer PDFPageContentProcessor::createDeviceColorSpace(DeviceColor
         PDFColorSpacePointer colorSpace = PDFAbstractColorSpace::createDeviceColorSpaceByName(m_colorSpaceDictionary, m_document, m_iccProfileCache, PDFPageContentProcessorHelper::DEVICE_COLOR_SPACE_NAMES[index]);
         if (colorSpace->getColorComponentCount() == originalColorSpace->getColorComponentCount())
         {
+            if (deviceColorSpace == DeviceColorSpace::CMYK)
+            {
+                m_defaultCmykColorSpaces.push_back(colorSpace.data());
+            }
             return colorSpace;
         }
         reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid color component count. Provided %1, required %2.").arg(colorSpace->getColorComponentCount()).arg(originalColorSpace->getColorComponentCount()));
@@ -408,6 +412,11 @@ PDFColorSpacePointer PDFPageContentProcessor::createDeviceColorSpace(DeviceColor
         reportRenderError(RenderErrorType::Error, exception.getMessage());
     }
     return originalColorSpace;
+}
+
+bool PDFPageContentProcessor::isDefaultCmykColorSpace(const PDFAbstractColorSpace* colorSpace) const
+{
+    return std::find(m_defaultCmykColorSpaces.cbegin(), m_defaultCmykColorSpaces.cend(), colorSpace) != m_defaultCmykColorSpaces.cend();
 }
 
 std::optional<PDFPageContentProcessor::DeviceColorSpace> PDFPageContentProcessor::getDeviceColorSpaceByName(const QByteArray& name)
@@ -587,6 +596,7 @@ void PDFPageContentProcessor::initializeProcessor()
     {
         item.second.deviceColorSpaces = DeviceColorSpaces();
     }
+    m_defaultCmykColorSpaces.clear();
     for (const DeviceColorSpace deviceColorSpace : { DeviceColorSpace::Gray, DeviceColorSpace::RGB, DeviceColorSpace::CMYK })
     {
         getDeviceColorSpace(deviceColorSpace);
