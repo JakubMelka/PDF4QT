@@ -138,6 +138,10 @@ private:
 /// more of them are in one pixel, and their coverages do not add up in the compositing, so stripes would be visible. They are painted as one object
 /// with one source, in which a pixel is the sum of the parts of the images in it: the shape by their areas, the opacity by the shape, the color by
 /// both. The images can have any masks, opacities, clips, sizes and gaps between them, only their areas must not overlap.
+///
+/// To the others the object is one image: the pixels with their middle inside of its box are complete, those outside of it are not painted
+/// (getRoundedBox). So nothing opaque has a transparent side, whatever is painted beside it. For the same reason an image that has a pixel at least in
+/// both directions looks as if it was alone: a pixel with its middle is complete, and outside of it only the thin images are painted.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageStrips
 {
 public:
@@ -152,6 +156,9 @@ public:
 
     /// Can the images be one object? Only the masks, the alpha and the intent can be different, the clip is not compared.
     static bool isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
+
+    /// The box of all the areas with rounded sides, as that of one image. A side is exact, if the rounding would hide a whole area.
+    static QRectF getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips);
 
 private:
     /// The images by bands, which are one above another (or side by side). In a band they are side by side (or one above another). So an image has
@@ -185,8 +192,9 @@ public:
     /// Creates the area of an image. The sides parallel to the axes are rounded to whole pixels: only a pixel whose middle is inside is painted
     /// (10.7.4), so the strips of a scan have no pale line between them, and no pixel belongs to two of them. The sides of a clip, which is a
     /// rectangle, are rounded in the same way, because the strips are often clipped by their own outlines. PDFPainterClip::drawImage does the
-    /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area;
-    /// images beside each other are painted together then (PDFRasterImageStrips). It is decided from the matrix, so it does not depend on the tiles.
+    /// same in the normal view. An image thinner than a pixel with no middle of a pixel inside does not disappear, it has its exact area; images
+    /// beside each other are painted together then, if they can be one object (PDFRasterImageStrips). It is decided from the matrix, so it does not
+    /// depend on the tiles.
     /// \param toDevice From the unit square to the device
     /// \param page The whole picture
     /// \param clips Clips
