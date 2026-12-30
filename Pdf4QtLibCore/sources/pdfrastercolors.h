@@ -82,34 +82,15 @@ struct PDFRasterConversionMode
 };
 
 /// Help for the spaces of the groups and of the colors
-class PDFRasterColorSpaceHelper
+class PDF4QTLIBCORESHARED_EXPORT PDFRasterColorSpaceHelper
 {
 public:
     PDFRasterColorSpaceHelper() = delete;
 
-    static bool isDevice(const PDFAbstractColorSpace* space)
-    {
-        switch (space->getColorSpace())
-        {
-            case PDFAbstractColorSpace::ColorSpace::DeviceGray:
-            case PDFAbstractColorSpace::ColorSpace::DeviceRGB:
-            case PDFAbstractColorSpace::ColorSpace::DeviceCMYK:
-                return true;
-
-            default:
-                return false;
-        }
-    }
+    static bool isDevice(const PDFAbstractColorSpace* space);
 
     /// The device space with the same number of components as a blending space, which has 1, 3 or 4
-    static PDFColorSpacePointer createDevice(size_t componentCount)
-    {
-        if (componentCount == 1)
-        {
-            return PDFColorSpacePointer(new PDFDeviceGrayColorSpace());
-        }
-        return componentCount == 3 ? PDFColorSpacePointer(new PDFDeviceRGBColorSpace()) : PDFColorSpacePointer(new PDFDeviceCMYKColorSpace());
-    }
+    static PDFColorSpacePointer createDevice(size_t componentCount);
 
     /// Can a group be composited in the space (11.3.4)?
     static bool isBlendingSpace(const PDFColorSpacePointer& space) { return space && space->isBlendColorSpace(); }
@@ -119,49 +100,13 @@ public:
     static Value clamp(Value value) { return value > Value(0) ? std::min(value, Value(1)) : Value(0); }
 
     /// Has a color of the space to be converted to another space first? /All is painted without its alternate space.
-    static bool hasNextSpace(const PDFAbstractColorSpace* space)
-    {
-        switch (space->getColorSpace())
-        {
-            case PDFAbstractColorSpace::ColorSpace::Indexed:
-            case PDFAbstractColorSpace::ColorSpace::DeviceN:
-                return true;
-            case PDFAbstractColorSpace::ColorSpace::Separation:
-                return !static_cast<const PDFSeparationColorSpace*>(space)->isAll();
-            default:
-                return false;
-        }
-    }
+    static bool hasNextSpace(const PDFAbstractColorSpace* space);
 
     /// The base space of an Indexed space, the alternate space of a Separation or DeviceN space
-    static PDFColorSpacePointer getNextSpace(const PDFAbstractColorSpace* space)
-    {
-        switch (space->getColorSpace())
-        {
-            case PDFAbstractColorSpace::ColorSpace::Indexed:
-                return static_cast<const PDFIndexedColorSpace*>(space)->getBaseColorSpace();
-            case PDFAbstractColorSpace::ColorSpace::Separation:
-                return static_cast<const PDFSeparationColorSpace*>(space)->getAlternateColorSpace();
-            default:
-                Q_ASSERT(space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceN);
-                return static_cast<const PDFDeviceNColorSpace*>(space)->getAlternateColorSpace();
-        }
-    }
+    static PDFColorSpacePointer getNextSpace(const PDFAbstractColorSpace* space);
 
     /// Converts the colors to this space
-    static std::vector<PDFColorComponent> convertToNextSpace(const PDFAbstractColorSpace* space, const PDFColorBuffer& colors)
-    {
-        switch (space->getColorSpace())
-        {
-            case PDFAbstractColorSpace::ColorSpace::Indexed:
-                return static_cast<const PDFIndexedColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
-            case PDFAbstractColorSpace::ColorSpace::Separation:
-                return static_cast<const PDFSeparationColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
-            default:
-                Q_ASSERT(space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceN);
-                return static_cast<const PDFDeviceNColorSpace*>(space)->transformColorsToBaseColorSpace(colors);
-        }
-    }
+    static std::vector<PDFColorComponent> convertToNextSpace(const PDFAbstractColorSpace* space, const PDFColorBuffer& colors);
 };
 
 /// Conversion of colors from one blending space to another one, by the color management. A space that it cannot convert is

@@ -849,7 +849,7 @@ bool PDFRasterSceneRecorder::isOriginalImageRequired(const PDFStream* stream, PD
     return true;
 }
 
-bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image, const PDFStream* stream, PDFObjectReference reference)
+bool PDFRasterSceneRecorder::performOriginalImagePainting(const PDFImage& image, const PDFStream*, PDFObjectReference reference)
 {
     const PDFImageData& imageData = image.getImageData();
     if (!imageData.isValid())

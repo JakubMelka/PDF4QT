@@ -60,6 +60,11 @@ RasterTestTileDrawer::Page RasterTestTileDrawer::createPage(const pdf::PDFDocume
     const bool isShared = options.colorManagement == RasterTestDrawOptions::ColorManagement::LittleCms && document.getCatalog()->getOutputIntents().empty();
     settings.cms = isShared ? cms : createColorManagement(document, options.colorManagement);
     settings.shortcuts = m_shortcuts;
+    if (m_kind == RasterTestImage::Kind::PageGroup)
+    {
+        // A picture on the paper is what a device with the process components shows: the spot inks are painted by their alternate colors
+        settings.inks.assign(options.spotInks.cbegin(), options.spotInks.cend());
+    }
     settings.pageIntent = m_pageIntent;
 
     static const char* const DEVICE_NAMES[] = { "DeviceGray", "DeviceRGB", "DeviceCMYK" };
@@ -88,7 +93,7 @@ QStringList RasterTestTileDrawer::getMissingFeatures(const pdf::PDFDocument& doc
 
     using DrawList = pdf::PDFRasterDrawList;
     static const std::pair<DrawList::Feature, const char*> FEATURES[] = { { DrawList::FeatureImage, "images" }, { DrawList::FeatureShading, "shadings" }, { DrawList::FeatureTiling, "tiling patterns" },
-                                                                         { DrawList::FeatureSoftMask, "soft masks" }, { DrawList::FeatureOverprint, "overprint" } };
+                                                                         { DrawList::FeatureSoftMask, "soft masks" } };
     QStringList features;
     for (const auto& [feature, name] : FEATURES)
     {
@@ -96,10 +101,6 @@ QStringList RasterTestTileDrawer::getMissingFeatures(const pdf::PDFDocument& doc
         {
             features << QString::fromLatin1(name);
         }
-    }
-    if (m_kind == RasterTestImage::Kind::PageGroup && !options.spotInks.empty())
-    {
-        features << "spot inks";
     }
     return features;
 }
@@ -123,20 +124,18 @@ RasterTestImage RasterTestTileDrawer::draw(const pdf::PDFDocument& document, pdf
     const QRect rect(QPoint(0, 0), options.size);
     if (m_kind == RasterTestImage::Kind::PageGroup)
     {
-        if (!options.spotInks.empty())
-        {
-            result.errors << "The spot inks are not implemented.";
-            return result;
-        }
-
         pdf::PDFRasterFloatSink sink(*page.drawList);
         if (!pdf::PDFTileRenderer(*page.drawList, sink).draw(rect, options.control))
         {
             result.errors << "The drawing was canceled.";
             return result;
         }
-        const int channelCount = sink.getChannelCount();
-        result.channels = RasterTestImage::getProcessChannels(channelCount == 2 ? RasterColorSpace::Model::Gray : channelCount == 4 ? RasterColorSpace::Model::RGB : RasterColorSpace::Model::CMYK);
+        const int componentCount = page.drawList->getSpaceComponentCount(0);
+        result.channels = RasterTestImage::getProcessChannels(componentCount == 1 ? RasterColorSpace::Model::Gray : componentCount == 3 ? RasterColorSpace::Model::RGB : RasterColorSpace::Model::CMYK);
+        for (const QByteArray& ink : page.drawList->getInks())
+        {
+            result.channels << ink;
+        }
         result.channels << "Alpha";
         result.values = sink.getValues();
     }
