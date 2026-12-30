@@ -269,6 +269,16 @@ private:
 
     bool isPixelFinished(qsizetype offset) const { return m_pixels.items[offset] >= 0 && m_pixels.samples[offset] == PDFRasterShadingSamples::ALL; }
 
+    std::array<QPointF, 3> getTriangle(int item) const
+    {
+        std::array<QPointF, 3> triangle = m_mesh.getTriangle(size_t(item));
+        for (QPointF& point : triangle)
+        {
+            point += m_pixels.offset;
+        }
+        return triangle;
+    }
+
     const PDFRasterShadingMesh& m_mesh;
     const Pixels& m_pixels;
     int m_pendingRowCount = 0;
@@ -276,7 +286,7 @@ private:
 
     // The present item
     int m_item = 0;
-    const QPointF* m_patch = nullptr;       ///< nullptr = a triangle
+    std::array<QPointF, PDFRasterShadingMesh::PATCH_POINT_COUNT> m_patch;
     std::array<PDFRasterShadingCurve, PDFRasterShadingMesh::SideCount> m_curves;
     qint64 m_columnCount = 0;
     qint64 m_rowCount = 0;
@@ -311,7 +321,7 @@ PDFRasterShadingMeshPainter::PDFRasterShadingMeshPainter(const PDFRasterShadingM
 void PDFRasterShadingMeshPainter::mark(int item)
 {
     const int outerEdges = m_mesh.m_items[size_t(item)].outerEdges;
-    const std::array<QPointF, 3> triangle = m_mesh.getTriangle(size_t(item));
+    const std::array<QPointF, 3> triangle = getTriangle(item);
     for (size_t i = 0; i < triangle.size(); ++i)
     {
         if ((outerEdges >> i) & 1)
@@ -325,8 +335,11 @@ void PDFRasterShadingMeshPainter::mark(int item)
 
 void PDFRasterShadingMeshPainter::draw(int item)
 {
-    const QRect bounds = m_mesh.m_items[size_t(item)].bounds.intersected(m_pixels.area);
-    if (bounds.isEmpty())
+    const QRect& itemBounds = m_mesh.m_items[size_t(item)].bounds;
+    const QPointF& offset = m_pixels.offset;
+    const QRect bounds = QRect(QPoint(itemBounds.left() + int(std::floor(offset.x())), itemBounds.top() + int(std::floor(offset.y()))),
+                               QPoint(itemBounds.right() + int(std::ceil(offset.x())), itemBounds.bottom() + int(std::ceil(offset.y())))).intersected(m_pixels.area);
+    if (itemBounds.isEmpty() || bounds.isEmpty())
     {
         return;
     }
@@ -346,8 +359,9 @@ void PDFRasterShadingMeshPainter::draw(int item)
     if (m_mesh.m_data.isPatchMesh)
     {
         const PDFRasterShadingMesh::Item& patch = m_mesh.m_items[size_t(item)];
-        m_patch = m_mesh.getPatch(size_t(item));
-        m_curves = { PDFRasterShadingCurve::create(m_patch, true, false), PDFRasterShadingCurve::create(m_patch, true, true), PDFRasterShadingCurve::create(m_patch, false, false), PDFRasterShadingCurve::create(m_patch, false, true) };
+        std::transform(m_mesh.getPatch(size_t(item)), m_mesh.getPatch(size_t(item)) + m_patch.size(), m_patch.begin(), [&offset](const QPointF& point) { return point + offset; });
+        const QPointF* points = m_patch.data();
+        m_curves = { PDFRasterShadingCurve::create(points, true, false), PDFRasterShadingCurve::create(points, true, true), PDFRasterShadingCurve::create(points, false, false), PDFRasterShadingCurve::create(points, false, true) };
         m_columnCount = qint64(1) << patch.levelU;
         m_rowCount = qint64(1) << patch.levelV;
 
@@ -368,13 +382,14 @@ void PDFRasterShadingMeshPainter::draw(int item)
         const QPointF otherDiagonal = m_patch[3] - m_patch[12];
         m_orientation = diagonal.x() * otherDiagonal.y() - diagonal.y() * otherDiagonal.x() < 0.0 ? -1.0 : 1.0;
         m_mark = item + 1;
-        const Node root = createRoot(m_mesh, item);
+        Node root = createRoot(m_mesh, item);
+        root.points = m_patch;
         drawPatch(root, true);
         drawPatch(root, false);
         return;
     }
 
-    const auto [a, b, c] = m_mesh.getTriangle(size_t(item));
+    const auto [a, b, c] = getTriangle(item);
     const bool isLeft = PDFRasterShadingMesh::getArea(a, b, c) > 0.0;
     drawTriangle({ Vertex{ a, 0.0, 0.0 }, Vertex{ b, 1.0, 0.0 }, Vertex{ c, 0.0, 1.0 } }, { Edge(a, b, isLeft), Edge(b, c, isLeft), Edge(c, a, isLeft) });
 }
@@ -1186,10 +1201,12 @@ void PDFRasterShadingMesh::createBins()
 
     // Sorted by counting: the first pass counts, the second one fills. An item in many tiles is in the last bin.
     constexpr qint64 MAXIMUM_BINS = 16;
+    constexpr qint64 CELLS_OF_WORK = 16;
     const auto getTiles = [this](const QRect& rect) { return QRect(QPoint(rect.left() / m_tileSize, rect.top() / m_tileSize), QPoint(rect.right() / m_tileSize, rect.bottom() / m_tileSize)); };
     m_binArea = getTiles(m_bounds);
     const size_t binCount = size_t(m_binArea.width()) * size_t(m_binArea.height()) + 1;
     m_binOffsets.assign(binCount + 1, 0);
+    m_binWork.assign(binCount, 0);
     std::vector<size_t> ends;
     for (const bool isFilling : { false, true })
     {
@@ -1200,19 +1217,24 @@ void PDFRasterShadingMesh::createBins()
                 continue;
             }
 
+            const QRect tiles = getTiles(m_items[i].bounds);
+            const qint64 tileCount = qint64(tiles.width()) * tiles.height();
+
+            // The cells are divided evenly between the tiles
+            const qint64 work = 1 + (qint64(1) << (m_items[i].levelU + m_items[i].levelV)) / (CELLS_OF_WORK * tileCount);
             const auto add = [&](size_t bin)
             {
                 if (isFilling)
                 {
                     m_binItems[ends[bin]++] = int(i);
+                    m_binWork[bin] += work;
                 }
                 else
                 {
                     ++m_binOffsets[bin + 1];
                 }
             };
-            const QRect tiles = getTiles(m_items[i].bounds);
-            if (qint64(tiles.width()) * tiles.height() > MAXIMUM_BINS)
+            if (tileCount > MAXIMUM_BINS)
             {
                 add(binCount - 1);
                 continue;
@@ -1241,14 +1263,15 @@ void PDFRasterShadingMesh::createBins()
 template<typename Function>
 void PDFRasterShadingMesh::visitItems(const QRect& area, Function function) const
 {
-    if (!area.intersects(m_bounds))
+    const QRect rect = area.intersected(m_bounds);
+    if (rect.isEmpty())
     {
         return;
     }
 
-    const QPoint firstTile(area.left() / m_tileSize, area.top() / m_tileSize);
-    const QPoint lastTile(area.right() / m_tileSize, area.bottom() / m_tileSize);
-    if (firstTile != lastTile || !m_binArea.contains(firstTile))
+    const QPoint firstTile(rect.left() / m_tileSize, rect.top() / m_tileSize);
+    const QPoint lastTile(rect.right() / m_tileSize, rect.bottom() / m_tileSize);
+    if (firstTile != lastTile)
     {
         for (size_t i = m_items.size(); i > 0 && function(int(i) - 1); --i)
         {
@@ -1275,16 +1298,19 @@ void PDFRasterShadingMesh::visitItems(const QRect& area, Function function) cons
 
 void PDFRasterShadingMesh::draw(const Pixels& pixels) const
 {
+    // The area before the move
+    const QRect area(QPoint(pixels.area.left() - int(std::ceil(pixels.offset.x())), pixels.area.top() - int(std::ceil(pixels.offset.y()))),
+                     QPoint(pixels.area.right() - int(std::floor(pixels.offset.x())), pixels.area.bottom() - int(std::floor(pixels.offset.y()))));
     PDFRasterShadingMeshPainter painter(*this, pixels);
     if (!m_data.isPatchMesh)
     {
-        visitItems(pixels.area, [&painter](int item)
+        visitItems(area, [&painter](int item)
         {
             painter.mark(item);
             return true;
         });
     }
-    visitItems(pixels.area, [&painter](int item)
+    visitItems(area, [&painter](int item)
     {
         painter.draw(item);
         return !painter.isFinished();
@@ -1299,6 +1325,26 @@ void PDFRasterShadingMesh::draw(const Pixels& pixels) const
             row[x] = row[x] < Pixels::NOTHING ? getTouchingItem(row[x]) : row[x];
         }
     }
+}
+
+qint64 PDFRasterShadingMesh::getWork(const QRect& bounds) const
+{
+    const QRect rect = bounds.intersected(m_bounds);
+    if (rect.isEmpty())
+    {
+        return 0;
+    }
+
+    // An item in many tiles is drawn in most of them
+    qint64 work = 0;
+    for (int row = rect.top() / m_tileSize; row <= rect.bottom() / m_tileSize; ++row)
+    {
+        for (int column = rect.left() / m_tileSize; column <= rect.right() / m_tileSize; ++column)
+        {
+            work += m_binWork[size_t(row - m_binArea.top()) * size_t(m_binArea.width()) + size_t(column - m_binArea.left())] + m_binWork.back();
+        }
+    }
+    return work;
 }
 
 void PDFRasterShadingMesh::getColor(int item, float u, float v, float* color) const
