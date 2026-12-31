@@ -37,14 +37,15 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --functions A,B  only the member functions with these names (one source without its header); --functions=-A all but this one
     --rules A,B      only these rules (RULES below)
     --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key;
-                     those of mutation_known.txt only by their key
+                     those of mutation_known.txt only by their key or by "known"
     --list           print the mutations, run nothing
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
     --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
     --self-test      checks the script itself; with --tree, or with a build directory in the variable of the environment
                      PDF4QT_MUTATION_RUN_TREE, also by the compiler of the tree (two minutes)
-    --alone          a program for each mutation and all the tests, for a result that surprises
+    --alone          a program for each mutation and all the tests, for a result that surprises; one that has survived with the same
+                     tests is run only by the functions that found another value there
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
 and runs the tests. The first failure ends them. The functions of a test, which have found the mutations of the near lines, are run
@@ -101,7 +102,7 @@ import time
 TESTS = {
     'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
     'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
-    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
+    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterImage,UnitTestsTileRenderer,UnitTestsCompositor',
@@ -163,6 +164,7 @@ LARGEST_USERS = 40              # Sources, which include a mutated header
 LARGEST_BUILD = 24              # Copies of functions in one program
 BUSY_MESSAGE = 'more processor time than usual'
 OTHER_PROGRAMS = 10.0           # So many times later comes a function of a program, which only uses the source
+LONG_SECONDS = 10.0             # Such functions are always the last ones
 PART_SECONDS = 0.3              # A function of the tests with a longer time is divided into parts of its rows
 LARGEST_PARTS = 40
 LARGEST_COMMAND = 30000         # Characters
@@ -1639,7 +1641,7 @@ class History:
         best = self.get_best([mutation], times)
         # The first program is the own test of the source, the others only use it
         first = programs[0].name
-        rest = sorted((item for item in times if item not in best), key=lambda item: (0.02 + times[item]) / (1.0 + functions[item]) * (1.0 if item[0] == first else OTHER_PROGRAMS))
+        rest = sorted((item for item in times if item not in best), key=lambda item: (times[item] > LONG_SECONDS, (0.02 + times[item]) / (1.0 + functions[item]) * (1.0 if item[0] == first else OTHER_PROGRAMS)))
         order = []
         for program, function in best + rest:
             if order and order[-1][0] == program:
@@ -2422,10 +2424,19 @@ class Run:
                     mutation = work.popleft()
                 except IndexError:
                     return
-                worker.execute_alone(Candidate(mutation, {item: 0 for item in self.times}))
+                worker.execute_alone(self.get_alone(mutation))
                 self.check_time()
 
         self.share(run_worker, range(self.arguments.jobs), self.arguments.jobs)
+
+    def get_alone(self, mutation):
+        """All the functions. When the mutation has survived already with the same tests: those that found another value, or that reach it."""
+        record = self.arguments.results.get(mutation.key) or {}
+        reached = record.get('reached', []) if record.get('result') == 'survived' and record.get('tests') == self.tests else []
+        names = {name[:-1] for name in reached if name.endswith('*')} or set(reached)
+        candidate = Candidate(mutation, {item: 0 for item in self.times if not names or '.'.join(item) in names})
+        candidate.reached = {tuple(name.rstrip('*').split('.')) for name in reached}
+        return candidate
 
     def check_headers(self, worker):
         """Is a changed copy of a header really used by the source?"""
@@ -2470,10 +2481,11 @@ def is_old(record, function, tests):
 def needs_run(record, function, tests, is_known, repeated):
     """Has a mutation with this last result (None = no one) to be run? The last argument is the option --repeat."""
     if record is None:
-        return not repeated
+        # One judged before (mutation_known.txt) would take a long time to pass all the tests again: only by --repeat known
+        return 'known' in repeated if is_known else not repeated
     if repeated:
         states = {record['result'], 'grouped' if record.get('group') else ''}
-        return record['key'] in repeated or 'quick' in states or bool(states & set(repeated)) and not is_known
+        return record['key'] in repeated or 'known' in repeated and is_known and record['result'] == 'survived' or 'quick' in states or bool(states & set(repeated)) and not is_known
     return record['result'] == 'quick' or record.get('function') != function or not is_known and is_old(record, function, tests)
 
 
@@ -2510,7 +2522,7 @@ def get_function_lines(source, names):
 
 
 def print_report(sources, selected, results, known, tests):
-    print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'open'))
+    print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>11}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'not asked', 'open'))
     survivors = []
     old = 0
     for source in sources:
@@ -2521,8 +2533,9 @@ def print_report(sources, selected, results, known, tests):
         counts = collections.Counter(record['result'] for _, record in valid)
         alive = [(mutation, record) for mutation, record in valid if record['result'] == 'survived']
         judged = sum(mutation.key in known for mutation, _ in alive)
+        not_asked = sum(record is None and mutation.key in known for mutation, record in records)
         counted = counts['killed'] + counts['timeout'] + counts['survived']
-        print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, len(alive) - judged))
+        print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>11}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, not_asked, len(alive) - judged))
         survivors += [(source, mutation) for mutation, _ in alive if mutation.key not in known]
     unfinished = sum(1 for source in sources for mutation in selected[source.name] if mutation.key in results and results[mutation.key]['result'] == 'quick')
     if old:
@@ -2880,13 +2893,16 @@ def self_test(tree):
              ('survived without a note about the tests', old, False, True, True), ('judged', get_record('survived'), True, False, False),
              ('judged with other tests', get_record('survived', tests='u'), True, False, False), ('judged in another function', get_record('survived', function='g'), True, True, False),
              ('killed in another function', get_record('killed', function='g'), False, True, False), ('broken', get_record('broken', tests='u'), False, False, False),
-             ('quick', get_record('quick'), False, True, True), ('quick and judged', get_record('quick'), True, True, True)]
+             ('quick', get_record('quick'), False, True, True), ('quick and judged', get_record('quick'), True, True, True),
+             ('judged without a result', None, True, False, False)]
     for name, record, is_known, usual, repeated in table:
         check(name, needs_run(record, 'f', 't', is_known, []), usual)
         check(name + ', repeated', needs_run(record, 'f', 't', is_known, ['survived']), repeated)
     for name, record, expected in (('survived', get_record('survived'), False), ('survived other tests', get_record('survived', tests='u'), True), ('killed by other tests', get_record('killed', tests='u'), False),
                                    ('killed in another function', get_record('killed', function='g'), True)):
         check('old: ' + name, is_old(record, 'f', 't'), expected)
+    check('known, without a result', needs_run(None, 'f', 't', True, ['known']), True)
+    check('known', (needs_run(get_record('survived'), 'f', 't', True, ['known']), needs_run(get_record('survived'), 'f', 't', False, ['known'])), (True, False))
     check('a key', needs_run(get_record('survived'), 'f', 't', True, ['k']), True)
     check('grouped', needs_run(get_record('survived', group=3), 'f', 't', False, ['grouped']), True)
     check('not grouped', needs_run(get_record('survived'), 'f', 't', False, ['grouped']), False)
@@ -2971,6 +2987,7 @@ def main():
     rules = arguments.rules.split(',') if arguments.rules else RULES
     if any(rule not in RULES for rule in rules):
         fail('the rules are ' + ', '.join(RULES))
+    arguments.results = results
     arguments.stop = threading.Event()
     arguments.end = time.monotonic() + (arguments.minutes * 60.0 if arguments.minutes else 1e9)
     job = None
