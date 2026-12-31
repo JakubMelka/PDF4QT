@@ -222,6 +222,8 @@ private slots:
     void radial_data();
     void radial();
     void radialEdge();
+    void nearlyTouchingCircles_data();
+    void nearlyTouchingCircles();
     void functionBased_data();
     void functionBased();
     void functions_data();
@@ -749,6 +751,97 @@ void RasterShadingTest::radialEdge()
     const Image thin([](RasterTestPage& page) { page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 100 0 100 100 50.03]" + getGradientFunction()) + " sh"); });
     QCOMPARE(thin.getAlpha(150, 100), 0.0);
     QCOMPARE(thin.getAlpha(149, 100), 1.0);
+}
+
+void RasterShadingTest::nearlyTouchingCircles_data()
+{
+    // The first circle, the larger one, and their distance from the origin of the page
+    QTest::addColumn<QList<double>>("circles");
+    QTest::addColumn<double>("shift");
+    for (const double difference : { 0.0001, 0.00002, 0.0 })
+    {
+        QTest::addRow("difference %.6f", difference) << QList<double>{ 40, 45, 10, 55, 65, 35 - difference } << 0.0;
+    }
+    QTest::newRow("from a point") << QList<double>{ 40, 45, 0, 55, 65, 24.99998 } << 0.0;
+    QTest::newRow("far from the origin") << QList<double>{ 40, 45, 10, 55, 65, 34.99998 } << 100000.0;
+    QTest::newRow("other direction") << QList<double>{ 150, 120, 20, 130, 120, 39.99998 } << 0.0;
+}
+
+void RasterShadingTest::nearlyTouchingCircles()
+{
+    // The extended circles (8.7.4.5.4) go on between two lines, which touch all of them and cross each other in the circle with the zero radius. The circles touch each other nearly
+    // from inside, so the angle between the lines is nearly 180 degrees, but not in the pixels of a large picture.
+    QFETCH(QList<double>, circles);
+    QFETCH(double, shift);
+    const QPointF center(circles[0], circles[1]);
+    const QPointF axis = QPointF(circles[3], circles[4]) - center;
+    const double radius = circles[2];
+    const double growth = circles[5] - radius;
+    const double length = std::hypot(axis.x(), axis.y());
+    const QPointF direction = axis / length;
+
+    // The distance of a point from the nearer line, positive between the lines: it has a part in the direction of the axis and a part across it
+    const QPointF apex = center - radius / growth * axis;
+    const double sine = growth / length;
+    const double cosine = std::sqrt((length - growth) * (length + growth)) / length;
+    const auto getDistance = [&](double x, double y)
+    {
+        const QPointF point = QPointF(x, y) - apex;
+        const double along = QPointF::dotProduct(point, direction);
+        const double across = std::abs(point.x() * direction.y() - point.y() * direction.x());
+        return along * sine - across * cosine;
+    };
+
+    constexpr int LARGE_SIZE = 1600;
+    constexpr double SCALE = double(SIZE) / LARGE_SIZE;
+    const std::vector<double> first = { center.x() + shift, center.y() + shift, radius };
+    const std::vector<double> last = { circles[3] + shift, circles[4] + shift, circles[5] };
+    for (const bool isReversed : { false, true })
+    {
+        const Page page([&](RasterTestPage& p)
+        {
+            p.add(RasterTestPage::concat(QTransform::fromTranslate(-shift, -shift)) +
+                  p.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [" + RasterTestPage::numbers(isReversed ? last : first) + " " + RasterTestPage::numbers(isReversed ? first : last) + "]" + getExtend(isReversed ? 1 : 2) + getGradientFunction()) + " sh");
+        }, QSize(LARGE_SIZE, LARGE_SIZE));
+        QVERIFY(page.errors.empty());
+        const std::vector<float> values = page.draw();
+        int edgeCount = 0;
+        for (int y = 0; y < LARGE_SIZE; ++y)
+        {
+            for (int x = 0; x < LARGE_SIZE; ++x)
+            {
+                // Nothing is said here about the inside of the first circle and about its edge
+                const double pageX = x * SCALE;
+                const double pageY = SIZE - (y + 1) * SCALE;
+                const QPointF fromCenter(pageX - center.x(), pageY - center.y());
+                if (QPointF::dotProduct(fromCenter, fromCenter) < (radius + 0.5) * (radius + 0.5))
+                {
+                    continue;
+                }
+                const double distance = getDistance(pageX + 0.5 * SCALE, pageY + 0.5 * SCALE);
+                double expected = distance > 0.0 ? 1.0 : 0.0;
+                if (std::abs(distance) < SCALE)
+                {
+                    constexpr int COUNT = 16;
+                    int count = 0;
+                    for (int i = 0; i < COUNT * COUNT; ++i)
+                    {
+                        count += getDistance(pageX + (i % COUNT + 0.5) / COUNT * SCALE, pageY + (i / COUNT + 0.5) / COUNT * SCALE) > 0.0 ? 1 : 0;
+                    }
+                    expected = double(count) / (COUNT * COUNT);
+                    ++edgeCount;
+                }
+
+                // A painted part thinner than 1/16 of a pixel can be left out, because no parameter is found for it
+                const double alpha = double(values[(size_t(y) * LARGE_SIZE + size_t(x)) * 4 + 3]);
+                if (std::abs(alpha - expected) > 0.08)
+                {
+                    QFAIL(qPrintable(QString("(%1, %2): %3, expected %4").arg(x).arg(y).arg(alpha).arg(expected)));
+                }
+            }
+        }
+        QVERIFY(edgeCount > 200);
+    }
 }
 
 void RasterShadingTest::functionBased_data()
