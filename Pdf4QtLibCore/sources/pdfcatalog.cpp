@@ -88,15 +88,8 @@ QString PDFCatalog::getPageLabel(PDFInteger pageIndex) const
     const PDFInteger start = label.getPageStartNumber();
 
     // Saturated addition (the start number is a value of the document)
-    PDFInteger number = start;
-    if (offset > 0 && start > std::numeric_limits<PDFInteger>::max() - offset)
-    {
-        number = std::numeric_limits<PDFInteger>::max();
-    }
-    else
-    {
-        number = start + offset;
-    }
+    const PDFInteger maximum = std::numeric_limits<PDFInteger>::max();
+    const PDFInteger number = (offset > 0 && start > maximum - offset) ? maximum : start + offset;
 
     PDFPageLabel::NumberingStyle style = label.getNumberingStyle();
     switch (style)
