@@ -183,8 +183,10 @@ public:
     /// Most pages queued or being rendered at once (more visible rows wait for the next pass)
     static constexpr int MAXIMUM_PENDING_PAGES = 64;
 
-    /// Most pages rendered at once (the threads of the pool used by one view)
-    static constexpr int MAXIMUM_RENDER_THREADS = 16;
+    /// Rendering a thumbnail still decodes full-sized images. Four 8 MP
+    /// images at four bytes per pixel already cost about 122 MiB before
+    /// conversion buffers, the page cache and the independent canvas workers.
+    static constexpr int MAXIMUM_RENDER_THREADS = 4;
 
     /// A worker without work waits so long for the next page before it ends (its caches
     /// stay for the next scroll); meanwhile its thread belongs to the other tasks of the pool

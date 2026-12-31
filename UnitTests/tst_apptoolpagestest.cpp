@@ -439,6 +439,7 @@ private slots:
     void pagesNeedAssemble();
     void marksSurviveWholeFileRewrite();
 
+    void gridPictureWorkerLimit();
     void gridPicturesInParallel();
     void gridPicturesLeaveQueueScrolledAway();
 
@@ -1993,6 +1994,20 @@ void AppToolPagesTest::marksSurviveWholeFileRewrite()
     QCOMPARE(pdf::PDFDocumentToolPageSelection::mapPageIndices(before.data(), after.data()), std::vector<pdf::PDFInteger>({ 0, 1, 2, 3, 4, 5, 6, 7, 8 }));
     QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 6, 8 }));
     QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Remove 3 Pages"));
+}
+
+void AppToolPagesTest::gridPictureWorkerLimit()
+{
+    using Policy = pdf::PDFExecutionPolicy;
+    constexpr auto scope = Policy::Scope::Page;
+    const int previous = Policy::getMaxThreadCount(scope);
+    auto restore = qScopeGuard([previous]() { Policy::setMaxThreadCount(Policy::Scope::Page, previous); });
+    for (int count : { 1, 2, 3, 4, 16 })
+    {
+        Policy::setMaxThreadCount(scope, count);
+        const int expected = Policy::isParallelizing(scope) ? qMin(4, count) : 1;
+        QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), expected);
+    }
 }
 
 void AppToolPagesTest::gridPicturesInParallel()

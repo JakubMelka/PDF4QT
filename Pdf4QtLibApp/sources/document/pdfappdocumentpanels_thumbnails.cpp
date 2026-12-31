@@ -476,7 +476,7 @@ public:
                 {
                     // A waiting worker is no task of the pool: the other tasks (the reading,
                     // the saving, a run of a tool) get its thread meanwhile, it is taken
-                    // again for the next page (else 16 waiting workers hold the pool for
+                    // again for the next page (else waiting workers hold the pool for
                     // WORKER_IDLE_TIMEOUT_MS, RGRID 2026-11-07)
                     ++m_idleCount;
                     pool->releaseThread();
@@ -500,13 +500,24 @@ public:
             const PDFAppThumbnailPageControl control(this, page.isCanceled.get());
             if (!control.isOperationCanceled())
             {
-                if (page.source.document)
+                try
                 {
-                    page.image = render(getContext(&contexts, page.source.document), page, &control);
+                    if (page.source.document)
+                    {
+                        page.image = render(getContext(&contexts, page.source.document), page, &control);
+                    }
+                    else
+                    {
+                        page.image = renderImage(page);
+                    }
                 }
-                else
+                catch (...)
                 {
-                    page.image = renderImage(page);
+                    // Never unwind a decoder or allocation failure through QRunnable.
+                    // Drop the worker's caches and complete the request as a failed
+                    // image so the GUI can release its slot and continue the queue.
+                    contexts.clear();
+                    page.image = QImage();
                 }
             }
 
