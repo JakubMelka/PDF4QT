@@ -254,7 +254,7 @@ struct RasterReferenceElement
     std::vector<RasterReferenceElement> elements;
 
     /// Non-isolated groups that cover different parts of the pixel, their clip is this part: cells of a pattern beside each other. None of them sees
-    /// another one, the results are added by the areas.
+    /// another one, the results are added by the areas. If the sum is over 1, it is the mean of the groups.
     bool isAreaSum = false;
 
     // Both

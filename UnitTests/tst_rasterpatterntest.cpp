@@ -155,6 +155,13 @@ private slots:
     void placesOfCells();
     void touchingCells_data();
     void touchingCells();
+    void narrowStrips_data();
+    void narrowStrips();
+    void limitOfStrips_data();
+    void limitOfStrips();
+    void narrowGaps();
+    void stripsInPages_data();
+    void stripsInPages();
     void contentsOfTouchingCells_data();
     void contentsOfTouchingCells();
     void strokeOverFill_data();
@@ -215,7 +222,7 @@ private:
 
     static constexpr double TOLERANCE = 2e-5;
 
-    /// The results of the reference compositor for the random trees by the space and the seed. The rows of the shortcuts have the same trees.
+    /// The results of the reference compositor for the random trees by the space (+ 3 with narrow strips) and the seed. The rows of the shortcuts have the same trees.
     std::map<std::pair<int, quint64>, std::vector<std::optional<RasterReferenceCompositor::Result>>> m_expected;
 
     static RasterTestTree::Image drawScene(const pdf::PDFRasterScene& scene, const Settings& settings);
@@ -324,17 +331,20 @@ void RasterPatternTest::randomTrees_data()
     QTest::addColumn<int>("space");
     QTest::addColumn<int>("shortcuts");
     QTest::addColumn<int>("count");
+    QTest::addColumn<bool>("isStrip");
 
     static const char* const spaces[] = { "gray", "RGB", "CMYK" };
     for (int space = 0; space < 3; ++space)
     {
-        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 90;
-        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 45;
+        QTest::addRow("%s, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 90 << false;
+        QTest::addRow("%s, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 45 << false;
+        QTest::addRow("%s, narrow strips, all shortcuts", spaces[space]) << space << int(Settings::AllShortcuts) << 30 << true;
+        QTest::addRow("%s, narrow strips, no shortcut", spaces[space]) << space << int(Settings::NoShortcut) << 15 << true;
     }
     for (int shortcut = 1; shortcut <= int(Settings::AllShortcuts); shortcut *= 2)
     {
-        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 24;
-        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 24;
+        QTest::addRow("RGB, without the shortcut 0x%x", shortcut) << 1 << (int(Settings::AllShortcuts) & ~shortcut) << 24 << false;
+        QTest::addRow("RGB, only the shortcut 0x%x", shortcut) << 1 << shortcut << 24 << false;
     }
 }
 
@@ -343,6 +353,7 @@ void RasterPatternTest::randomTrees()
     QFETCH(int, space);
     QFETCH(int, shortcuts);
     QFETCH(int, count);
+    QFETCH(bool, isStrip);
 
     // Fills, strokes, texts and B painted by patterns with gaps, touching and overlapping cells, with everything in the cells: blend modes, groups,
     // masks, other patterns
@@ -353,11 +364,12 @@ void RasterPatternTest::randomTrees()
         const quint64 seed = firstSeed + quint64(i);
         RasterTestTreeGenerator generator(seed);
         generator.setNested(i % 2 == 0, true, i % 3 != 0);
+        generator.setStrips(isStrip);
         const RasterTestTree tree = generator.create(Model(space), QSize(20, 6), 2, 3);
         Settings settings = tree.createSettings();
         settings.shortcuts = Settings::Shortcuts(shortcuts);
         settings.tileSize = 64;     // Still one tile over the picture; the memory of a tile of the usual size takes most of the time
-        if (!tree.check(settings, TOLERANCE, m_expected[{ space, seed }]).isEmpty())
+        if (!tree.check(settings, TOLERANCE, m_expected[{ isStrip ? 3 + space : space, seed }]).isEmpty())
         {
             const RasterTestTree reduced = tree.reduce(settings, TOLERANCE);
             QFAIL(qPrintable(QString("Seed %1: %2\n%3").arg(seed).arg(reduced.check(settings, TOLERANCE), reduced.toString())));
@@ -658,47 +670,229 @@ void RasterPatternTest::touchingCells()
     }
 }
 
+void RasterPatternTest::narrowStrips_data()
+{
+    QTest::addColumn<double>("strip");
+    for (const double strip : { 1e-8, 1e-6, 1e-3, 0.01, 0.05, 0.1, 0.124 })
+    {
+        QTest::addRow("%g", strip) << strip;
+    }
+}
+
+void RasterPatternTest::narrowStrips()
+{
+    QFETCH(double, strip);
+
+    // The box is larger than the steps by the strip (in pixels, or in the steps of smaller cells), as when its numbers are rounded. The figure of the cell
+    // fills it, so the area is filled by one color of one alpha (8.7.3.1) and nothing is visible between the cells.
+    const std::vector<QTransform> matrices = { QTransform::fromTranslate(0.5, 0.5), QTransform::fromTranslate(0.3, 0.9), QTransform::fromScale(-1.7, 0.83), QTransform().translate(3.3, 0.4).rotate(31.0),
+                                               QTransform(1.1, 0.3, 0.7, -0.9, 0.2, 0.6), QTransform::fromScale(0.11, 0.13), QTransform().rotate(20.0).scale(0.09, 0.08), QTransform::fromTranslate(1.0e6 + 0.3, -1.0e6 + 0.6) };
+    for (const QTransform& matrix : matrices)
+    {
+        const double xStep = 10.0;
+        const double yStep = 7.0;
+        const double determinant = std::abs(matrix.determinant());
+        const double xScale = determinant / std::hypot(matrix.m21(), matrix.m22());
+        const double yScale = determinant / std::hypot(matrix.m11(), matrix.m12());
+        const QSizeF size(xStep + strip * std::min(xStep, 1.0 / xScale), yStep + strip * std::min(yStep, 1.0 / yScale));
+        for (const QRectF& box : { QRectF(QPointF(0, 0), size), QRectF(0, 0, size.width(), yStep), QRectF(0, 0, xStep, size.height()) })
+        {
+            for (const double alpha : { 1.0, 0.5 })
+            {
+                const RasterTestTree tree = createTree(QSize(48, 40), createTiling(box, xStep, yStep, { Node::fill(box.adjusted(-5, -5, 5, 5), blue(), Mode::Normal, alpha) }));
+                checkAlpha(tree.createScene(), tree.createSettings(), { matrix }, alpha);
+                if (QTest::currentTestFailed())
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    // The numbers of a box far from the origin are rounded too
+    const QRectF farBox(1.0e8 + 0.1, 0, 10.0 + strip, 10);
+    const RasterTestTree tree = createTree(QSize(48, 40), createTiling(farBox, 10, 10, { Node::fill(farBox.adjusted(-5, -5, 5, 5), blue()) }, QPointF(-1.0e8 + 0.4, 0.5)));
+    checkAlpha(tree.createScene(), tree.createSettings(), { QTransform::fromTranslate(-1.0e8 + 0.4, 0.5) }, 1.0);
+}
+
+void RasterPatternTest::limitOfStrips_data()
+{
+    QTest::addColumn<QTransform>("matrix");
+    QTest::addColumn<QSizeF>("size");
+    QTest::addColumn<bool>("isJoined");
+
+    // The steps are 10 and 10. The limit is 1/8 of a pixel between the sides of the cells, or 1/8 of a smaller cell.
+    const QTransform half = QTransform::fromTranslate(0.5, 0.5);
+    QTest::newRow("columns under the limit") << half << QSizeF(10.1249, 10) << true;
+    QTest::newRow("columns over the limit") << half << QSizeF(10.1251, 10) << false;
+    QTest::newRow("rows under the limit") << half << QSizeF(10, 10.1249) << true;
+    QTest::newRow("rows over the limit") << half << QSizeF(10, 10.1251) << false;
+    QTest::newRow("one of two over the limit") << half << QSizeF(10.1249, 10.1251) << false;
+    QTest::newRow("scaled, columns under the limit") << QTransform(4, 0, 0, 1, 0.5, 0.5) << QSizeF(10.0312, 10) << true;
+    QTest::newRow("scaled, columns over the limit") << QTransform(4, 0, 0, 1, 0.5, 0.5) << QSizeF(10.0313, 10) << false;
+    QTest::newRow("scaled, rows under the limit") << QTransform(4, 0, 0, 1, 0.5, 0.5) << QSizeF(10, 10.1249) << true;
+    // The columns have the sides in the direction [3, 1]: 1 / sqrt(10) of a pixel between them for each unit. The rows have horizontal sides.
+    QTest::newRow("skewed, columns under the limit") << QTransform(1, 0, 3, 1, 0.5, 0.5) << QSizeF(10.395, 10) << true;
+    QTest::newRow("skewed, columns over the limit") << QTransform(1, 0, 3, 1, 0.5, 0.5) << QSizeF(10.396, 10) << false;
+    QTest::newRow("skewed, rows over the limit") << QTransform(1, 0, 3, 1, 0.5, 0.5) << QSizeF(10, 10.126) << false;
+    // Cells of a half of a pixel
+    QTest::newRow("small, columns under the limit") << QTransform(0.05, 0, 0, 1, 0.5, 0.5) << QSizeF(11.249, 10) << true;
+    QTest::newRow("small, columns over the limit") << QTransform(0.05, 0, 0, 1, 0.5, 0.5) << QSizeF(11.251, 10) << false;
+}
+
+void RasterPatternTest::limitOfStrips()
+{
+    QFETCH(QTransform, matrix);
+    QFETCH(QSizeF, size);
+    QFETCH(bool, isJoined);
+
+    // A wider strip is a common area: the cells are painted over each other, so their coverages at the side in a pixel are united and not added
+    const QRectF box(QPointF(0, 0), size);
+    const RasterTestTree tree = createTree(QSize(48, 40), createTiling(box, 10, 10, { Node::fill(box, blue()) }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    if (isJoined)
+    {
+        checkAlpha(scene, tree.createSettings(), { matrix }, 1.0);
+        return;
+    }
+    scene.tilings.front().matrix = matrix;
+    const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+    QVERIFY(image.errors.isEmpty());
+    double minimum = 1.0;
+    for (int i = 0; i < 48 * 40; ++i)
+    {
+        minimum = std::min(minimum, getValue(image, 48, i % 48, i / 48, 3));
+    }
+    // 1 - 0.5 * (0.5 - 0.125) at a side in the middle of a pixel; more in a skewed pattern, whose sides are anywhere
+    QVERIFY2(minimum < 0.86, qPrintable(QString::number(minimum)));
+}
+
+void RasterPatternTest::narrowGaps()
+{
+    // The opposite rounding: between the cells is a gap, which has only its area
+    for (const double gap : { 1e-8, 1e-6, 1e-4, 1e-3, 1e-2 })
+    {
+        const QRectF box(0, 0, 10.0 - gap, 7.0 - gap);
+        const RasterTestTree tree = createTree(QSize(48, 40), createTiling(box, 10, 7, { Node::fill(box.adjusted(-5, -5, 5, 5), blue()) }, QPointF(0.5, 0.25)));
+        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+        {
+            Settings settings = tree.createSettings();
+            settings.shortcuts = shortcuts;
+            const RasterTestTree::Image image = tree.draw(settings);
+            const QString failure = tree.compare(image, 1e-5);
+            QVERIFY2(failure.isEmpty(), qPrintable(failure));
+            QVERIFY(std::abs(getValue(image, 48, 10, 3, 3) - (1.0 - gap)) < 1e-5);
+            QVERIFY(std::abs(getValue(image, 48, 10, 7, 3) - (1.0 - gap) * (1.0 - gap)) < 1e-5);
+        }
+    }
+}
+
+void RasterPatternTest::stripsInPages_data()
+{
+    QTest::addColumn<double>("size");
+    QTest::addColumn<QPointF>("step");
+    QTest::addColumn<QTransform>("matrix");
+    const QTransform half = QTransform::fromTranslate(0.5, 0.5);
+    for (const double size : { 10.0, 10.000001, 10.001, 10.01, 10.1, 9.999999 })
+    {
+        QTest::addRow("%.6f", size) << size << QPointF(10, 10) << half;
+        QTest::addRow("%.6f, negative steps", size) << size << QPointF(-10, -10) << half;
+        QTest::addRow("%.6f, mirrored", size) << size << QPointF(10, -10) << QTransform(-1, 0, 0, 1, 0.5, 0.5);
+    }
+}
+
+void RasterPatternTest::stripsInPages()
+{
+    QFETCH(double, size);
+    QFETCH(QPointF, step);
+    QFETCH(QTransform, matrix);
+
+    // The whole page is painted by the pattern: by a path, by a white pattern in a luminosity mask, and by the pattern in the cell of another one
+    for (int use = 0; use < 3; ++use)
+    {
+        RasterTestPage page;
+        const QRectF box(0, 0, size, size);
+        const QByteArray content = (use == 1 ? "1 g" : "0 0 1 rg") + QByteArray(" -5 -5 30 30 re f");
+        const QByteArray pattern = page.addTilingPattern(content, box, step.x(), step.y(), matrix);
+        const QByteArray painted = "/Pattern cs " + pattern + " scn 0 0 200 200 re f";
+        if (use == 0)
+        {
+            page.add(painted);
+        }
+        else if (use == 1)
+        {
+            page.add(page.addMaskState(page.createSoftMask("Luminosity", page.addGroup(painted, true, false, "/DeviceGray"))) + " gs 0 0 1 rg 0 0 200 200 re f");
+        }
+        else
+        {
+            page.add("/Pattern cs " + page.addTilingPattern(painted, QRectF(0, 0, 50.001, 50.001), 50, 50) + " scn 0 0 200 200 re f");
+        }
+        const pdf::PDFDocument document = page.build();
+        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+        {
+            const RasterTestImage image = RasterTestTileDrawer(RasterTestImage::Kind::PageGroup, shortcuts).draw(document, 0, RasterTestDrawOptions());
+            QVERIFY2(image.errors.isEmpty(), qPrintable(image.errors.join('\n')));
+            QCOMPARE(image.values.size(), size_t(200 * 200 * 4));
+            for (size_t i = 0; i < image.values.size(); i += 4)
+            {
+                const std::array<double, 4> expected = { 0.0, 0.0, 1.0, 1.0 };
+                for (size_t channel = 0; channel < 4; ++channel)
+                {
+                    const double value = double(image.values[i + channel]);
+                    QVERIFY2(std::abs(value - expected[channel]) < 3e-5, qPrintable(QString("Use %1, pixel (%2, %3), channel %4: %5").arg(use).arg(i / 4 % 200).arg(i / 800).arg(channel).arg(value)));
+                }
+            }
+        }
+    }
+}
+
 void RasterPatternTest::contentsOfTouchingCells_data()
 {
+    QTest::addColumn<QRectF>("box");
     QTest::addColumn<RasterTestTreeNode>("node");
     QTest::addColumn<double>("alpha");
 
-    // Everything fills the box of 10 x 10
-    const QRectF box(0, 0, 10, 10);
-    const Node object = Node::fill(box, red());
-    const auto createMask = [&box](bool isLuminosity, double value)
+    // Everything fills the box, which can be larger than the step of 10 by the rounding of its numbers
+    for (const double size : { 10.0, 10.01 })
     {
-        RasterTestTreeMask mask;
-        mask.isLuminosity = isLuminosity;
-        mask.group = Node::group(true, false, { Node::fill(box, RasterSourceColor::gray(isLuminosity ? value : 0.0), Mode::Normal, isLuminosity ? 1.0 : value) }).withSpace(Model::Gray);
-        return mask;
-    };
-    QTest::newRow("luminosity mask") << object.withMask(createMask(true, 1.0)) << 1.0;
-    QTest::newRow("luminosity mask with a value") << object.withMask(createMask(true, 0.6)) << 0.6;
-    QTest::newRow("alpha mask") << object.withMask(createMask(false, 1.0)) << 1.0;
-    QTest::newRow("alpha mask with a value") << object.withMask(createMask(false, 0.3)) << 0.3;
-    QTest::newRow("group with a mask") << Node::group(true, false, { object, object.withMode(Mode::Multiply) }).withMask(createMask(true, 1.0)) << 1.0;
-    QTest::newRow("object with a mask in a group") << Node::group(false, true, { object.withMask(createMask(true, 1.0)) }).withAlpha(0.5) << 0.5;
-    QTest::newRow("group") << Node::group(true, false, { object, object.withMode(Mode::Multiply) }).withAlpha(0.5) << 0.5;
-    QTest::newRow("two layers") << Node::group(false, false, { object.withAlpha(0.5), object.withAlpha(0.5) }) << 0.75;
-    QTest::newRow("group over the box") << Node::group(true, false, { Node::fill(box.adjusted(-3, 0, 0, 2), red()), object.withMode(Mode::Multiply) }).withAlpha(0.5) << 0.5;
-    QTest::newRow("group with a clip at the box") << Node::group(true, false, { Node::fill(box.adjusted(-3, 0, 0, 2), red()), object.withMode(Mode::Multiply) }).withAlpha(0.5).withClip(box) << 0.5;
-    QTest::newRow("glyph") << Node::text({ box }, red()) << 1.0;
-    QTest::newRow("glyphs over each other") << Node::text({ box, box }, red()).withAlpha(0.5) << 0.5;
-    QTest::newRow("glyphs composited one after another") << Node::text({ box, box }, red(), false).withAlpha(0.5) << 0.75;
-    QTest::newRow("glyphs with a clip at the box") << Node::text({ box, box.adjusted(-1, -1, 1, 1) }, red()).withAlpha(0.5).withClip(box) << 0.5;
-    QTest::newRow("glyphs in a group") << Node::group(true, true, { Node::text({ box, box }, red()) }).withAlpha(0.5) << 0.5;
-    QTest::newRow("B") << Node::fillStroke(box, 2.0, red(), blue()).withAlpha(0.5) << 0.5;
+        const char* const suffix = size > 10.0 ? ", narrow strip" : "";
+        const QRectF box(0, 0, size, size);
+        const Node object = Node::fill(box, red());
+        const auto createMask = [&box](bool isLuminosity, double value)
+        {
+            RasterTestTreeMask mask;
+            mask.isLuminosity = isLuminosity;
+            mask.group = Node::group(true, false, { Node::fill(box, RasterSourceColor::gray(isLuminosity ? value : 0.0), Mode::Normal, isLuminosity ? 1.0 : value) }).withSpace(Model::Gray);
+            return mask;
+        };
+        QTest::addRow("luminosity mask%s", suffix) << box << object.withMask(createMask(true, 1.0)) << 1.0;
+        QTest::addRow("luminosity mask with a value%s", suffix) << box << object.withMask(createMask(true, 0.6)) << 0.6;
+        QTest::addRow("alpha mask%s", suffix) << box << object.withMask(createMask(false, 1.0)) << 1.0;
+        QTest::addRow("alpha mask with a value%s", suffix) << box << object.withMask(createMask(false, 0.3)) << 0.3;
+        QTest::addRow("group with a mask%s", suffix) << box << Node::group(true, false, { object, object.withMode(Mode::Multiply) }).withMask(createMask(true, 1.0)) << 1.0;
+        QTest::addRow("object with a mask in a group%s", suffix) << box << Node::group(false, true, { object.withMask(createMask(true, 1.0)) }).withAlpha(0.5) << 0.5;
+        QTest::addRow("group%s", suffix) << box << Node::group(true, false, { object, object.withMode(Mode::Multiply) }).withAlpha(0.5) << 0.5;
+        QTest::addRow("two layers%s", suffix) << box << Node::group(false, false, { object.withAlpha(0.5), object.withAlpha(0.5) }) << 0.75;
+        QTest::addRow("group over the box%s", suffix) << box << Node::group(true, false, { Node::fill(box.adjusted(-3, 0, 0, 2), red()), object.withMode(Mode::Multiply) }).withAlpha(0.5) << 0.5;
+        QTest::addRow("group with a clip at the box%s", suffix) << box << Node::group(true, false, { Node::fill(box.adjusted(-3, 0, 0, 2), red()), object.withMode(Mode::Multiply) }).withAlpha(0.5).withClip(box) << 0.5;
+        QTest::addRow("glyph%s", suffix) << box << Node::text({ box }, red()) << 1.0;
+        QTest::addRow("glyphs over each other%s", suffix) << box << Node::text({ box, box }, red()).withAlpha(0.5) << 0.5;
+        QTest::addRow("glyphs composited one after another%s", suffix) << box << Node::text({ box, box }, red(), false).withAlpha(0.5) << 0.75;
+        QTest::addRow("glyphs with a clip at the box%s", suffix) << box << Node::text({ box, box.adjusted(-1, -1, 1, 1) }, red()).withAlpha(0.5).withClip(box) << 0.5;
+        QTest::addRow("glyphs in a group%s", suffix) << box << Node::group(true, true, { Node::text({ box, box }, red()) }).withAlpha(0.5) << 0.5;
+        QTest::addRow("B%s", suffix) << box << Node::fillStroke(box, 2.0, red(), blue()).withAlpha(0.5) << 0.5;
+    }
 }
 
 void RasterPatternTest::contentsOfTouchingCells()
 {
+    QFETCH(QRectF, box);
     QFETCH(RasterTestTreeNode, node);
     QFETCH(double, alpha);
 
     // The cells touch each other inside of the pixels: whatever fills them, the picture has the same alpha everywhere. With all shortcuts and with none.
     const QSize size(64, 40);
-    const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, { node }));
+    const RasterTestTree tree = createTree(size, createTiling(box, 10, 10, { node }));
     pdf::PDFRasterScene scene = tree.createScene();
     for (const QTransform& matrix : { QTransform::fromTranslate(0.5, 0.5), QTransform::fromTranslate(0.3, 0.9), QTransform::fromScale(0.37, 0.53), QTransform().rotate(31.0), QTransform::fromScale(7.3, 5.9) })
     {
@@ -865,11 +1059,15 @@ void RasterPatternTest::imagesInTouchingCells()
     QFETCH(std::vector<RasterTestTreeNode>, nodes);
 
     // The sides of an image are rounded to whole pixels, but not at the box: there the rest of the pixel belongs to the next cell. Images dividing the
-    // cell have no line between them either.
+    // cell have no line between them either. The same for a box larger than the images and the steps by the rounding of its numbers.
     const QSize size(64, 40);
-    const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, nodes));
-    checkAlpha(tree.createScene(), tree.createSettings(), { QTransform::fromTranslate(0.5, 0.5), QTransform::fromTranslate(0.3, 0.9), QTransform::fromScale(1.03, 1.03), QTransform::fromScale(0.33, 0.33), QTransform(0.0, 0.37, -0.53, 0.0, 0.2, 0.0),
+    for (const double boxSize : { 10.0, 10.001, 10.01 })
+    {
+        const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, boxSize, boxSize), 10, 10, nodes));
+        checkAlpha(tree.createScene(), tree.createSettings(), { QTransform::fromTranslate(0.5, 0.5), QTransform::fromTranslate(0.3, 0.9), QTransform::fromScale(1.03, 1.03), QTransform::fromScale(0.33, 0.33), QTransform(0.0, 0.37, -0.53, 0.0, 0.2, 0.0),
                                                                 QTransform::fromScale(0.07, 0.09), QTransform::fromScale(7.3, -5.9) }, 1.0);
+        QVERIFY2(!QTest::currentTestFailed(), qPrintable(QString::number(boxSize)));
+    }
 }
 
 pdf::PDFDecodedImagePointer RasterPatternTest::createImage(int width, int height, const QByteArray& samples, bool isInterpolated)
@@ -1183,6 +1381,9 @@ void RasterPatternTest::touchingInOneDirection_data()
     QTest::newRow("columns overlap at a part of a pixel") << QRectF(0, 0, 13.4, 10) << QPointF(0.6, 0.2);
     QTest::newRow("both overlap") << QRectF(0, 0, 11.4, 12.6) << QPointF(0.6, 0.2);
     QTest::newRow("rows overlap, gaps between the columns") << QRectF(0, 0, 8.2, 11.4) << QPointF(0.6, 0.2);
+    QTest::newRow("rows overlap, narrow strips of the columns") << QRectF(0, 0, 10.12, 11.4) << QPointF(0.44, 0.2);
+    QTest::newRow("columns overlap, narrow strips of the rows") << QRectF(0, 0, 13.4, 10.07) << QPointF(0.6, 0.45);
+    QTest::newRow("narrow strips") << QRectF(0, 0, 10.11, 10.03) << QPointF(0.4, 0.5);
 }
 
 void RasterPatternTest::touchingInOneDirection()
@@ -1195,7 +1396,9 @@ void RasterPatternTest::touchingInOneDirection()
     const Node object = Node::fill(box, red());
     const Node half = object.withAlpha(0.5);
     const std::vector<std::vector<Node>> contents = { { object }, { half, half.withMode(Mode::Multiply) }, { Node::group(false, false, { half, half }) }, { Node::group(true, true, { half, object.withAlpha(0.3) }) },
-                                                      { half.withMode(Mode::Darken), Node::fill(QRectF(2, 2, 5, 5), blue(), Mode::Screen, 0.7) }, { object.asImage().withAlpha(0.4) } };
+                                                      { half.withMode(Mode::Darken), Node::fill(QRectF(2, 2, 5, 5), blue(), Mode::Screen, 0.7) }, { object.asImage().withAlpha(0.4) },
+                                                      // Another color in the common area, or nothing else
+                                                      { object, Node::fill(QRectF(10, 0, 5, 20), blue()) }, { Node::fill(QRectF(10, 0, 5, 20), blue()).withAlpha(0.7), Node::fill(QRectF(3, 10, 5, 5), blue()) } };
     for (size_t i = 0; i < contents.size(); ++i)
     {
         RasterTestTree tree = createTree(QSize(48, 40), createTiling(box, 10, 10, contents[i], origin));
