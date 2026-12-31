@@ -1526,7 +1526,8 @@ QString PDFAppToolGUIRedact::getMarkText(const PDFAppToolRedactMark& mark, const
     {
         const QString flowText = flow.getText();
         const std::vector<QRectF> boxes = flow.getBoundingBoxes();
-        bool isSpacePending = false;
+        // Separate text from adjacent blocks only when both contribute to the mark.
+        bool isSpacePending = !text.isEmpty();
         for (qsizetype i = 0; i < flowText.size() && size_t(i) < boxes.size(); ++i)
         {
             const QRectF& box = boxes[size_t(i)];
@@ -1551,7 +1552,6 @@ QString PDFAppToolGUIRedact::getMarkText(const PDFAppToolRedactMark& mark, const
                 return text.left(PDFAppToolGUIRedactHelper::MAXIMUM_DESCRIPTION_LENGTH - 1) + QChar(0x2026);
             }
         }
-        isSpacePending = !text.isEmpty();
     }
     return text;
 }
@@ -2994,8 +2994,11 @@ std::vector<PDFAppToolKeyGroup> PDFAppToolGUIRedact::getKeyGroups() const
     // Without a movable mark the arrows are those of the page (Next line, Previous line): the group takes them from
     // the commands only with one
     const PDFAppToolRedactMark* mark = m_selectedMark.isValid() ? findMark(m_selectedMark) : nullptr;
+    const bool isEditing = isCanvasEditingActive();
+    const bool canRemove = isEditing && mark;
+    const bool canMove = canRemove && mark->isMovable();
     QString markReason;
-    if (!isCanvasEditingActive())
+    if (!isEditing)
     {
         markReason = m_isRunning ? PDFAppCommandReasons::operationRunning() : tr("Switch to Marks first");
     }
@@ -3003,12 +3006,12 @@ std::vector<PDFAppToolKeyGroup> PDFAppToolGUIRedact::getKeyGroups() const
     {
         markReason = tr("Select a mark first");
     }
-    const QString moveReason = markReason.isEmpty() && !mark->isMovable() ? tr("Only an area can be moved") : markReason;
+    const QString moveReason = canRemove && !canMove ? tr("Only an area can be moved") : markReason;
 
-    PDFAppToolKeyGroup pageGroup(tr("On the page"), tr("Click the page first"), moveReason.isEmpty() ? PDFAppToolKeyGroup::Place::Canvas : PDFAppToolKeyGroup::Place::Part);
-    pageGroup.add(-1, tr("Move the selected area by 1 point"), PDFAppToolKey::getArrows()).setAvailable(moveReason.isEmpty(), moveReason);
-    pageGroup.add(-1, tr("Move the selected area by 10 points"), PDFAppToolKey::getArrows(Qt::ShiftModifier)).setAvailable(moveReason.isEmpty(), moveReason);
-    pageGroup.add(tr("Remove the selected mark"), QKeySequence(Qt::Key_Delete)).setAvailable(markReason.isEmpty(), markReason);
+    PDFAppToolKeyGroup pageGroup(tr("On the page"), tr("Click the page first"), canMove ? PDFAppToolKeyGroup::Place::Canvas : PDFAppToolKeyGroup::Place::Part);
+    pageGroup.add(-1, tr("Move the selected area by 1 point"), PDFAppToolKey::getArrows()).setAvailable(canMove, moveReason);
+    pageGroup.add(-1, tr("Move the selected area by 10 points"), PDFAppToolKey::getArrows(Qt::ShiftModifier)).setAvailable(canMove, moveReason);
+    pageGroup.add(tr("Remove the selected mark"), QKeySequence(Qt::Key_Delete)).setAvailable(canRemove, markReason);
 
     PDFAppToolKeyGroup listGroup = PDFAppToolRedactMarkDelegate::getKeyGroup();
     if (getMarks().empty())
