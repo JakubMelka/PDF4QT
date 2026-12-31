@@ -658,7 +658,7 @@ set_target_properties(UnitTestsRasterTestBase PROPERTIES QT_EXCLUDE_FROM_TRANSLA
 pdf4qt_target_precompile_headers(UnitTestsRasterTestBase REUSE_FROM UnitTestsPchCore)
 
 # The benchmark measures only with PDF4QT_RASTER_BENCHMARK, ctest runs just its self-check
-foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSpaces RasterBenchmark RasterColor RasterDrawList RasterImage RasterPattern RasterReference RasterScene RasterShading RasterSink RasterSoftMask TileRenderer)
+foreach(PDF4QT_RASTER_TEST IN ITEMS Color Compositor DecodedImage DefaultColorSpaces RasterBenchmark RasterColor RasterDrawList RasterImage RasterPattern RasterReference RasterScene RasterShading RasterShadingMesh RasterSink RasterSoftMask TileRenderer)
     string(TOLOWER ${PDF4QT_RASTER_TEST} PDF4QT_RASTER_TEST_FILE)
     add_executable(UnitTests${PDF4QT_RASTER_TEST} tst_${PDF4QT_RASTER_TEST_FILE}test.cpp)
     target_link_libraries(UnitTests${PDF4QT_RASTER_TEST} PRIVATE UnitTestsRasterTestBase Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
@@ -762,6 +762,10 @@ foreach(PDF4QT_RASTER_TEST IN ITEMS RasterClip RasterCoverage RasterResolver)
     add_test(UnitTests${PDF4QT_RASTER_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_RASTER_TEST}")
     set_tests_properties(UnitTests${PDF4QT_RASTER_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+
+# The mesh of the shadings is a private class of the library, so its source is compiled into the test too
+target_sources(UnitTestsRasterShadingMesh PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources/pdfrastershadingmesh.cpp)
+target_include_directories(UnitTestsRasterShadingMesh PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources)
 
 # The normalization of outlines is a private class of the library, so its source is compiled into the test too
 target_sources(UnitTestsRasterResolver PRIVATE ${CMAKE_SOURCE_DIR}/Pdf4QtLibCore/sources/pdfrasterresolver.cpp)

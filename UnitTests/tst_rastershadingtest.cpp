@@ -222,6 +222,8 @@ private slots:
     void radial_data();
     void radial();
     void radialEdge();
+    void nearlyTouchingCircles_data();
+    void nearlyTouchingCircles();
     void functionBased_data();
     void functionBased();
     void functions_data();
@@ -276,6 +278,8 @@ private slots:
     void foldedPatch_data();
     void foldedPatch();
     void symmetricFold();
+    void touchedFold_data();
+    void touchedFold();
     void equalV_data();
     void equalV();
     void innerPoints_data();
@@ -747,6 +751,97 @@ void RasterShadingTest::radialEdge()
     const Image thin([](RasterTestPage& page) { page.add(page.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 100 0 100 100 50.03]" + getGradientFunction()) + " sh"); });
     QCOMPARE(thin.getAlpha(150, 100), 0.0);
     QCOMPARE(thin.getAlpha(149, 100), 1.0);
+}
+
+void RasterShadingTest::nearlyTouchingCircles_data()
+{
+    // The first circle, the larger one, and their distance from the origin of the page
+    QTest::addColumn<QList<double>>("circles");
+    QTest::addColumn<double>("shift");
+    for (const double difference : { 0.0001, 0.00002, 0.0 })
+    {
+        QTest::addRow("difference %.6f", difference) << QList<double>{ 40, 45, 10, 55, 65, 35 - difference } << 0.0;
+    }
+    QTest::newRow("from a point") << QList<double>{ 40, 45, 0, 55, 65, 24.99998 } << 0.0;
+    QTest::newRow("far from the origin") << QList<double>{ 40, 45, 10, 55, 65, 34.99998 } << 100000.0;
+    QTest::newRow("other direction") << QList<double>{ 150, 120, 20, 130, 120, 39.99998 } << 0.0;
+}
+
+void RasterShadingTest::nearlyTouchingCircles()
+{
+    // The extended circles (8.7.4.5.4) go on between two lines, which touch all of them and cross each other in the circle with the zero radius. The circles touch each other nearly
+    // from inside, so the angle between the lines is nearly 180 degrees, but not in the pixels of a large picture.
+    QFETCH(QList<double>, circles);
+    QFETCH(double, shift);
+    const QPointF center(circles[0], circles[1]);
+    const QPointF axis = QPointF(circles[3], circles[4]) - center;
+    const double radius = circles[2];
+    const double growth = circles[5] - radius;
+    const double length = std::hypot(axis.x(), axis.y());
+    const QPointF direction = axis / length;
+
+    // The distance of a point from the nearer line, positive between the lines: it has a part in the direction of the axis and a part across it
+    const QPointF apex = center - radius / growth * axis;
+    const double sine = growth / length;
+    const double cosine = std::sqrt((length - growth) * (length + growth)) / length;
+    const auto getDistance = [&](double x, double y)
+    {
+        const QPointF point = QPointF(x, y) - apex;
+        const double along = QPointF::dotProduct(point, direction);
+        const double across = std::abs(point.x() * direction.y() - point.y() * direction.x());
+        return along * sine - across * cosine;
+    };
+
+    constexpr int LARGE_SIZE = 1600;
+    constexpr double SCALE = double(SIZE) / LARGE_SIZE;
+    const std::vector<double> first = { center.x() + shift, center.y() + shift, radius };
+    const std::vector<double> last = { circles[3] + shift, circles[4] + shift, circles[5] };
+    for (const bool isReversed : { false, true })
+    {
+        const Page page([&](RasterTestPage& p)
+        {
+            p.add(RasterTestPage::concat(QTransform::fromTranslate(-shift, -shift)) +
+                  p.addShading("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [" + RasterTestPage::numbers(isReversed ? last : first) + " " + RasterTestPage::numbers(isReversed ? first : last) + "]" + getExtend(isReversed ? 1 : 2) + getGradientFunction()) + " sh");
+        }, QSize(LARGE_SIZE, LARGE_SIZE));
+        QVERIFY(page.errors.empty());
+        const std::vector<float> values = page.draw();
+        int edgeCount = 0;
+        for (int y = 0; y < LARGE_SIZE; ++y)
+        {
+            for (int x = 0; x < LARGE_SIZE; ++x)
+            {
+                // Nothing is said here about the inside of the first circle and about its edge
+                const double pageX = x * SCALE;
+                const double pageY = SIZE - (y + 1) * SCALE;
+                const QPointF fromCenter(pageX - center.x(), pageY - center.y());
+                if (QPointF::dotProduct(fromCenter, fromCenter) < (radius + 0.5) * (radius + 0.5))
+                {
+                    continue;
+                }
+                const double distance = getDistance(pageX + 0.5 * SCALE, pageY + 0.5 * SCALE);
+                double expected = distance > 0.0 ? 1.0 : 0.0;
+                if (std::abs(distance) < SCALE)
+                {
+                    constexpr int COUNT = 16;
+                    int count = 0;
+                    for (int i = 0; i < COUNT * COUNT; ++i)
+                    {
+                        count += getDistance(pageX + (i % COUNT + 0.5) / COUNT * SCALE, pageY + (i / COUNT + 0.5) / COUNT * SCALE) > 0.0 ? 1 : 0;
+                    }
+                    expected = double(count) / (COUNT * COUNT);
+                    ++edgeCount;
+                }
+
+                // A painted part thinner than 1/16 of a pixel can be left out, because no parameter is found for it
+                const double alpha = double(values[(size_t(y) * LARGE_SIZE + size_t(x)) * 4 + 3]);
+                if (std::abs(alpha - expected) > 0.08)
+                {
+                    QFAIL(qPrintable(QString("(%1, %2): %3, expected %4").arg(x).arg(y).arg(alpha).arg(expected)));
+                }
+            }
+        }
+        QVERIFY(edgeCount > 200);
+    }
 }
 
 void RasterShadingTest::functionBased_data()
@@ -2297,6 +2392,41 @@ void RasterShadingTest::symmetricFold()
         return Color{ 0.5 * (sum - std::sqrt(square)), 0.5 * (sum + std::sqrt(square)), 0.0 };
     }, 0.03, 0.12);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::touchedFold_data()
+{
+    QTest::addColumn<double>("side");
+    QTest::addColumn<double>("skew");
+    for (const double side : { 25.7, 25.6, 25.9 })
+    {
+        for (const double skew : { 0.0, 0.17, 0.5 })
+        {
+            QTest::addRow("side %.1f, skew %.2f", side, skew) << side << skew;
+        }
+    }
+}
+
+void RasterShadingTest::touchedFold()
+{
+    // The sides u = 0 and u = 1 are one line, from which both sheets go to the right. The parameter v of both of them is the same in each point of the line, so the sheet
+    // with the larger u is above (8.7.4.5.7), also in the pixels whose center is not covered. The color is u.
+    QFETCH(double, side);
+    QFETCH(double, skew);
+    constexpr std::array<double, 4> COLUMNS = { 0.0, 220.0, 20.0, 0.0 };
+    constexpr std::array<double, 4> ROWS = { 0.0, 20.0, 120.0, 150.0 };
+    const auto getPoint = [&](int column, int row) { const double x = side + COLUMNS[size_t(column)]; return QPointF(x, 25.0 + ROWS[size_t(row)] + skew * (x - 25.0)); };
+    RasterTestMeshData mesh(-32.0, 1.0 / 128.0);
+    addPatch(mesh, getTensorPoints(getPoint), { { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 }, { 1, 1, 1 } });
+    const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
+    QVERIFY(image.errors.isEmpty());
+    for (int y = 40; y < 170; ++y)
+    {
+        // The area of the pixel to the right of the line
+        const double alpha = image.getAlpha(25, y);
+        QVERIFY2(std::abs(alpha - (26.0 - side)) < 0.05, qPrintable(QString("alpha %1 in the row %2").arg(alpha).arg(y)));
+        QVERIFY2(image.getValue(25, y, 0) > 0.5, qPrintable(QString("u = %1 in the row %2").arg(image.getValue(25, y, 0)).arg(y)));
+    }
 }
 
 void RasterShadingTest::equalV_data()
