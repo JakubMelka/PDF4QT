@@ -1353,10 +1353,18 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 continue;
             }
 
+            std::unique_ptr<opj_codec_t, decltype(&opj_destroy_codec)> codecOwner(codec, &opj_destroy_codec);
             opj_set_warning_handler(codec, warningCallback, &imageData);
             opj_set_error_handler(codec, errorCallback, &imageData);
 
-            opj_stream_t* opjStream = opj_stream_create(content.size(), OPJ_TRUE);
+            // The input already lives in content. Bound the extra working
+            // buffer even when the compressed image spans the whole page.
+            opj_stream_t* opjStream = opj_stream_create(std::min<OPJ_SIZE_T>(content.size(), OPJ_J2K_STREAM_CHUNK_SIZE), OPJ_TRUE);
+            if (!opjStream)
+            {
+                throw PDFException(PDFTranslationContext::tr("There is not enough memory to decode the image."));
+            }
+            std::unique_ptr<opj_stream_t, decltype(&opj_stream_destroy)> streamOwner(opjStream, &opj_stream_destroy);
             opj_stream_set_user_data(opjStream, &imageData, nullptr);
             opj_stream_set_user_data_length(opjStream, content.size());
             opj_stream_set_read_function(opjStream, &PDFJPEG2000ImageData::read);
@@ -1368,6 +1376,13 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             imageData.errors.clear();
 
             opj_image_t* jpegImage = nullptr;
+            const auto destroyImage = qScopeGuard([&jpegImage]()
+            {
+                if (jpegImage)
+                {
+                    opj_image_destroy(jpegImage);
+                }
+            });
             bool isSizeRefused = false;
 
             // Setup the decoder
@@ -1398,18 +1413,14 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 }
             }
 
-            opj_stream_destroy(opjStream);
-            opj_destroy_codec(codec);
-
-            opjStream = nullptr;
-            codec = nullptr;
+            streamOwner.reset();
+            codecOwner.reset();
 
             if (jpegImage && isSizeRefused)
             {
                 // Nothing was decoded, the error is in the list. The header was read, so the format is
                 // recognized: no other format reads it (a codestream begins with SOC, a JP2 file with
                 // its signature box)
-                opj_image_destroy(jpegImage);
                 break;
             }
 
@@ -1505,11 +1516,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     isRefused = true;
                 }
 
-                if (isRefused)
-                {
-                    valid = false;
-                }
-                else if (valid)
+                if (valid && !isRefused)
                 {
                     const size_t colorSpaceComponentCount = image.m_colorSpace->getColorComponentCount();
                     const bool hasAlphaChannel = !alphaComponents.empty();
@@ -1577,7 +1584,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         (isAlphaUsed && !PDFImageHelper::computeDataSize(w, h, bitsPerComponent, alphaRowBytes, alphaDataBytes)))
                     {
                         imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("JPEG 2000 image is too large (%1 x %2 pixels, %3 components).").arg(w).arg(h).arg(componentCount)));
-                        valid = false;
                     }
                     else
                     {
@@ -1603,11 +1609,10 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         }
 
                         image.m_imageData = PDFImageData(components, bitsPerComponent, w, h, static_cast<unsigned int>(rowBytes), maskingType, qMove(imageDataBuffer), qMove(mask), qMove(decode), qMove(matte));
-                        valid = image.m_imageData.isValid();
 
                         // Handle the alpha channel buffer - create soft mask. If SMaskInData equals to 1, then alpha channel is used.
                         // If SMaskInData equals to 2, then premultiplied alpha channel is used.
-                        if (valid && isAlphaUsed)
+                        if (image.m_imageData.isValid() && isAlphaUsed)
                         {
                             const qsizetype alphaStride = qsizetype(alphaRowBytes);
                             QByteArray alphaDataBuffer(qsizetype(alphaDataBytes), 0);
@@ -1631,13 +1636,11 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         }
                     }
                 }
-                else
+                else if (!isRefused)
                 {
-                    // Easiest way is to just add errors to the error list
+                    // A refusal already has a specific error.
                     imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Incompatible color components for JPEG 2000 image.")));
                 }
-
-                opj_image_destroy(jpegImage);
 
                 // The image is decoded or refused. The header was read, so the format is recognized: no
                 // other format reads it (a codestream begins with SOC, a JP2 file with its signature box)
@@ -1655,7 +1658,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 {
                     throw PDFRendererException(error.type, message);
                 }
-                else
+                else if (errorReporter)
                 {
                     errorReporter->reportRenderError(error.type, message);
                 }
