@@ -151,9 +151,8 @@ public:
     /// Answers the owner password dialog of the entry (430:2709) by the owner password of the sample
     static bool unlockEntry(const ToolPagesLifetimeRun& run)
     {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
         Steps::wait(run, [&run]() { pdf::PDFDocumentToolShell* now = Steps::shell(run); return !now || now->getPermissionDialog(); });
-        shell = Steps::shell(run);
+        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
         QPointer<pdf::PDFAppPasswordDialog> dialog = shell ? qobject_cast<pdf::PDFAppPasswordDialog*>(shell->getPermissionDialog()) : nullptr;
         if (!dialog)
         {
