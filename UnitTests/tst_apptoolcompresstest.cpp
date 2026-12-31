@@ -589,7 +589,6 @@ void AppToolCompressTest::oneThreadReachesTheNextRun()
 
     // The tool of the row: its tab, or the tab of a second window
     std::unique_ptr<pdf::PDFAppMainWindow, pdftest::AppDocumentFixture::DeleteNow> secondWindow;
-    pdf::PDFAppDocumentTab* toolTab = tab;
     PDFDocumentToolShell* firstShell = H::openCompress(fixture, tab);
     QVERIFY(firstShell);
 
@@ -608,7 +607,7 @@ void AppToolCompressTest::oneThreadReachesTheNextRun()
         secondWindow->openDocuments(QStringList({ secondFile }), 0);
         QVERIFY(AppToolShellFixture::waitFor([&]() { const auto tabs = secondWindow->getDocumentTabs(); return !tabs.isEmpty() && tabs.front()->getDocument() && tabs.front()->getDocument()->isReady(); }));
         AppToolShellFixture::settle();
-        toolTab = secondWindow->getDocumentTabs().front();
+        pdf::PDFAppDocumentTab* toolTab = secondWindow->getDocumentTabs().front();
         secondWindow->getNavigator()->navigate(pdf::PDFAppRoutes::documentTool(toolTab->getDocumentId(), CompressGuiHelper::TOOL_ID));
         AppToolShellFixture::settle();
         shell = AppToolShellFixture::getShell(toolTab);
