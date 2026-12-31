@@ -200,11 +200,9 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     const std::optional<Circle> start = getEnd(true);
     const std::optional<Circle> end = getEnd(false);
 
-    // The same tolerance as PDFShadingGeometry has for circles that touch each other in one point
-    constexpr PDFReal TANGENT_TOLERANCE = 1.0e-6;
-    const PDFReal discriminant = length * length - difference * difference;
-    const bool isTangent = std::abs(discriminant) <= TANGENT_TOLERANCE * (length * length + difference * difference);
-    const bool isNested = discriminant < 0.0 && !isTangent;
+    // The area has to be that, in which the geometry has a parameter
+    const bool isTangent = geometry.isTangent();
+    const bool isNested = length < std::abs(difference) && !isTangent;
     const PDFReal axisAngle = std::atan2(axis.y(), axis.x());
 
     PDFRasterGeometry region;
@@ -1336,7 +1334,8 @@ private:
                 }
                 if (!PDFShadingGeometry::isPainted(parameter))
                 {
-                    // Only a corner without any painted point. The clip can cover it by the rounding.
+                    // Only a corner without any painted point. The clip can cover it by the rounding. A source without a clip has no shape, but its geometry has a
+                    // parameter in every point.
                     indices[x] = 0;
                     tile.shape = tile.clipShape;
                     if (tile.shape)
