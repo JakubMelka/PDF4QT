@@ -1232,7 +1232,9 @@ void RasterColorTest::effectiveSpaces()
     const auto createCalRgb = [](const QByteArray& gamma)
     {
         const pdf::PDFDocument document;
-        pdf::PDFParser parser("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [" + gamma + "] >>]", nullptr, pdf::PDFParser::None);
+        // The parser reads the text in place, so the text has to live as long as the parser
+        const QByteArray text = "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [" + gamma + "] >>]";
+        pdf::PDFParser parser(text, nullptr, pdf::PDFParser::None);
         return pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
     };
     const pdf::PDFColorSpacePointer outer = createCalRgb("1 1 1");
