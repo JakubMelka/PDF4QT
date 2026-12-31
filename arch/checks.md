@@ -58,7 +58,7 @@ Linux draws the glyphs of a widget with the subpixel antialiasing of fontconfig,
 ## Rules of the kernels and assertions
 
 - The kernels of the renderer use `restrict`, so a written row that overlaps another row of the call is an undefined behavior that no picture has to show. The rules ([pdfgraphicskernel.h](../Pdf4QtGraphicsKernel/pdfgraphicskernel.h)) are checked by the scalar set in every build: the tests `UnitTests<name>ScalarKernels` run the programs of the renderer once more with `PDF4QT_GRAPHICS_KERNEL=scalar`, and a broken rule ends the program with a message in stderr. Any program can be run so.
-- `Q_ASSERT` needs a debug build: the coordinator runs the renderer tests of a debug tree (`-DCMAKE_BUILD_TYPE=Debug -DPDF4QT_BUILD_ONLY_CORE_LIBRARY=ON`) once per wave. A failed assertion of a debug build opens a window, so run them on another desktop.
+- `Q_ASSERT` needs a debug build: the coordinator runs the renderer tests of a debug tree (`-DCMAKE_BUILD_TYPE=Debug -DPDF4QT_BUILD_ONLY_CORE_LIBRARY=ON`) once per wave. A failed assertion and a broken rule of a kernel (`abort`) open a window in a debug build, so run them on another desktop.
 
 ## Coverage
 
