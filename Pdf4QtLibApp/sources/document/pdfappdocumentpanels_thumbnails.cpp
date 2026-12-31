@@ -42,6 +42,7 @@
 #include "pdfdrawspacecontroller.h"
 #include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimage.h"
 #include "pdfoptionalcontent.h"
 #include "pdfthreadannotations.h"
 #include "pdfthemeiconengine.h"
@@ -680,7 +681,9 @@ private:
         {
             QPainter painter(&image);
             const QTransform pageToImage = PDFRenderer::createPagePointToDevicePointMatrix(pdfPage, QRectF(QPointF(0, 0), QSizeF(imageSize)));
-            context->draw(&painter, pageIndex, pageToImage, features.testFlag(PDFRenderer::DisplayAnnotations), control);
+            // Keep at least twice the output resolution for smooth downsampling.
+            const PDFImagePreview preview(control, 2 * page.pixelSize);
+            context->draw(&painter, pageIndex, pageToImage, features.testFlag(PDFRenderer::DisplayAnnotations), &preview);
         }
         catch (const PDFException&)
         {

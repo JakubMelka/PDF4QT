@@ -138,6 +138,10 @@ public:
     /// \param mode Compilation mode
     const PDFPrecompiledPage* getCompiledPage(PDFInteger pageIndex, CompileMode mode);
 
+    /// A temporary page for painting only. It is never an entry in the
+    /// full-resolution cache and must not be used by editing or export.
+    std::shared_ptr<const PDFPrecompiledPage> getPreview(PDFInteger pageIndex);
+
     /// Performs smart cache clear. Too old pages are removed from the cache,
     /// but only if these pages are not in active pages. Use this function to
     /// clear cache to avoid huge memory consumption.
@@ -193,6 +197,8 @@ private:
         PDFInteger pageIndex = 0;
         bool finished = false;
         std::exception_ptr failure;
+        std::shared_ptr<const PDFPrecompiledPage> preview;
+        bool previewChanged = false;
 
         /// Can this task be canceled, when the page leaves the viewport? Tasks
         /// created for consumers independent on the viewport (thumbnails) can't.

@@ -31,6 +31,7 @@
 #include <QSize>
 
 #include <array>
+#include <atomic>
 #include <memory>
 
 class QByteArray;
@@ -41,6 +42,24 @@ class PDFStream;
 class PDFDocument;
 class PDFObjectStorage;
 class PDFRenderErrorReporter;
+
+/// An opt-in request for a temporary display image. It accompanies one
+/// rendering pass, never the final page, a print or an exported image.
+class PDF4QTLIBCORESHARED_EXPORT PDFImagePreview final : public PDFOperationControl
+{
+public:
+    explicit PDFImagePreview(const PDFOperationControl* control, int minimumEdge) :
+        m_control(control), m_minimumEdge(qMax(1, minimumEdge)) { }
+
+    bool isOperationCanceled() const override { return PDFOperationControl::isOperationCanceled(m_control); }
+    bool wasReduced() const { return m_reduced.load(std::memory_order_relaxed); }
+
+private:
+    friend class PDFImage;
+    const PDFOperationControl* m_control;
+    const int m_minimumEdge;
+    mutable std::atomic_bool m_reduced = false;
+};
 
 /// Alternate image object. Defines alternate image, which
 /// can be shown in some circumstances instead of main image.
@@ -82,6 +101,14 @@ public:
                                 bool isSoftMask,
                                 RenderingIntent renderingIntent,
                                 PDFRenderErrorReporter* errorReporter);
+
+    static PDFImage createImage(const PDFDocument* document,
+                                const PDFStream* stream,
+                                PDFColorSpacePointer colorSpace,
+                                bool isSoftMask,
+                                RenderingIntent renderingIntent,
+                                PDFRenderErrorReporter* errorReporter,
+                                const PDFOperationControl* control);
 
     enum class ImageCompression
     {

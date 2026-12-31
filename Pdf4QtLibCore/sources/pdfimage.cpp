@@ -983,6 +983,17 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                                RenderingIntent renderingIntent,
                                PDFRenderErrorReporter* errorReporter)
 {
+    return createImage(document, stream, std::move(colorSpace), isSoftMask, renderingIntent, errorReporter, nullptr);
+}
+
+PDFImage PDFImage::createImage(const PDFDocument* document,
+                               const PDFStream* stream,
+                               PDFColorSpacePointer colorSpace,
+                               bool isSoftMask,
+                               RenderingIntent renderingIntent,
+                               PDFRenderErrorReporter* errorReporter,
+                               const PDFOperationControl* control)
+{
     PDFImage image;
     image.m_colorSpace = colorSpace;
     image.m_renderingIntent = renderingIntent;
@@ -1280,6 +1291,27 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             // before jpeg_start_decompress allocates its working memory, and again as it started
             jpeg_calc_output_dimensions(&codec);
             PDFImageHelper::checkDecodedSize(&codec);
+            // Only reduce unmasked photos. Color keys and masks must still
+            // match their original samples. Check the full dimensions above
+            // even when only a temporary preview was requested.
+            const auto* preview = dynamic_cast<const PDFImagePreview*>(control);
+            if (preview && !isSoftMask && maskingType == PDFImageData::MaskingType::None &&
+                (codec.num_components == 3 || codec.num_components == 4))
+            {
+                const unsigned int longest = std::max(codec.image_width, codec.image_height);
+                codec.scale_num = 1;
+                codec.scale_denom = 1;
+                while (codec.scale_denom < 8 && longest / (2 * codec.scale_denom) >= unsigned(preview->m_minimumEdge))
+                {
+                    codec.scale_denom *= 2;
+                }
+                if (codec.scale_denom > 1)
+                {
+                    preview->m_reduced.store(true, std::memory_order_relaxed);
+                    jpeg_calc_output_dimensions(&codec);
+                    PDFImageHelper::checkDecodedSize(&codec);
+                }
+            }
             jpeg_start_decompress(&codec);
             PDFImageHelper::checkDecodedSize(&codec);
 
@@ -1294,6 +1326,12 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
 
             for (qsizetype row = 0; row < qsizetype(height); ++row)
             {
+                if ((row % 32) == 0 && PDFOperationControl::isOperationCanceled(control))
+                {
+                    // The caller discards the canceled operation. Do not
+                    // publish a partially decoded image or finish its rows.
+                    return PDFImage();
+                }
                 // Decode directly into the final buffer. The source never
                 // suspends, so no incomplete row may reach the color converter.
                 if (jpeg_read_scanlines(&codec, &samples, 1) != 1)

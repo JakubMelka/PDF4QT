@@ -3717,7 +3717,11 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
         }
     }
 
-    PDFImage pdfImage = PDFImage::createImage(m_document, stream, qMove(colorSpace), false, m_graphicState.getRenderingIntent(), this);
+    PDFImage pdfImage = PDFImage::createImage(m_document, stream, qMove(colorSpace), false, m_graphicState.getRenderingIntent(), this, m_operationControl);
+    if (isProcessingCanceled())
+    {
+        return;
+    }
 
     if (!performOriginalImagePainting(pdfImage, stream, reference))
     {

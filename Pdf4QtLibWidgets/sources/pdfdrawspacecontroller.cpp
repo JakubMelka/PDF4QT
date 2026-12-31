@@ -1173,6 +1173,13 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
                     compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache);
                 }
 
+                else if (const auto preview = m_compiler->getPreview(item.pageIndex))
+                {
+                    // Paint temporary pixels only. Annotations and editing
+                    // continue to receive only a fully compiled page.
+                    preview->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency);
+                }
+
                 // Draw text blocks/text lines, if it is enabled
                 if (features.testFlag(PDFRenderer::DebugTextBlocks))
                 {

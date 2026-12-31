@@ -22,6 +22,7 @@
 
 #include "pdfcompiler.h"
 #include "pdfcms.h"
+#include "pdfimage.h"
 #include "pdfexecutionpolicy.h"
 #include "pdfthreadannotations.h"
 #include "pdftextlayoutgenerator.h"
@@ -104,8 +105,33 @@ void PDFAsynchronousPageCompilerWorkerThread::run()
             {
                 PDFCMSPointer cms = proxy->getCMSManager()->getCurrentCMS();
                 PDFRenderer renderer(proxy->getDocument(), proxy->getFontCache(), proxy->getIccProfileCache(), cms.data(), proxy->getOptionalContentActivity(), proxy->getFeatures(), proxy->getMeshQualitySettings());
-                renderer.setOperationControl(&operationControl);
+                // A single pass suffices for pages without a large JPEG. For
+                // scans, let libjpeg do a smaller IDCT before color conversion.
+                PDFImagePreview preview(&operationControl, 384);
+                renderer.setOperationControl(task.isCancellable ? static_cast<const PDFOperationControl*>(&preview) : &operationControl);
                 renderer.compile(&task.precompiledPage, task.pageIndex);
+                if (preview.wasReduced() && !operationControl.isOperationCanceled())
+                {
+                    // At most two worker previews coexist. Keep each below
+                    // 4 MiB even for pages containing many unrelated objects.
+                    if (task.precompiledPage.isValid() && task.precompiledPage.getMemoryConsumptionEstimate() <= 4 * 1024 * 1024)
+                    {
+                        auto page = std::make_shared<PDFPrecompiledPage>(std::move(task.precompiledPage));
+                        QMutexLocker lock(m_mutex);
+                        auto it = m_compiler->m_tasks.find(task.pageIndex);
+                        if (it == m_compiler->m_tasks.end() || it->second.cancelFlag != task.cancelFlag || task.isCanceled())
+                        {
+                            return;
+                        }
+                        it->second.preview = std::move(page);
+                        it->second.previewChanged = true;
+                        lock.unlock();
+                        Q_EMIT pageCompiled();
+                    }
+                    task.precompiledPage = PDFPrecompiledPage();
+                    renderer.setOperationControl(&operationControl);
+                    renderer.compile(&task.precompiledPage, task.pageIndex);
+                }
             }
             catch (...)
             {
@@ -240,6 +266,13 @@ void PDFAsynchronousPageCompiler::reset()
 {
     stop(true);
     start();
+}
+
+std::shared_ptr<const PDFPrecompiledPage> PDFAsynchronousPageCompiler::getPreview(PDFInteger pageIndex)
+{
+    QMutexLocker lock(&m_mutex);
+    auto it = m_tasks.find(pageIndex);
+    return it != m_tasks.end() ? it->second.preview : nullptr;
 }
 
 void PDFAsynchronousPageCompiler::setCacheLimit(qsizetype limit)
@@ -508,7 +541,11 @@ void PDFAsynchronousPageCompiler::onPageCompiled()
             }
             else
             {
-                // Just increment the counter
+                if (task.previewChanged && m_state == State::Active)
+                {
+                    task.previewChanged = false;
+                    compiledPages.push_back(it->first);
+                }
                 ++it;
             }
         }
