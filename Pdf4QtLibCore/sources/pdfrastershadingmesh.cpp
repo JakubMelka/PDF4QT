@@ -897,7 +897,8 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
         return;
     }
 
-    // A crossing so near the center of a pixel is not decided by its rounded position
+    // A crossing so near the center of a pixel is not decided by its rounded position. The rounding of the largest coordinates (PDFRasterShadingLimits::coordinate)
+    // moves it by less than a half of this.
     constexpr PDFReal SLACK = 1.0e-3;
     for (int y = firstRow; y <= lastRow; ++y)
     {
@@ -926,20 +927,22 @@ void PDFRasterShadingMeshPainter::drawTriangle(const std::array<Vertex, 3>& vert
                 continue;
             }
 
-            // The slope is positive by the order of the ends, so the positive side is on the left. The pixel, where the rounding decides, is tested by the
-            // same number as in the triangle on the other side.
+            // The slope is positive by the order of the ends, so the positive side is on the left. There is just one decision, which is the same in the
+            // triangle on the other side: the last pixel on the left side, the next one is the first on the right side. The pixel, where the rounding decides,
+            // is tested by the same number as in the triangle on the other side.
             const PDFReal crossing = edge.origin.x() - 0.5 + constant / slope;
             const PDFReal nearest = std::round(crossing);
-            const bool isNearestInside = std::abs(crossing - nearest) < SLACK && edge.isInside(edge.getValue(nearest + 0.5, y + 0.5));
+            const bool isNear = std::abs(crossing - nearest) < SLACK;
+            const bool isNearestInside = isNear && edge.isInside(edge.getValue(nearest + 0.5, y + 0.5));
             const PDFReal reach = edge.reach / slope;
             if (edge.isPositive)
             {
-                centerEnd = std::min(centerEnd, isNearestInside ? nearest : std::ceil(crossing - SLACK) - 1.0);
+                centerEnd = std::min(centerEnd, isNearestInside ? nearest : isNear ? nearest - 1.0 : std::floor(crossing));
                 outerEnd = std::min(outerEnd, std::floor(crossing + reach + SLACK));
             }
             else
             {
-                centerBegin = std::max(centerBegin, isNearestInside ? nearest : std::floor(crossing + SLACK) + 1.0);
+                centerBegin = std::max(centerBegin, isNearestInside ? nearest : isNear ? nearest + 1.0 : std::ceil(crossing));
                 outerBegin = std::max(outerBegin, std::ceil(crossing - reach - SLACK));
             }
         }

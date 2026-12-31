@@ -258,6 +258,8 @@ private slots:
     void functionOfMesh_data();
     void functionOfMesh();
     void latticeWithoutSeams();
+    void edgesNearCenters_data();
+    void edgesNearCenters();
     void edgeOfMesh();
     void edgeInCenter_data();
     void edgeInCenter();
@@ -1765,6 +1767,101 @@ void RasterShadingTest::latticeWithoutSeams()
             {
                 QVERIFY2(image.getAlpha(x, y) == 0.5 && std::abs(image.getValue(x, y, 0) - 0.25) < 1.0e-5, qPrintable(QString("Seed %1, pixel (%2, %3): %4").arg(seed).arg(x).arg(y).arg(image.getAlpha(x, y))));
             }
+        }
+    }
+}
+
+void RasterShadingTest::edgesNearCenters_data()
+{
+    // The distance of the edges from the centers of the pixels in thousandths of a pixel
+    QTest::addColumn<int>("type");
+    QTest::newRow("vertical") << 0;
+    QTest::newRow("diagonal") << 1;
+    QTest::newRow("slanted") << 2;
+    QTest::newRow("random") << 3;
+}
+
+void RasterShadingTest::edgesNearCenters()
+{
+    // Every point of a mesh is in one of its triangles (8.7.4.5.5 - 8.7.4.5.7), so no pixel in it is transparent, however near the center of the pixel an edge is
+    QFETCH(int, type);
+    std::mt19937 random(1);
+
+    // A lattice with the coordinates in thousandths: rows of three vertices, or a random grid
+    const auto drawLattice = [](const std::vector<QPointF>& points, int columnCount, double shift)
+    {
+        return Page([&](RasterTestPage& page)
+        {
+            Bits bits;
+            for (const QPointF& point : points)
+            {
+                bits.add(quint64(std::llround(point.x() * 1000.0)), 32).add(quint64(std::llround(point.y() * 1000.0)), 32).add(0, 8);
+            }
+            page.add(RasterTestPage::concat(QTransform::fromTranslate(-shift, -shift)) +
+                     page.addResource("Shading", page.addStream("/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 32 /BitsPerComponent 8 /Decode [0 4294967.295 0 4294967.295 0 1] /VerticesPerRow " + QByteArray::number(columnCount), bits.getData())) + " sh");
+        }).draw();
+    };
+    const auto countHoles = [](const std::vector<float>& values, int first, int last)
+    {
+        int count = 0;
+        for (int y = first; y < last; ++y)
+        {
+            for (int x = first; x < last; ++x)
+            {
+                count += values[(size_t(y) * SIZE + size_t(x)) * 4 + 3] == 1.0f ? 0 : 1;
+            }
+        }
+        return count;
+    };
+
+    for (int run = 0; run < (type == 3 ? 60 : type == 2 ? 44 : 11); ++run)
+    {
+        const double difference = (run % 11 - 5) / 1000.0;
+        std::vector<QPointF> points;
+        int columnCount = 3;
+        switch (type)
+        {
+            case 0:
+                points = { QPointF(20, 20), QPointF(100.5 + difference, 20), QPointF(180, 20), QPointF(20, 180), QPointF(100.5 + difference, 180), QPointF(180, 180) };
+                break;
+
+            case 1:
+                columnCount = 2;
+                points = { QPointF(20.0 + difference, 20.0 + difference), QPointF(180, 20.0 + difference), QPointF(20.0 + difference, 180), QPointF(180, 180) };
+                break;
+
+            case 2:
+            {
+                // The edge has a crossing at the distance from a center in each row, or in each second one; in both directions and orders of its ends
+                const bool isHalf = run % 22 >= 11;
+                const double begin = (isHalf ? 60.25 : 20.0) + difference;
+                const double length = isHalf ? 80.0 : 160.0;
+                points = { QPointF(18, 20), QPointF(begin, 20), QPointF(182, 20), QPointF(18, 180), QPointF(begin + length, 180), QPointF(182, 180) };
+                if (run >= 22)
+                {
+                    std::for_each(points.begin(), points.end(), [](QPointF& point) { point.setY(200.0 - point.y()); });
+                }
+                break;
+            }
+
+            default:
+                columnCount = 6;
+                for (int i = 0; i < 36; ++i)
+                {
+                    const double step = std::pow(10.0, run % 4);
+                    const auto getNumber = [&](int position) { return 14.0 + 34.0 * position + (int(random() % 16001) - 8000) / 1000.0; };
+                    points.push_back(QPointF(std::round(getNumber(i % 6) * step) / step, std::round(getNumber(i / 6) * step) / step));
+                }
+                break;
+        }
+
+        // Also far from the origin
+        for (const double shift : { 0.0, 1000000.0 })
+        {
+            std::vector<QPointF> moved = points;
+            std::for_each(moved.begin(), moved.end(), [shift](QPointF& point) { point += QPointF(shift, shift); });
+            const int holeCount = countHoles(drawLattice(moved, columnCount, shift), type == 3 ? 40 : 25, type == 3 ? 160 : 175);
+            QVERIFY2(holeCount == 0, qPrintable(QString("%1 pixels, run %2, shift %3").arg(holeCount).arg(run).arg(shift)));
         }
     }
 }
