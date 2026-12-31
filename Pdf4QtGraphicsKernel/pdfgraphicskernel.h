@@ -237,15 +237,8 @@ struct PDFGraphicsKernelTable
     // Conversions of the format
     // ---------------------------------------------------------------------------------------------
 
-    /// target = offset + source * scale. Coverage and samples: scale = 1 / 255 or 1 / 65535 and offset = 0 give
-    /// exactly 1 for the largest value; /Decode has other ones.
-    void (*convertFromUInt8)(float* target, const unsigned char* source, float scale, float offset, int count);
+    /// target = offset + source * scale. scale = 1 / 65535 and offset = 0 give exactly 1 for the largest value.
     void (*convertFromUInt16)(float* target, const unsigned short* source, float scale, float offset, int count);
-
-    /// The same for one component of pixels with interleaved components: the pixel i is source[i * stride]. The source
-    /// points to the component of the first pixel and is not aligned.
-    void (*extractFromUInt8)(float* target, const unsigned char* source, int stride, float scale, float offset, int count);
-    void (*extractFromUInt16)(float* target, const unsigned short* source, int stride, float scale, float offset, int count);
 
     /// Pixels with interleaved floats for LittleCMS (TYPE_RGB_FLT, TYPE_CMYK_FLT, ...), from separate rows and back:
     /// target[i * sourceCount + j] = sources[j][i] * scale, targets[j][i] = source[i * targetCount + j] * scale.
@@ -254,9 +247,7 @@ struct PDFGraphicsKernelTable
     void (*interleave)(float* target, const float* const* sources, int sourceCount, float scale, int count);
     void (*deinterleave)(float* const* targets, int targetCount, const float* source, float scale, int count);
 
-    /// target = source * 255 or 65535 rounded to the nearest number, a half up; the source is limited to 0 ... 1, not a
-    /// number gives 0
-    void (*convertToUInt8)(unsigned char* target, const float* source, int count);
+    /// target = source * 65535 rounded to the nearest number, a half up; the source is limited to 0 ... 1, not a number gives 0
     void (*convertToUInt16)(unsigned short* target, const float* source, int count);
 
     /// Pixels 0xAARRGGBB, that is QImage::Format_ARGB32 (B, G, R, A in memory), rounded and limited as above. The colors
@@ -270,10 +261,6 @@ struct PDFGraphicsKernelTable
     // Images. The colors are averaged and interpolated times their alpha (multiply before, unpremultiply after), then
     // a transparent pixel has no influence on the color.
     // ---------------------------------------------------------------------------------------------
-
-    /// Reduction to a half in both directions, the mean of four pixels:
-    /// target[i] = (upper[2i] + upper[2i + 1] + lower[2i] + lower[2i + 1]) / 4. The sources have 2 * count pixels.
-    void (*reduceHalf)(float* target, const float* upper, const float* lower, int count);
 
     /// Positions in the image for the pixels first, first + 1, ... of a row. With
     /// position = start + step * (first + i) limited to 0 ... maximum (in double, no error is accumulated):
@@ -328,12 +315,11 @@ struct PDFGraphicsKernelTable
     // Colors; any values
     // ---------------------------------------------------------------------------------------------
 
-    /// One row of a matrix with three, four or any number of columns:
+    /// One row of a matrix with three or four columns:
     /// target = c[0] * source0 + c[1] * source1 + ... + c[n], the last coefficient is the constant. The result is not
-    /// limited. Also the luminosity of a soft mask. sourceCount is at least 1.
+    /// limited. Also the luminosity of a soft mask.
     void (*combine3)(float* target, const float* source0, const float* source1, const float* source2, const float* coefficients, int count);
     void (*combine4)(float* target, const float* source0, const float* source1, const float* source2, const float* source3, const float* coefficients, int count);
-    void (*combine)(float* target, const float* const* sources, int sourceCount, const float* coefficients, int count);
 
     /// Table with linear interpolation: target[i] = table[p] + (table[p + 1] - table[p]) * (position[i] - p), where p is the whole
     /// part of position[i]. The positions are not negative and p + 1 is in the table, which is not aligned.

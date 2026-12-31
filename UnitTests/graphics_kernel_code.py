@@ -64,8 +64,8 @@ import tempfile
 KERNELS = {name: 'float' for name in '''
     scale addScaled multiply multiplyBy unite uniteWith complement subtract clamp runningCoverage
     over overConstant accumulate accumulateConstant accumulatePremultiplied fillStrokeAlpha mix mixConstant unpremultiply
-    convertFromUInt8 convertFromUInt16 extractFromUInt8 extractFromUInt16 convertToUInt8 convertToUInt16 packArgb32 packRgba64
-    reduceHalf sampleBilinear addScaledFromUInt8 addScaledFromUInt16 addProductFromUInt8 addProductFromUInt16 mixColumns combine3 combine4 combine interpolate sum
+    convertFromUInt16 convertToUInt16 packArgb32 packRgba64
+    sampleBilinear addScaledFromUInt8 addScaledFromUInt16 addProductFromUInt8 addProductFromUInt16 mixColumns combine3 combine4 interpolate sum
     '''.split()}
 KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant') for mode in '''
     Multiply Screen Overlay Darken Lighten ColorDodge ColorBurn HardLight SoftLight Difference Exclusion

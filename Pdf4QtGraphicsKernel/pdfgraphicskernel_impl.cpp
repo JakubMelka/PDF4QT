@@ -83,7 +83,6 @@ private:
         Row(const int* data, int valueCount = 1);
         Row(const unsigned int* data, int valueCount = 1);
         Row(const unsigned short* data, int valueCount = 1);
-        Row(const unsigned char* data, int valueCount = 1);
 
         const char* m_begin;
         int m_pixelSize;
@@ -176,17 +175,12 @@ private:
     static void blendColorConstant(float* PDF4QT_RESTRICT red, float* PDF4QT_RESTRICT green, float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT backdropRed, const float* PDF4QT_RESTRICT backdropGreen, const float* PDF4QT_RESTRICT backdropBlue, const float* PDF4QT_RESTRICT backdropAlpha, float sourceRed, float sourceGreen, float sourceBlue, int count);
     static void blendLuminosity(float* PDF4QT_RESTRICT red, float* PDF4QT_RESTRICT green, float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT backdropRed, const float* PDF4QT_RESTRICT backdropGreen, const float* PDF4QT_RESTRICT backdropBlue, const float* PDF4QT_RESTRICT backdropAlpha, const float* PDF4QT_RESTRICT sourceRed, const float* PDF4QT_RESTRICT sourceGreen, const float* PDF4QT_RESTRICT sourceBlue, int count);
     static void blendLuminosityConstant(float* PDF4QT_RESTRICT red, float* PDF4QT_RESTRICT green, float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT backdropRed, const float* PDF4QT_RESTRICT backdropGreen, const float* PDF4QT_RESTRICT backdropBlue, const float* PDF4QT_RESTRICT backdropAlpha, float sourceRed, float sourceGreen, float sourceBlue, int count);
-    static void convertFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, float scale, float offset, int count);
     static void convertFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float scale, float offset, int count);
-    static void extractFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count);
-    static void extractFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count);
     static void interleave(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, float scale, int count);
     static void deinterleave(float* const* targets, int targetCount, const float* PDF4QT_RESTRICT source, float scale, int count);
-    static void convertToUInt8(unsigned char* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count);
     static void convertToUInt16(unsigned short* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count);
     static void packArgb32(unsigned int* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT red, const float* PDF4QT_RESTRICT green, const float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT alpha, int count);
     static void packRgba64(unsigned short* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT red, const float* PDF4QT_RESTRICT green, const float* PDF4QT_RESTRICT blue, const float* PDF4QT_RESTRICT alpha, int count);
-    static void reduceHalf(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT upper, const float* PDF4QT_RESTRICT lower, int count);
     static void imagePositions(int* PDF4QT_RESTRICT index, float* PDF4QT_RESTRICT fraction, double start, double step, int first, double maximum, int lastIndex, int count);
     static void addRowOffset(int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT row, int stride, int count);
     static void gather(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, int count);
@@ -204,7 +198,6 @@ private:
     static void combine3(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT coefficients, int count);
     static void combine4(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT source3, const float* PDF4QT_RESTRICT coefficients, int count);
     static void interpolate(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT table, const float* PDF4QT_RESTRICT position, int count);
-    static void combine(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, const float* PDF4QT_RESTRICT coefficients, int count);
     static float sum(const float* PDF4QT_RESTRICT source, int count);
 };
 
@@ -228,12 +221,6 @@ PDF4QT_KERNEL_CLASS::Row::Row(const unsigned int* data, int valueCount) :
 }
 
 PDF4QT_KERNEL_CLASS::Row::Row(const unsigned short* data, int valueCount) :
-    m_begin(reinterpret_cast<const char*>(data)),
-    m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
-{
-}
-
-PDF4QT_KERNEL_CLASS::Row::Row(const unsigned char* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
     m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
 {
@@ -1179,16 +1166,6 @@ void PDF4QT_KERNEL_CLASS::blendLuminosityConstant(float* PDF4QT_RESTRICT red, fl
     }
 }
 
-void PDF4QT_KERNEL_CLASS::convertFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, float scale, float offset, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target, source);
-    const int end = count & ROW_MASK;
-    for (int i = 0; i < end; ++i)
-    {
-        target[i] = offset + static_cast<float>(static_cast<int>(source[i])) * scale;
-    }
-}
-
 void PDF4QT_KERNEL_CLASS::convertFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, float scale, float offset, int count)
 {
     PDF4QT_CHECK_ROWS(1, target, source);
@@ -1196,42 +1173,6 @@ void PDF4QT_KERNEL_CLASS::convertFromUInt16(float* PDF4QT_RESTRICT target, const
     for (int i = 0; i < end; ++i)
     {
         target[i] = offset + static_cast<float>(static_cast<int>(source[i])) * scale;
-    }
-}
-
-void PDF4QT_KERNEL_CLASS::extractFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target);
-    const int end = count & ROW_MASK;
-    for (int i = 0; i < end; i += 4) // NOT VECTORIZED: the distance of the reads is not constant
-    {
-        // Four pixels at once, else MSVC joins this loop with the next one and vectorizes none
-        target[i] = static_cast<float>(static_cast<int>(source[i * stride]));
-        target[i + 1] = static_cast<float>(static_cast<int>(source[(i + 1) * stride]));
-        target[i + 2] = static_cast<float>(static_cast<int>(source[(i + 2) * stride]));
-        target[i + 3] = static_cast<float>(static_cast<int>(source[(i + 3) * stride]));
-    }
-    for (int i = 0; i < end; ++i)
-    {
-        target[i] = offset + target[i] * scale;
-    }
-}
-
-void PDF4QT_KERNEL_CLASS::extractFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, int stride, float scale, float offset, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target);
-    const int end = count & ROW_MASK;
-    for (int i = 0; i < end; i += 4) // NOT VECTORIZED: the distance of the reads is not constant
-    {
-        // Four pixels at once, else MSVC joins this loop with the next one and vectorizes none
-        target[i] = static_cast<float>(static_cast<int>(source[i * stride]));
-        target[i + 1] = static_cast<float>(static_cast<int>(source[(i + 1) * stride]));
-        target[i + 2] = static_cast<float>(static_cast<int>(source[(i + 2) * stride]));
-        target[i + 3] = static_cast<float>(static_cast<int>(source[(i + 3) * stride]));
-    }
-    for (int i = 0; i < end; ++i)
-    {
-        target[i] = offset + target[i] * scale;
     }
 }
 
@@ -1327,16 +1268,6 @@ void PDF4QT_KERNEL_CLASS::deinterleave(float* const* targets, int targetCount, c
     }
 }
 
-void PDF4QT_KERNEL_CLASS::convertToUInt8(unsigned char* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target, source);
-    const int end = count & ROW_MASK;
-    for (int i = 0; i < end; ++i)
-    {
-        target[i] = static_cast<unsigned char>(toInteger(source[i], 255.0f));
-    }
-}
-
 void PDF4QT_KERNEL_CLASS::convertToUInt16(unsigned short* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int count)
 {
     PDF4QT_CHECK_ROWS(1, target, source);
@@ -1389,29 +1320,6 @@ void PDF4QT_KERNEL_CLASS::packRgba64(unsigned short* PDF4QT_RESTRICT target, con
             targetBlock[4 * i + 1] = static_cast<unsigned short>(redGreen[i] >> 16);
             targetBlock[4 * i + 2] = static_cast<unsigned short>(blueAlpha[i]);
             targetBlock[4 * i + 3] = static_cast<unsigned short>(blueAlpha[i] >> 16);
-        }
-    }
-}
-
-void PDF4QT_KERNEL_CLASS::reduceHalf(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT upper, const float* PDF4QT_RESTRICT lower, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target, Row(upper, 2), Row(lower, 2));
-    const int end = count & ROW_MASK;
-    for (int start = 0; start < end; start += BLOCK_SIZE) // NOT VECTORIZED: a loop over the blocks
-    {
-        const int size = min(end - start, BLOCK_SIZE);
-        const int doubleSize = 2 * size;
-        const float* PDF4QT_RESTRICT upperBlock = upper + 2 * start;
-        const float* PDF4QT_RESTRICT lowerBlock = lower + 2 * start;
-        float* PDF4QT_RESTRICT targetBlock = target + start;
-        float sums[2 * BLOCK_SIZE];
-        for (int i = 0; i < doubleSize; ++i)
-        {
-            sums[i] = (upperBlock[i] + lowerBlock[i]) * 0.25f;
-        }
-        for (int i = 0; i < size; ++i) // NOT VECTORIZED: the reads are interleaved
-        {
-            targetBlock[i] = sums[2 * i] + sums[2 * i + 1];
         }
     }
 }
@@ -1738,29 +1646,6 @@ void PDF4QT_KERNEL_CLASS::interpolate(float* PDF4QT_RESTRICT target, const float
     }
 }
 
-void PDF4QT_KERNEL_CLASS::combine(float* PDF4QT_RESTRICT target, const float* const* sources, int sourceCount, const float* PDF4QT_RESTRICT coefficients, int count)
-{
-    PDF4QT_CHECK_ROWS(1, target);
-    const int end = count & ROW_MASK;
-    const float* PDF4QT_RESTRICT firstSource = sources[0];
-    const float firstCoefficient = coefficients[0];
-    const float constant = coefficients[sourceCount];
-    for (int i = 0; i < end; ++i)
-    {
-        target[i] = constant + firstSource[i] * firstCoefficient;
-    }
-    for (int j = 1; j < sourceCount; ++j) // NOT VECTORIZED: a loop over the rows
-    {
-        const float* PDF4QT_RESTRICT source = sources[j];
-        const float coefficient = coefficients[j];
-        PDF4QT_CHECK_ROWS(1, target, source);
-        for (int i = 0; i < end; ++i)
-        {
-            target[i] = target[i] + source[i] * coefficient;
-        }
-    }
-}
-
 float PDF4QT_KERNEL_CLASS::sum(const float* PDF4QT_RESTRICT source, int count)
 {
     PDF4QT_CHECK_ROWS(0, source);
@@ -1833,17 +1718,12 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     },
     .blendNonseparable = { blendHue, blendSaturation, blendColor, blendLuminosity },
     .blendNonseparableConstant = { blendHueConstant, blendSaturationConstant, blendColorConstant, blendLuminosityConstant },
-    .convertFromUInt8 = convertFromUInt8,
     .convertFromUInt16 = convertFromUInt16,
-    .extractFromUInt8 = extractFromUInt8,
-    .extractFromUInt16 = extractFromUInt16,
     .interleave = interleave,
     .deinterleave = deinterleave,
-    .convertToUInt8 = convertToUInt8,
     .convertToUInt16 = convertToUInt16,
     .packArgb32 = packArgb32,
     .packRgba64 = packRgba64,
-    .reduceHalf = reduceHalf,
     .imagePositions = imagePositions,
     .addRowOffset = addRowOffset,
     .gather = gather,
@@ -1860,7 +1740,6 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .mixColumns = mixColumns,
     .combine3 = combine3,
     .combine4 = combine4,
-    .combine = combine,
     .interpolate = interpolate,
     .sum = sum,
 };
