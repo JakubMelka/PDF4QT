@@ -846,7 +846,7 @@ private:
     void markHasContent();
 
     /// The item belongs to a processed page (its /Pg or the /Pg of a parent)
-    bool isOnProcessedPage(const PDFStructureElement* structureElement) const;
+    bool isOnProcessedPage(const PDFStructureElement& structureElement) const;
 
     /// The texts of the element and of all of its descendants in the order of the tree. The tree
     /// is a tree (PDFStructureTree::parse reads every element once, with a limit of the depth),
@@ -1002,13 +1002,13 @@ void PDFStructureTreeTextFlowCollector::visitStructureTree(const PDFStructureTre
     m_items->push_back(PDFDocumentTextFlow::Item{ QRectF(), -1, QString(), PDFDocumentTextFlow::StructureItemEnd, {} });
 }
 
-bool PDFStructureTreeTextFlowCollector::isOnProcessedPage(const PDFStructureElement* structureElement) const
+bool PDFStructureTreeTextFlowCollector::isOnProcessedPage(const PDFStructureElement& structureElement) const
 {
     // /Pg is inherited from the parents (ISO 32000-2 14.7.2, Table 355); the depth is bounded
     // for a hostile tree
     constexpr int MAXIMUM_DEPTH = 1024;
     int depth = 0;
-    const PDFStructureItem* item = structureElement;
+    const PDFStructureItem* item = &structureElement;
     while (item && depth++ < MAXIMUM_DEPTH)
     {
         if (const PDFStructureElement* element = item->asStructureElement())
@@ -1026,9 +1026,9 @@ bool PDFStructureTreeTextFlowCollector::isOnProcessedPage(const PDFStructureElem
     // Without /Pg the page of the item is the page of its content items: a marked content
     // reference or an object reference has its own /Pg (Tables 357 and 358)
     bool hasPage = false;
-    for (size_t i = 0, count = structureElement->getChildCount(); i < count; ++i)
+    for (size_t i = 0, count = structureElement.getChildCount(); i < count; ++i)
     {
-        const PDFStructureItem* child = structureElement->getChild(i);
+        const PDFStructureItem* child = structureElement.getChild(i);
         PDFObjectReference pageReference;
         if (const PDFStructureMarkedContentReference* markedContentReference = child->asStructureMarkedContentReference())
         {
@@ -1064,6 +1064,11 @@ void PDFStructureTreeTextFlowCollector::markHasContent()
 
 void PDFStructureTreeTextFlowCollector::visitStructureElement(const PDFStructureElement* structureElement)
 {
+    if (!structureElement)
+    {
+        return;
+    }
+
     size_t index = m_items->size();
     m_items->push_back(PDFDocumentTextFlow::Item{ QRectF(), -1, QString(), PDFDocumentTextFlow::StructureItemStart, {} });
 
@@ -1072,7 +1077,7 @@ void PDFStructureTreeTextFlowCollector::visitStructureElement(const PDFStructure
 
     // An export takes the texts of the item only for its pages (an item of another page would
     // bring its description into the text of the selected pages)
-    const bool isItemTextUsed = !m_isExport || isOnProcessedPage(structureElement);
+    const bool isItemTextUsed = !m_isExport || isOnProcessedPage(*structureElement);
 
     if (m_isReadingStream)
     {

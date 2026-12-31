@@ -256,6 +256,20 @@ bool AppSettingsFixture::setControlValue(pdf::PDFAppSettingRow* row, const QVari
             break;
         }
 
+        case Kind::Radio:
+        {
+            QAbstractButton* button = control->getRadioButton(value.toString());
+            if (!button || !button->isEnabled())
+            {
+                return false;
+            }
+            if (!button->isChecked())
+            {
+                button->click();
+            }
+            break;
+        }
+
         case Kind::Segmented:
         {
             // A click on the segment of the option (the page AI, step 7)

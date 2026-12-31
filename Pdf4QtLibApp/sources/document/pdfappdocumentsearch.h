@@ -67,7 +67,9 @@ public:
 
     virtual void execute(const QString& commandId) override;
     virtual bool isEnabled(const QString& commandId) const override;
+#ifndef PDF4QT_NO_SPEECH
     virtual bool isChecked(const QString& commandId) const override;
+#endif
 
 protected:
     virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
@@ -79,8 +81,10 @@ public:
     PDFAppDocumentSearchController* getSearchController() const;
     PDFAppDocumentSignatureVerifier* getSignatureVerifier() const;
 
+#ifndef PDF4QT_NO_SPEECH
     /// Speech of the tab; it is created at the first call with \p create
     PDFAppDocumentSpeechController* getSpeechController(bool create);
+#endif
 
     /// The search field of the toolbar (nullptr, when the toolbar has none)
     QLineEdit* getSearchField() const;
@@ -131,13 +135,14 @@ private:
     /// the handler has been deleted by the change of the panel (nothing may follow).
     bool showResultsPanel();
     void onSearchStateChanged();
-    void onSpeechStateChanged();
     void connectSearchField();
 
     QPointer<PDFAppDocumentTextIndexer> m_indexer;
     QPointer<PDFAppDocumentSearchController> m_searchController;
     QPointer<PDFAppDocumentSignatureVerifier> m_signatureVerifier;
+#ifndef PDF4QT_NO_SPEECH
     QPointer<PDFAppDocumentSpeechController> m_speechController;
+#endif
     QPointer<QLineEdit> m_searchField;
     QString m_previousPanelId;
     QString m_searchText;

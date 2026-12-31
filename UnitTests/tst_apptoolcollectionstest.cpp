@@ -1671,7 +1671,7 @@ void AppToolCollectionsTest::otherInstanceWhileEditing()
 
     // Deleted elsewhere without a draft: the page leaves to the list at once
     const qint64 plain = CollectionsTestHelper::create(fixture, QStringLiteral("Plain"), { QStringLiteral("pages.merge") });
-    page = CollectionsTestHelper::open(fixture, QStringLiteral("/tools/collections/custom-%1").arg(plain));
+    QVERIFY(CollectionsTestHelper::open(fixture, QStringLiteral("/tools/collections/custom-%1").arg(plain)));
     QVERIFY(fixture.writeFromOtherConnection([plain](pdf::PDFDatabase* database) { return pdf::PDFToolCollectionRepository(database).deleteCollection(plain); },
                                              pdf::PDFToolCollectionRepository::getCollectionTopic()));
     fixture.settle();

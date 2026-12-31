@@ -3053,7 +3053,11 @@ void AppToolManageTest::listedKeysPictures()
     shoot(fixture.createToolTab(QStringLiteral("convert.images-to-pdf")), QStringLiteral("keys-images-to-pdf"));
     pdf::PDFAppDocumentTab* documentTab = fixture.open(document);
     QVERIFY(documentTab);
-    for (const char* toolId : { "pages.insert", "pages.split", "pages.crop", "edit.page-numbers", "convert.audiobook" })
+    for (const char* toolId : { "pages.insert", "pages.split", "pages.crop", "edit.page-numbers",
+#ifndef PDF4QT_NO_SPEECH
+                                "convert.audiobook",
+#endif
+                              })
     {
         QVERIFY(fixture.openTool(documentTab, QString::fromLatin1(toolId)));
         AppToolOwnTabFixture::settle();

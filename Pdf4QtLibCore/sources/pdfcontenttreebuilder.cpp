@@ -4585,6 +4585,13 @@ PDFContentBuildResult PDFContentTreeBuilderProcessor::createResult()
         Item& item = stack.back();
         BuildNode* node = item.node;
 
+        // On return to a parent the preceding child and all its descendants are
+        // in the editor. Release them now unless pending issues may still name them.
+        if (!hasIssues && item.nextChild > 0)
+        {
+            node->children[item.nextChild - 1].reset();
+        }
+
         if (item.nextChild >= node->children.size())
         {
             stack.pop_back();
@@ -4632,6 +4639,12 @@ PDFContentBuildResult PDFContentTreeBuilderProcessor::createResult()
         }
         issues.push_back(std::move(issue));
     }
+
+    // The issues now contain identifiers. Drop the remaining build nodes and span
+    // index before the editor allocates the immutable tree for the same content.
+    m_issues.clear();
+    m_frames.clear();
+    std::vector<SpanOwner>().swap(spanOwners);
 
     PDFContentContainer::Data& containerData = editor.getContainerData();
     containerData.key = m_source->key;

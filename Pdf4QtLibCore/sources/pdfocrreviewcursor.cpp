@@ -848,7 +848,7 @@ PDFOCRReviewCommandResult PDFOCRReviewCursor::execute(PDFOCRReviewCommand comman
         const PDFOCRLine* line = page ? page->findLineOfWord(m_current.wordId) : nullptr;
         const PDFOCRReviewEdits edits(m_state);
         result.outcome = line ? edits.getLineAlignGuard(m_current.pageIndex, line->id) : PDFOCRPartOutcome::refused(PDFOCRReviewEdits::getNoWordText());
-        if (result.outcome.isDone() && qsizetype(line->words.size()) - 1 + PDFOCRReviewEdits::getTextWordCount(text) > PDFOCRReviewEdits::MaximumAlignedLineWords)
+        if (line && result.outcome.isDone() && qsizetype(line->words.size()) - 1 + PDFOCRReviewEdits::getTextWordCount(text) > PDFOCRReviewEdits::MaximumAlignedLineWords)
         {
             result.outcome = PDFOCRPartOutcome::refused(PDFOCRReviewEdits::getLineTooLongText());
         }

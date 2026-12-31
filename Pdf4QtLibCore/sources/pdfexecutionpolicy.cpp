@@ -35,18 +35,26 @@ struct PDFExecutionPolicyHolder
 {
     PDFExecutionPolicyHolder()
     {
+        thumbnails.setMaxThreadCount(qBound(1, QThread::idealThreadCount(), 4));
         qAddPostRoutine(&PDFExecutionPolicy::finalize);
     }
     ~PDFExecutionPolicyHolder()
     {
+        thumbnails.waitForDone();
         auxiliary.waitForDone();
         primary.waitForDone();
     }
 
     PDFExecutionPolicy policy;
+    QThreadPool thumbnails;
     QThreadPool primary;
     QThreadPool auxiliary;
 } s_execution_policy;
+
+QThreadPool* PDFExecutionPolicy::getThumbnailThreadPool()
+{
+    return &s_execution_policy.thumbnails;
+}
 
 void PDFExecutionPolicy::setStrategy(Strategy strategy)
 {
@@ -114,6 +122,8 @@ void PDFExecutionPolicy::finalize()
     {
         globalPool->waitForDone();
     }
+    // Thumbnail conversions can still submit row tasks to the other pools.
+    s_execution_policy.thumbnails.waitForDone();
     s_execution_policy.auxiliary.waitForDone();
     s_execution_policy.primary.waitForDone();
 }

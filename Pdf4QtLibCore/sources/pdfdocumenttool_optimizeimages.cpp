@@ -1,3 +1,4 @@
+// pdfdocumenttool_optimizeimages.cpp | Pdf4QtLibCore/sources/pdfdocumenttool_optimizeimages.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -215,28 +216,6 @@ public:
         return it != algorithms.end() ? std::optional<Algorithm>(it->second) : std::nullopt;
     }
 
-    /// The filter of an id; std::nullopt for an unknown id
-    static std::optional<PDFImage::ResampleFilter> getResampleFilter(const QString& id)
-    {
-        if (id == QLatin1String(Tool::RESAMPLE_NEAREST))
-        {
-            return PDFImage::ResampleFilter::Nearest;
-        }
-        if (id == QLatin1String(Tool::RESAMPLE_BILINEAR))
-        {
-            return PDFImage::ResampleFilter::Bilinear;
-        }
-        if (id == QLatin1String(Tool::RESAMPLE_BICUBIC))
-        {
-            return PDFImage::ResampleFilter::Bicubic;
-        }
-        if (id == QLatin1String(Tool::RESAMPLE_LANCZOS))
-        {
-            return PDFImage::ResampleFilter::Lanczos;
-        }
-        return std::nullopt;
-    }
-
     /// A field of a profile of an exception (the value is valid, readExceptionSettings has checked it)
     static void applyField(PDFImageOptimizer::CompressionProfile* profile, const QString& field, const QVariant& value)
     {
@@ -250,7 +229,7 @@ public:
         }
         else if (field == QLatin1String(Tool::EXCEPTION_RESAMPLE))
         {
-            profile->resampleFilter = getResampleFilter(value.toString()).value_or(PDFImage::ResampleFilter::Bicubic);
+            profile->resampleFilter = Tool::getResampleFilter(value.toString()).value_or(PDFImage::ResampleFilter::Auto);
         }
         else if (field == QLatin1String(Tool::EXCEPTION_JPEG_QUALITY))
         {
@@ -285,7 +264,7 @@ public:
         }
         if (const QVariant resample = value(Tool::FIELD_RESAMPLE); resample.isValid())
         {
-            result.resampleFilter = getResampleFilter(resample.toString()).value_or(PDFImage::ResampleFilter::Bicubic);
+            result.resampleFilter = Tool::getResampleFilter(resample.toString()).value_or(PDFImage::ResampleFilter::Auto);
         }
         if (const QVariant quality = value(Tool::FIELD_JPEG_QUALITY); quality.isValid())
         {
@@ -386,9 +365,9 @@ public:
             }
             else if (name == QLatin1String(Tool::EXCEPTION_RESAMPLE))
             {
-                if (!getResampleFilter(value))
+                if (!Tool::getResampleFilter(value))
                 {
-                    *errorMessage = tr("resample must be one of nearest, bilinear, bicubic, lanczos.");
+                    *errorMessage = tr("resample must be one of auto, area, bicubic, lanczos.");
                     return false;
                 }
                 settings->insert(name, value);
@@ -452,6 +431,44 @@ public:
 QString PDFDocumentToolOptimizeImages::getId() const
 {
     return QString::fromLatin1(TOOL_ID);
+}
+
+std::optional<PDFImage::ResampleFilter> PDFDocumentToolOptimizeImages::getResampleFilter(const QString& id)
+{
+    if (id == QLatin1String(RESAMPLE_AUTO) || id == QLatin1String(RESAMPLE_NEAREST) || id == QLatin1String(RESAMPLE_BILINEAR))
+    {
+        return PDFImage::ResampleFilter::Auto;
+    }
+    if (id == QLatin1String(RESAMPLE_AREA))
+    {
+        return PDFImage::ResampleFilter::Area;
+    }
+    if (id == QLatin1String(RESAMPLE_BICUBIC))
+    {
+        return PDFImage::ResampleFilter::Bicubic;
+    }
+    if (id == QLatin1String(RESAMPLE_LANCZOS))
+    {
+        return PDFImage::ResampleFilter::Lanczos;
+    }
+    return std::nullopt;
+}
+
+QVariantMap PDFDocumentToolOptimizeImages::completeGivenParameters(const PDFDocumentToolContext& context, const QVariantMap& given) const
+{
+    // Migrate old profile values before the enum is checked against the current menu.
+    QVariantMap result = PDFDocumentTool::completeGivenParameters(context, given);
+    const char* profiles[] = { PROFILE_COLOR, PROFILE_GRAY, PROFILE_BITONAL, nullptr };
+    for (const char* profile : profiles)
+    {
+        const QString key = getProfileParameterName(profile, FIELD_RESAMPLE);
+        const QString value = result.value(key).toString();
+        if (value == QLatin1String(RESAMPLE_NEAREST) || value == QLatin1String(RESAMPLE_BILINEAR))
+        {
+            result.insert(key, QString::fromLatin1(RESAMPLE_AUTO));
+        }
+    }
+    return result;
 }
 
 QString PDFDocumentToolOptimizeImages::getProfileParameterName(const char* profile, const char* field)
@@ -527,12 +544,12 @@ void PDFDocumentToolOptimizeImages::addProfileDefinitions(PDFDocumentToolParamet
                                                      defaultDpi, 0, MAXIMUM_TARGET_DPI));
     definitions->push_back(Definition::createEnum(tr, getProfileParameterName(profile, FIELD_RESAMPLE), QT_TR_NOOP("Resample"), QT_TR_NOOP("Filter of the downsampling"),
                                                   {
-                                                      { QString::fromLatin1(RESAMPLE_NEAREST), QT_TR_NOOP("Nearest"), nullptr },
-                                                      { QString::fromLatin1(RESAMPLE_BILINEAR), QT_TR_NOOP("Bilinear"), nullptr },
+                                                      { QString::fromLatin1(RESAMPLE_AUTO), QT_TR_NOOP("Automatic"), nullptr },
+                                                      { QString::fromLatin1(RESAMPLE_AREA), QT_TR_NOOP("Area"), nullptr },
                                                       { QString::fromLatin1(RESAMPLE_BICUBIC), QT_TR_NOOP("Bicubic"), nullptr },
                                                       { QString::fromLatin1(RESAMPLE_LANCZOS), QT_TR_NOOP("Lanczos"), nullptr },
                                                   },
-                                                  QString::fromLatin1(RESAMPLE_BICUBIC)));
+                                                  QString::fromLatin1(RESAMPLE_AUTO)));
     if (!isBitonal)
     {
         definitions->push_back(Definition::createInteger(tr, getProfileParameterName(profile, FIELD_JPEG_QUALITY), QT_TR_NOOP("JPEG quality"),

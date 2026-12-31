@@ -646,7 +646,13 @@ std::optional<PDFContentShadingModel> PDFShadingWriter::read(const PDFContentEdi
 {
     using Helper = PDFShadingWriterHelper;
 
-    const PDFObject object = session ? session->getObject(shading) : PDFObject();
+    if (!session)
+    {
+        Helper::setText(errorText, tr("The object is not a shading."));
+        return std::nullopt;
+    }
+
+    const PDFObject object = session->getObject(shading);
     const PDFDictionary* dictionary = Helper::getDictionary(object);
     const PDFObject typeObject = dictionary ? session->getObject(dictionary->get("ShadingType")) : PDFObject();
     if (!typeObject.isInt() || typeObject.getInteger() < 1 || typeObject.getInteger() > 7)

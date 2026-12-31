@@ -34,8 +34,13 @@ list(APPEND PDF4QT_LIBAPP_DOCUMENT_SOURCES
     sources/document/pdfappdocumentsearchpanel.h
     sources/document/pdfappdocumentsignatures.cpp
     sources/document/pdfappdocumentsignatures.h
-    sources/document/pdfappdocumentspeech.cpp
-    sources/document/pdfappdocumentspeech.h
     sources/storage/pdftrustedcertificaterepository.cpp
     sources/storage/pdftrustedcertificaterepository.h
 )
+
+if(PDF4QT_ENABLE_SPEECH)
+    list(APPEND PDF4QT_LIBAPP_DOCUMENT_SOURCES
+        sources/document/pdfappdocumentspeech.cpp
+        sources/document/pdfappdocumentspeech.h
+    )
+endif()

@@ -38,7 +38,9 @@
 #include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
 #include "pdfapppage.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
+#endif
 #include "pdfappocrbatchdialogs.h"
 #include "pdfappocrbatchfiles.h"
 #include "pdfappocrbatchpanels.h"
@@ -148,7 +150,9 @@ private slots:
     void helpTopicOfTheTab();
     void tabOpensAndCloses();
     void hooksFollowTheJob();
+#ifndef PDF4QT_NO_MCP
     void notOfferedToAssistant();
+#endif
 
     // Package BATCHTAB (frames convert-ocr-batch*)
     void emptyTabShowsTheDropZone();
@@ -470,6 +474,7 @@ void AppToolOcrBatchTest::hooksFollowTheJob()
     QVERIFY(!tab && !batch && !scripted);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolOcrBatchTest::notOfferedToAssistant()
 {
     // Decision 7 of the OCR plan: an assistant runs no batch. The ONE list of the tools no assistant sees names it,
@@ -488,6 +493,7 @@ void AppToolOcrBatchTest::notOfferedToAssistant()
     QVERIFY(!offered.contains(toolId()));
     QVERIFY(offered.contains(QStringLiteral("convert.pdf-to-images")));
 }
+#endif
 
 // ------------------------------------------------------------------------- package BATCHTAB
 

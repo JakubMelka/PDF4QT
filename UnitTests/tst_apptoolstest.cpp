@@ -743,10 +743,16 @@ void AppToolsTest::catalogLayout()
     QCOMPARE(AppToolsPageTestHelper::rectIn(page->getAllToolsHeader(), main).top(), 346);
     const QList<pdf::PDFAppToolCategoryCard*> cards = page->getCategoryCards();
     QCOMPARE(cards.size(), 6);
-    const int expectedHeights[] = { 798, 598, 173, 698, 371, 548 };
+    // The optional Audio Book row uses 48 px and a 2 px gap in the right column.
+#ifdef PDF4QT_NO_SPEECH
+    constexpr int omittedHeight = 50;
+#else
+    constexpr int omittedHeight = 0;
+#endif
+    const int expectedHeights[] = { 798, 598 - omittedHeight, 173, 698, 371, 548 };
     const int expectedLefts[] = { 0, 409, 0, 409, 409, 0 };
-    const int expectedTops[] = { 0, 0, 810, 610, 1320, 995 };
-    QCOMPARE(page->getCategoryGrid()->heightForWidth(page->getCategoryGrid()->width()), 1691);
+    const int expectedTops[] = { 0, 0, 810, 610 - omittedHeight, 1320 - omittedHeight, 995 };
+    QCOMPARE(page->getCategoryGrid()->heightForWidth(page->getCategoryGrid()->width()), 1691 - omittedHeight);
     for (int i = 0; i < cards.size(); ++i)
     {
         const QRect rect = AppToolsPageTestHelper::rectIn(cards[i], page->getCategoryGrid());
@@ -844,7 +850,9 @@ void AppToolsTest::catalogMatchesFigma()
         { "convert.pdf-to-images", "EXPORT", "PDF to Images", "Save pages as PNG, JPEG or TIFF", "download", false },
         { "convert.extract-text", "EXPORT", "Extract Text", "Save the document text as a text file", "file-text", false },
         { "convert.extract-images", "EXPORT", "Extract Images", "Save embedded pictures to a folder", "images", false },
+#ifndef PDF4QT_NO_SPEECH
         { "convert.audiobook", "EXPORT", "Create Audio Book", "Turn the document text into an audio file", "headphones", false },
+#endif
         { "edit.content", "", "Edit Content", "Edit or add text, images and graphics", "edit", false },
         { "edit.page-numbers", "", "Add Page Numbers", "Number pages in a chosen style", "hash", false },
         { "protect.password", "ENCRYPTION", "Protect with Password", "Require a password to open the PDF", "lock", false },
@@ -925,9 +933,10 @@ void AppToolsTest::catalogMatchesFigma()
         const char* icon;
         const char* count;
     };
+    const int count = pdf::PDFDocumentToolCatalog::getToolCount();
     const Category categories[] = {
         { "Organize Pages", "Merge, split, reorder and resize pages", "pages", "13 tools" },      // 12 of Figma + Prepare Scanned Pages
-        { "Create & Convert", "Create PDFs and get content out of them", "repeat", "9 tools" },     // 8 of Figma + Batch Recognize Text
+        { "Create & Convert", "Create PDFs and get content out of them", "repeat", count == 48 ? "9 tools" : "8 tools" },     // 8 of Figma + Batch Recognize Text
         { "Edit", "Change the content of pages", "edit", "2 tools" },
         { "Protect & Sign", "Protect, sign and remove sensitive data", "shield", "11 tools" },
         { "Optimize", "Make files smaller, cleaner and healthier", "minimize-2", "5 tools" },
@@ -954,7 +963,7 @@ void AppToolsTest::catalogMatchesFigma()
     }
     QCOMPARE(chipTexts, QStringList({ "All", "Pinned", "Pages", "Convert", "Edit", "Protect & Sign", "Optimize", "Review" }));
     QCOMPARE(page->getAllToolsHeader()->getTitleLabel()->text(), QStringLiteral("All tools"));
-    QCOMPARE(page->getAllToolsHint()->text(), QStringLiteral("48 tools in 6 categories"));    // 46 of Figma + the two tools of the OCR stages O6 and O8
+    QCOMPARE(page->getAllToolsHint()->text(), QStringLiteral("%1 tools in 6 categories").arg(count));    // 46 of Figma + the two tools of the OCR stages O6 and O8
     QCOMPARE(page->getManageLink()->text(), QStringLiteral("Manage"));
     QCOMPARE(page->getClearRecentLink()->text(), QStringLiteral("Clear"));
     QCOMPARE(page->getNewCollectionRow()->getName(), QString::fromUtf8("New collection…"));
@@ -973,7 +982,8 @@ void AppToolsTest::chipsAndCounts()
 
     // Without a search: the counts of the catalog (272:12867), every chip enabled, All checked
     // (Pages and Convert with the tool of the OCR stages O8 and O6 each: 12 + 1, 8 + 1; 46 + 2)
-    const std::pair<const char*, int> expected[] = { { "", 48 }, { "pinned", 2 }, { "pages", 13 }, { "convert", 9 }, { "edit", 2 }, { "protect", 11 }, { "optimize", 5 }, { "review", 8 } };
+    const int total = pdf::PDFDocumentToolCatalog::getToolCount();
+    const std::pair<const char*, int> expected[] = { { "", total }, { "pinned", 2 }, { "pages", 13 }, { "convert", total - 39 }, { "edit", 2 }, { "protect", 11 }, { "optimize", 5 }, { "review", 8 } };
     for (const auto& [category, count] : expected)
     {
         QCOMPARE(AppToolsPageTestHelper::chipCount(page, QString::fromLatin1(category)), count);
@@ -1100,7 +1110,7 @@ void AppToolsTest::searchFiltersInRoute()
     page->setFilter(QString(), QString());
     QCOMPARE(fixture.currentRoute(), QStringLiteral("/tools"));
     QVERIFY(!page->getPinnedSection()->isHidden());
-    QCOMPARE(page->getVisibleToolRows().size(), 48);
+    QCOMPARE(page->getVisibleToolRows().size(), pdf::PDFDocumentToolCatalog::getToolCount());
 
     // Esc in the search field clears the search; the whole catalog is the entry before
     // the search, so the tab goes Back to it (O25, clearFilterGoesBack)
@@ -2091,7 +2101,7 @@ void AppToolsTest::hostileStoredRows()
 
     pdf::PDFAppToolsPage* page = AppToolsPageTestHelper::open(fixture);
     QVERIFY(page);
-    QCOMPARE(page->getVisibleToolRows().size(), 48);
+    QCOMPARE(page->getVisibleToolRows().size(), pdf::PDFDocumentToolCatalog::getToolCount());
     for (pdf::PDFQuickActionTile* tile : page->getTiles())
     {
         QVERIFY(pdf::PDFDocumentToolCatalog::isValidToolId(pdf::PDFAppToolPresentation::getToolId(tile)));

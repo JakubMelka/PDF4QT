@@ -1,3 +1,4 @@
+// pdfimage.h | Pdf4QtLibCore/sources/pdfimage.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,6 +32,7 @@
 #include <QSize>
 
 #include <array>
+#include <atomic>
 #include <memory>
 
 class QByteArray;
@@ -41,6 +43,24 @@ class PDFStream;
 class PDFDocument;
 class PDFObjectStorage;
 class PDFRenderErrorReporter;
+
+/// An opt-in request for a temporary display image. It accompanies one
+/// rendering pass, never the final page, a print or an exported image.
+class PDF4QTLIBCORESHARED_EXPORT PDFImagePreview final : public PDFOperationControl
+{
+public:
+    explicit PDFImagePreview(const PDFOperationControl* control, int minimumEdge) :
+        m_control(control), m_minimumEdge(qMax(1, minimumEdge)) { }
+
+    bool isOperationCanceled() const override { return PDFOperationControl::isOperationCanceled(m_control); }
+    bool wasReduced() const { return m_reduced.load(std::memory_order_relaxed); }
+
+private:
+    friend class PDFImage;
+    const PDFOperationControl* m_control;
+    const int m_minimumEdge;
+    mutable std::atomic_bool m_reduced = false;
+};
 
 /// Alternate image object. Defines alternate image, which
 /// can be shown in some circumstances instead of main image.
@@ -83,6 +103,14 @@ public:
                                 RenderingIntent renderingIntent,
                                 PDFRenderErrorReporter* errorReporter);
 
+    static PDFImage createImage(const PDFDocument* document,
+                                const PDFStream* stream,
+                                PDFColorSpacePointer colorSpace,
+                                bool isSoftMask,
+                                RenderingIntent renderingIntent,
+                                PDFRenderErrorReporter* errorReporter,
+                                const PDFOperationControl* control);
+
     enum class ImageCompression
     {
         Flate,          ///< FlateDecode compressed data with PNG predictor
@@ -104,10 +132,12 @@ public:
     /// Resampling filter used when scaling the image before encoding.
     enum class ResampleFilter
     {
-        Nearest,  ///< Nearest-neighbor (fast, low quality).
-        Bilinear, ///< Bilinear interpolation.
-        Bicubic,  ///< Bicubic interpolation (default).
-        Lanczos   ///< Lanczos filter (highest quality, slower).
+        Nearest,  ///< Legacy value, handled as Auto.
+        Bilinear, ///< Legacy value, handled as Auto.
+        Bicubic,  ///< Catmull-Rom interpolation.
+        Lanczos,  ///< Lanczos with three lobes.
+        Auto,     ///< Select a filter according to the scale.
+        Area      ///< Average pixel coverage for downsampling.
     };
 
     /// Specifies how to handle alpha when encoding to a PDF image stream.
@@ -127,7 +157,7 @@ public:
         float jpeg2000Rate = 0.0f;              ///< >0 for lossy ratio, 0.0 for lossless
         int monochromeThreshold = 128;          ///< Threshold for monochrome conversion (<0 selects automatic)
         bool enablePngPredictor = true;         ///< Adds PNG predictor metadata for Flate
-        ResampleFilter resampleFilter = ResampleFilter::Bicubic; ///< Resampling filter for scaling
+        ResampleFilter resampleFilter = ResampleFilter::Auto; ///< Resampling filter for scaling
         AlphaHandling alphaHandling = AlphaHandling::FlattenToWhite; ///< Alpha compositing mode
         std::shared_ptr<const std::array<uchar, 256>> grayTable; ///< Written sample of each shown gray tone (createGrayTable), nullptr = the tone itself
     };
@@ -147,6 +177,9 @@ public:
     /// RGB space: a decoded image written as DeviceRGB would go through that space again.
     /// \param cms Color management, which has decoded the image
     static bool isDeviceRGBShownExactly(const PDFCMS* cms);
+
+    /// Resizes the image for both the encoder and its preview. An empty size keeps the original.
+    static QImage resizeForEncoding(const QImage& image, QSize targetSize, ResampleFilter filter);
 
     /// Creates PDF stream representing supplied image.
     static PDFStream createStreamFromImage(const QImage& image,

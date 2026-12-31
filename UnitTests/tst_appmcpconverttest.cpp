@@ -33,7 +33,9 @@
 #include "pdfappdocumentsearchindex.h"
 #include "pdfappmcpdocumentreader.h"
 #include "pdfappmcppermissions.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfspeechsynthesizer.h"
+#endif
 
 #include <QApplication>
 #include <QImage>
@@ -46,6 +48,7 @@ using pdftest::AppMcpFixture;
 using pdftest::AppMcpImageDocument;
 using pdftest::AppMcpStep4;
 
+#ifndef PDF4QT_NO_SPEECH
 /// The fake engine: 16 bit mono at 16 kHz, 20 bytes per character; no state (thread-safe). The
 /// tests never use the voices of the system.
 class McpFakeSynthesizer : public pdf::PDFSpeechSynthesizer
@@ -71,6 +74,7 @@ public:
     }
     virtual std::unique_ptr<pdf::PDFSpeechSynthesizer> createSynthesizer(QString*) const override { return std::make_unique<McpFakeSynthesizer>(); }
 };
+#endif
 
 class AppMcpConvertTest : public QObject
 {
@@ -86,7 +90,9 @@ private slots:
     void listImages();
     void imageListCache();
     void extractImagesExcludeById();
+#ifndef PDF4QT_NO_SPEECH
     void audioBookSaveFile();
+#endif
 
 private:
     /// Page 1: the color image A and the gray image B; page 2: A again and the color image C drawn
@@ -142,7 +148,9 @@ void AppMcpConvertTest::schemaFromDefinitions_data()
     QTest::addColumn<QString>("defaultResult");
     QTest::newRow("pdf-to-images") << QStringLiteral("convert.pdf-to-images") << QStringList({ QStringLiteral("save_files") }) << QStringLiteral("save_files");
     QTest::newRow("extract-images") << QStringLiteral("convert.extract-images") << QStringList({ QStringLiteral("save_files") }) << QStringLiteral("save_files");
+#ifndef PDF4QT_NO_SPEECH
     QTest::newRow("audiobook") << QStringLiteral("convert.audiobook") << QStringList({ QStringLiteral("save_file") }) << QStringLiteral("save_file");
+#endif
 }
 
 void AppMcpConvertTest::schemaFromDefinitions()
@@ -174,11 +182,13 @@ void AppMcpConvertTest::schemaFromDefinitions()
         QVERIFY(!existing.value(QStringLiteral("enum")).toArray().contains(QStringLiteral("ask")));
         QVERIFY2(!existing.value(QStringLiteral("description")).toString().contains(QStringLiteral("- ask:")), qPrintable(existing.value(QStringLiteral("description")).toString()));
     }
+#ifndef PDF4QT_NO_SPEECH
     if (toolId == QLatin1String("convert.audiobook"))
     {
         // Q4.2 of 14. 11.: WAV only
         QCOMPARE(properties.value(QStringLiteral("format")).toObject().value(QStringLiteral("enum")).toArray(), QJsonArray({ QStringLiteral("wav") }));
     }
+#endif
 }
 
 void AppMcpConvertTest::saveFilesIntoMissingFolderRefused()
@@ -229,7 +239,9 @@ void AppMcpConvertTest::refusedWithoutCopy()
     // nothing is written
     AppMcpFixture fixture;
     QVERIFY(start(fixture));
+#ifndef PDF4QT_NO_SPEECH
     fixture.context->setSpeechSynthesizerFactory(std::make_shared<McpFakeSynthesizerFactory>());
+#endif
     pdf::PDFObjectReference a;
     pdf::PDFObjectReference b;
     pdf::PDFObjectReference c;
@@ -244,12 +256,14 @@ void AppMcpConvertTest::refusedWithoutCopy()
         QVERIFY(result);
         QVERIFY2(result->isError, qPrintable(action));
     }
+#ifndef PDF4QT_NO_SPEECH
     QJsonObject audio = common;
     audio.insert(QStringLiteral("result"), QStringLiteral("save_file"));
     audio.insert(QStringLiteral("path"), QDir(folder).filePath(QStringLiteral("Catalog.wav")));
     const std::optional<pdf::PDFMcpCallResult> result = AppMcpStep4::call(fixture, QStringLiteral("convert"), QStringLiteral("audiobook"), QJsonObject(), audio);
     QVERIFY(result);
     QVERIFY(result->isError);
+#endif
     QVERIFY(QDir(folder).entryList(QDir::Files).isEmpty());
 }
 
@@ -418,6 +432,7 @@ void AppMcpConvertTest::extractImagesExcludeById()
     QCOMPARE(QImage(QDir(folder).filePath(QStringLiteral("Catalog_img_3.png"))).size(), QSize(30, 30));
 }
 
+#ifndef PDF4QT_NO_SPEECH
 void AppMcpConvertTest::audioBookSaveFile()
 {
     // R4-1, Q4.2 of 14. 11.: the WAV file is made in a temporary file and moved to the path of
@@ -458,6 +473,7 @@ void AppMcpConvertTest::audioBookSaveFile()
         QVERIFY(QDir(temporaryFolder).entryList(QStringList({ QStringLiteral("pdf4qt-*") }), QDir::Files).isEmpty());
     }
 }
+#endif
 
 int main(int argc, char* argv[])
 {

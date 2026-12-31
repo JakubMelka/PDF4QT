@@ -57,13 +57,11 @@ list(APPEND PDF4QT_LIBAPP_SETTINGS_SOURCES
     sources/settings/pdfappsettingssection_colormanagement.h
     sources/settings/pdfappsettingssection_colormodes.cpp
     sources/settings/pdfappsettingssection_colormodes.h
-    # Package C - Editing, Security, Speech
+    # Package C - Editing, Security
     sources/settings/pdfappcertificatetable.cpp
     sources/settings/pdfappcertificatetable.h
     sources/settings/pdfappsettingssection_security.cpp
     sources/settings/pdfappsettingssection_security.h
-    sources/settings/pdfappsettingssection_speech.cpp
-    sources/settings/pdfappsettingssection_speech.h
     # Package D - Shortcuts, Storage
     sources/settings/pdfappsettingssection_shortcuts.cpp
     sources/settings/pdfappsettingssection_shortcuts.h
@@ -72,3 +70,10 @@ list(APPEND PDF4QT_LIBAPP_SETTINGS_SOURCES
     sources/settings/pdfappshortcutsmodel.cpp
     sources/settings/pdfappshortcutsmodel.h
 )
+
+if(PDF4QT_ENABLE_SPEECH)
+    list(APPEND PDF4QT_LIBAPP_SETTINGS_SOURCES
+        sources/settings/pdfappsettingssection_speech.cpp
+        sources/settings/pdfappsettingssection_speech.h
+    )
+endif()

@@ -547,7 +547,9 @@ PDFAppToolRunEnvironment PDFAppOwnTabToolHost::createEnvironment() const
     if (const PDFAppContext* context = getContext())
     {
         environment.temporaryFolder = context->getToolTemporaryFolder();
+#ifndef PDF4QT_NO_SPEECH
         environment.speechSynthesizerFactory = context->getSpeechSynthesizerFactory();
+#endif
     }
     return environment;
 }

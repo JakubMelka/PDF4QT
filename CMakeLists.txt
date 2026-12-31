@@ -1,3 +1,4 @@
+# CMakeLists.txt | CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -42,7 +43,16 @@ if(WIN32 AND MSVC)
 endif()
 
 option(PDF4QT_BUILD_ONLY_CORE_LIBRARY "Build only core library" OFF)
+option(PDF4QT_READER_ONLY "Build the standalone PDF reader without the editor or its services" OFF)
 option(PDF4QT_BUILD_TESTS "Build UnitTests" ON)
+option(PDF4QT_BUILD_EXTRAS "Build PdfTool, the Fluent gallery, the JBIG2 viewer and generators" ON)
+set(_optional_services_default ON)
+if(PDF4QT_UCRT64_ROOT)
+    set(_optional_services_default OFF)
+endif()
+option(PDF4QT_ENABLE_SPEECH "Build Read Aloud and Create Audio Book with Qt TextToSpeech and Multimedia" ${_optional_services_default})
+option(PDF4QT_ENABLE_MCP "Build the MCP server and the AI page" ${_optional_services_default})
+option(PDF4QT_ENABLE_PRINTER_PROPERTIES "Use private Qt headers for Windows printer properties" ON)
 option(PDF4QT_ENABLE_COVERAGE "Instrument the code for the source based code coverage of clang (llvm-cov)" OFF)
 option(PDF4QT_ENABLE_VALGRIND_ANNOTATIONS "Annotate the hand-offs between threads and QMutex for valgrind helgrind / drd (needs the headers of valgrind, Linux)" OFF)
 option(PDF4QT_ENABLE_MSVC_ASAN "Instrument the code of PDF4QT by the AddressSanitizer of MSVC (cl, single-configuration generator, Release or RelWithDebInfo; a separate build tree for the tests)" OFF)
@@ -50,6 +60,19 @@ option(PDF4QT_ENABLE_OCR "Build the OCR support with the Tesseract engine (requi
 option(PDF4QT_OCR_REQUIRED "Release gate of the OCR support: fail the configuration instead of disabling OCR silently when the Tesseract engine is not found, when a built-in language model declared by a manifest (ocr/tesseract/<profile>/manifest.json) has no archive or is not extracted, or when a runtime library of the engine is missing in the installer. Turn it on for the distributed builds, which must ship the OCR engine and the declared built-in model set (OPS-01, LANG-01, LANG-02)" OFF)
 option(PDF4QT_ENABLE_SCANNER "Build the scanning of Scan to PDF (WIA 2.0 on Windows, SANE on Linux - needs the header sane/sane.h)" ON)
 option(PDF4QT_SCANNER_REQUIRED "Release gate of the scanning: fail the configuration instead of a build without the scanning, when the header of SANE is not found or the system has no scanning" OFF)
+
+if(PDF4QT_READER_ONLY)
+    if(PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+        message(FATAL_ERROR "Select either PDF4QT_READER_ONLY or PDF4QT_BUILD_ONLY_CORE_LIBRARY.")
+    endif()
+    # Keep cached editor preferences intact when switching between profiles.
+    foreach(_feature OCR SCANNER SPEECH MCP PRINTER_PROPERTIES)
+        set(PDF4QT_ENABLE_${_feature} OFF)
+    endforeach()
+    set(PDF4QT_BUILD_EXTRAS OFF)
+    set(PDF4QT_INSTALL_INCLUDE OFF)
+    message(STATUS "Building the standalone PDF4QT reader")
+endif()
 
 set(PDF4QT_QT_ROOT "" CACHE PATH "Qt root directory")
 
@@ -62,12 +85,31 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(GNUInstallDirs)
 
+if(PDF4QT_UCRT64_ROOT)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles([[
+        #include <_mingw.h>
+        #if !defined(_UCRT) || !defined(__MINGW64__) || !defined(__x86_64__)
+        #error Expected a 64-bit MinGW-w64 compiler targeting UCRT
+        #endif
+        int main() { return 0; }
+    ]] PDF4QT_HAS_UCRT64)
+    if(NOT PDF4QT_HAS_UCRT64)
+        message(FATAL_ERROR "Use an x86_64 MinGW-w64 compiler built for UCRT and a fresh build directory.")
+    endif()
+endif()
+
 find_package(Qt6 REQUIRED COMPONENTS Core LinguistTools)
 
-if(PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+if(PDF4QT_READER_ONLY)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Xml PrintSupport Concurrent)
+elseif(PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Svg Xml Network)
 else()
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg Xml PrintSupport TextToSpeech Concurrent Network)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg Xml PrintSupport Concurrent Network)
+    if(PDF4QT_ENABLE_SPEECH)
+        find_package(Qt6 REQUIRED COMPONENTS TextToSpeech)
+    endif()
 endif()
 
 if(PDF4QT_BUILD_TESTS)
@@ -81,17 +123,32 @@ find_package(ZLIB REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(OpenJPEG CONFIG REQUIRED)
 find_package(JPEG REQUIRED)
-find_package(PNG REQUIRED)
+if(NOT PDF4QT_READER_ONLY)
+    find_package(PNG REQUIRED)
+endif()
 find_package(blend2d CONFIG REQUIRED)
 find_package(Clipper2 CONFIG REQUIRED)
 
 if(PDF4QT_ENABLE_OCR)
-    find_package(Tesseract CONFIG)
-    if(NOT Tesseract_FOUND)
-        if(PDF4QT_OCR_REQUIRED)
-            message(FATAL_ERROR "Tesseract was not found, but PDF4QT_OCR_REQUIRED is ON: the OCR support must be built. Install the tesseract package (vcpkg, the versions are pinned in vcpkg.json) or set PDF4QT_OCR_REQUIRED=OFF.")
+    find_package(Tesseract CONFIG QUIET)
+    set(_ocr_problem "")
+    if(NOT Tesseract_FOUND OR NOT TARGET Tesseract::libtesseract)
+        set(_ocr_problem "Install Tesseract with its CMake target Tesseract::libtesseract.")
+    else()
+        # MSYS2 exports the OpenMP dependency without importing its C++ target.
+        get_target_property(_tesseract_links Tesseract::libtesseract INTERFACE_LINK_LIBRARIES)
+        if(_tesseract_links MATCHES "OpenMP::OpenMP_CXX" AND NOT TARGET OpenMP::OpenMP_CXX)
+            find_package(OpenMP QUIET COMPONENTS CXX)
+            if(NOT TARGET OpenMP::OpenMP_CXX)
+                set(_ocr_problem "This Tesseract package requires OpenMP::OpenMP_CXX. Use a C++ compiler with OpenMP support or a Tesseract build without OpenMP.")
+            endif()
         endif()
-        message(WARNING "Tesseract was not found, OCR support is disabled. Install the tesseract package (vcpkg) or set PDF4QT_ENABLE_OCR=OFF.")
+    endif()
+    if(_ocr_problem)
+        if(PDF4QT_OCR_REQUIRED)
+            message(FATAL_ERROR "OCR is required. ${_ocr_problem} To omit OCR, set PDF4QT_ENABLE_OCR and PDF4QT_OCR_REQUIRED to OFF.")
+        endif()
+        message(WARNING "OCR disabled. ${_ocr_problem}")
         set(PDF4QT_ENABLE_OCR OFF)
     endif()
 elseif(PDF4QT_OCR_REQUIRED)
@@ -101,7 +158,25 @@ endif()
 # The scanning of Scan to PDF: the backend of the system, empty = the build cannot scan (the tool says so)
 set(PDF4QT_SCANNER_BACKEND "")
 if(PDF4QT_ENABLE_SCANNER AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    if(WIN32)
+    if(MINGW)
+        # Some MinGW-w64 releases provide wia.h but lack the WIA 2.0 transfer API.
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles([[
+            #include <windows.h>
+            #include <sti.h>
+            #include <wia.h>
+            #include <wrl/client.h>
+            int main()
+            {
+                Microsoft::WRL::ComPtr<IWiaTransfer> transfer;
+                static_assert(sizeof(IWiaAppErrorHandler) > 0);
+                return WIA_IPS_DOCUMENT_HANDLING_SELECT;
+            }
+        ]] PDF4QT_HAS_WIA_TRANSFER)
+        if(PDF4QT_HAS_WIA_TRANSFER)
+            set(PDF4QT_SCANNER_BACKEND "WIA")
+        endif()
+    elseif(WIN32)
         set(PDF4QT_SCANNER_BACKEND "WIA")
     elseif(UNIX AND NOT APPLE)
         find_path(SANE_INCLUDE_DIR sane/sane.h)
@@ -110,10 +185,15 @@ if(PDF4QT_ENABLE_SCANNER AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         endif()
     endif()
     if(NOT PDF4QT_SCANNER_BACKEND)
-        if(PDF4QT_SCANNER_REQUIRED)
-            message(FATAL_ERROR "The scanning cannot be built (the header sane/sane.h was not found, or the system has no scanning), but PDF4QT_SCANNER_REQUIRED is ON. Install the package libsane-dev or set PDF4QT_SCANNER_REQUIRED=OFF.")
+        if(MINGW)
+            set(PDF4QT_SCANNER_REASON "the Windows SDK lacks WIA 2.0 transfer or WRL support")
+        else()
+            set(PDF4QT_SCANNER_REASON "the header sane/sane.h was not found (package libsane-dev), or the system has no scanning")
         endif()
-        message(WARNING "The scanning of Scan to PDF is not built: the header sane/sane.h was not found (package libsane-dev), or the system has no scanning. Set PDF4QT_ENABLE_SCANNER=OFF to build without it.")
+        if(PDF4QT_SCANNER_REQUIRED)
+            message(FATAL_ERROR "Scan to PDF is required but ${PDF4QT_SCANNER_REASON}.")
+        endif()
+        message(WARNING "Scan to PDF is disabled because ${PDF4QT_SCANNER_REASON}. Set PDF4QT_ENABLE_SCANNER=OFF to build without it.")
     endif()
 elseif(PDF4QT_SCANNER_REQUIRED)
     message(FATAL_ERROR "PDF4QT_SCANNER_REQUIRED is ON, but the scanning is not built (PDF4QT_ENABLE_SCANNER=OFF or PDF4QT_BUILD_ONLY_CORE_LIBRARY=ON).")
@@ -267,8 +347,21 @@ endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrecompiledHeaders.cmake)
 
 if (MINGW)
-    add_compile_options("-Wa,-mbig-obj")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wa,-mbig-obj>")
 endif()
+
+function(pdf4qt_add_windows_manifest target manifest)
+    if(MSVC)
+        target_sources(${target} PRIVATE ${manifest})
+    elseif(MINGW)
+        # windres embeds the manifest before linking. Rebuild the resource when the XML changes.
+        set(PDF4QT_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/${manifest}")
+        set(resource "${CMAKE_CURRENT_BINARY_DIR}/${target}_manifest.rc")
+        configure_file("${PROJECT_SOURCE_DIR}/cmake/WindowsManifest.rc.in" "${resource}" @ONLY)
+        set_property(SOURCE "${resource}" PROPERTY OBJECT_DEPENDS "${PDF4QT_MANIFEST}")
+        target_sources(${target} PRIVATE "${resource}")
+    endif()
+endfunction()
 
 if (UNIX AND NOT APPLE AND CMAKE_COMPILER_IS_GNUCXX)
     set(LINUX_GCC ON)
@@ -345,6 +438,7 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
            OUTPUT_VARIABLE PDF4QT_LICENSES_RELATIVE_PATH)
 configure_file(config.h.cmake config.h)
 
+add_subdirectory(third_party/image-processing)
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are
@@ -355,6 +449,7 @@ add_subdirectory(Pdf4QtLibCore)
 set(PDF4QT_LICENSE_FILES
     Adobe_CMap_LICENSE.txt Adobe_Core14_AFM_license.txt Adobe_Glyph_List_LICENSE.txt AsmJit_LICENSE.txt
     Blend2D_LICENSE.txt
+    ImageProcessing_LICENSE.txt
     Brotli_LICENSE.txt bzip2_LICENSE.txt Clipper2_LICENSE.txt freetype_FTL.TXT
     Liberation_Fonts_LICENSE.txt libjpeg_README.txt libjpeg-turbo_LICENSE.txt libpng_LICENSE.txt
     LittleCMS_COPYING.txt Lucide_LICENSE.txt OpenJPEG_LICENSE.txt OpenSSL_license.txt Qt_LICENSE.txt
@@ -532,25 +627,44 @@ if(PDF4QT_INSTALL_INCLUDE)
             DESTINATION ${PDF4QT_INSTALL_INCLUDE_DIR}/Pdf4QtLibWidgets)
 endif()
 
-if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    add_subdirectory(Pdf4QtLibFluent)
-    add_subdirectory(Pdf4QtFluentGallery)
+if(PDF4QT_READER_ONLY)
     add_subdirectory(Pdf4QtLibWidgets)
-    add_subdirectory(Pdf4QtLibMcp)
-    # The speech synthesis of Create Audio Book (step 4 of phase 2, Q4.3; WAV only, owner 14. 11.)
-    add_subdirectory(Pdf4QtSpeech)
+    if(PDF4QT_BUILD_TESTS)
+        enable_testing()
+    endif()
+    add_subdirectory(Pdf4QtApp)
+elseif(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_subdirectory(Pdf4QtLibFluent)
+    if(PDF4QT_BUILD_EXTRAS)
+        add_subdirectory(Pdf4QtFluentGallery)
+    elseif(PDF4QT_BUILD_TESTS)
+        # The widget tests link the gallery's page objects.
+        add_subdirectory(Pdf4QtFluentGallery EXCLUDE_FROM_ALL)
+    endif()
+    add_subdirectory(Pdf4QtLibWidgets)
+    if(PDF4QT_ENABLE_MCP)
+        add_subdirectory(Pdf4QtLibMcp)
+    endif()
+    if(PDF4QT_ENABLE_SPEECH)
+        add_subdirectory(Pdf4QtSpeech)
+    endif()
     # The connection to the scanners of Scan to PDF
     add_subdirectory(Pdf4QtScanner)
     add_subdirectory(Pdf4QtLibApp)
     add_subdirectory(Pdf4QtApp)
-    add_subdirectory(Pdf4QtJbig2Viewer)
-    add_subdirectory(PdfExampleGenerator)
-    add_subdirectory(PdfTool)
-    add_subdirectory(AppIconGenerator)
-    add_subdirectory(WixInstaller)
+    if(PDF4QT_BUILD_EXTRAS OR PDF4QT_BUILD_TESTS)
+        # Command-line integration tests run PdfTool.
+        add_subdirectory(PdfTool)
+    endif()
+    if(PDF4QT_BUILD_EXTRAS)
+        add_subdirectory(Pdf4QtJbig2Viewer)
+        add_subdirectory(PdfExampleGenerator)
+        add_subdirectory(AppIconGenerator)
+        add_subdirectory(WixInstaller)
+    endif()
 endif()
 
-if(PDF4QT_BUILD_TESTS)
+if(PDF4QT_BUILD_TESTS AND NOT PDF4QT_READER_ONLY)
     enable_testing()
     add_subdirectory(UnitTests)
 endif()
@@ -567,7 +681,11 @@ set(PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_
 message("PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY})
 message("PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY})
 
-qt_add_translations(TARGETS PdfTool Pdf4QtApp
+set(_translation_targets Pdf4QtApp)
+if(TARGET PdfTool)
+    list(APPEND _translation_targets PdfTool)
+endif()
+qt_add_translations(TARGETS ${_translation_targets}
                     SOURCE_TARGETS ${i18n_targets}
                     MERGE_QT_TRANSLATIONS
                     LUPDATE_OPTIONS -no-obsolete
@@ -604,7 +722,15 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     install(FILES ${PDF4QT_QM_FILES}
             DESTINATION ${PDF4QT_INSTALL_TRANS_DIR})
 
-    if(WIN32)
+    # The editor's MSIX manifest and desktop files also register project file types.
+    if(PDF4QT_READER_ONLY)
+        if(UNIX)
+            install(FILES Desktop/Pdf4qtReader.desktop
+                    DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/applications RENAME io.github.JakubMelka.Pdf4qt.desktop)
+            install(FILES Desktop/128x128/io.github.JakubMelka.Pdf4qt.png
+                    DESTINATION ${PDF4QT_INSTALL_SHARE_DIR}/icons/hicolor/128x128/apps)
+        endif()
+    elseif(WIN32)
         # The manifest and the pictures of the MSIX package (the MSI and the ZIP leave them out)
         foreach(PDF4QT_ICON_SIZE 44x44 50x50 150x150)
             install(FILES Desktop/${PDF4QT_ICON_SIZE}/io.github.JakubMelka.Pdf4qt.png
@@ -629,7 +755,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
 
 endif()
 
-if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+if(MINGW AND PDF4QT_UCRT64_ROOT AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    include(cmake/UCRT64Deploy.cmake)
+elseif(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     install(DIRECTORY ${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/
         RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/
         FILES_MATCHING
@@ -645,10 +773,14 @@ if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     endif()
 
     if(PDF4QT_INSTALL_QT_DEPENDENCIES)
+        set(_qt_runtime_modules "Qt6Core|Qt6Gui|Qt6PrintSupport|Qt6Svg|Qt6Widgets|Qt6Xml|Qt6Network")
+        if(PDF4QT_ENABLE_SPEECH)
+            string(APPEND _qt_runtime_modules "|Qt6TextToSpeech|Qt6Multimedia")
+        endif()
         install(DIRECTORY ${PDF4QT_QT_ROOT}/bin/
             RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/
             FILES_MATCHING
-            REGEX "(Qt6Core|Qt6Gui|Qt6PrintSupport|Qt6Svg|Qt6TextToSpeech|Qt6Widgets|Qt6Xml|Qt6Multimedia|Qt6Network)\\..*"
+            REGEX "(${_qt_runtime_modules})\\..*"
             PATTERN "Debug" EXCLUDE
             PATTERN "*.pdb" EXCLUDE
         )
@@ -701,17 +833,19 @@ if(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             PATTERN "*.pdb" EXCLUDE
         )
 
-        # The engine mock of the tests of Qt says nothing, but the settings would offer it
-        install(DIRECTORY ${PDF4QT_QT_ROOT}/plugins/texttospeech/
-            RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/texttospeech/
-            FILES_MATCHING
-            PATTERN "*.dll"
-            PATTERN "*.so"
-            PATTERN "*.dylib"
-            PATTERN "*qtexttospeech_mock*" EXCLUDE
-            REGEX "d\\..*" EXCLUDE
-            PATTERN "*.pdb" EXCLUDE
-        )
+        if(PDF4QT_ENABLE_SPEECH)
+            # The engine mock of the tests of Qt says nothing, but the settings would offer it
+            install(DIRECTORY ${PDF4QT_QT_ROOT}/plugins/texttospeech/
+                RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/texttospeech/
+                FILES_MATCHING
+                PATTERN "*.dll"
+                PATTERN "*.so"
+                PATTERN "*.dylib"
+                PATTERN "*qtexttospeech_mock*" EXCLUDE
+                REGEX "d\\..*" EXCLUDE
+                PATTERN "*.pdb" EXCLUDE
+            )
+        endif()
     endif()
 
     if(WIN32 AND MSVC AND PDF4QT_INSTALL_MSVC_REDISTRIBUTABLE)

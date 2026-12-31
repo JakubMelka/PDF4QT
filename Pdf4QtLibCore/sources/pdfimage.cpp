@@ -1,3 +1,4 @@
+// pdfimage.cpp | Pdf4QtLibCore/sources/pdfimage.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,6 +32,7 @@
 #include "pdfjbig2encoder.h"
 #include "pdfstreamfilters.h"
 #include "pdfimageconversion.h"
+#include "pdfimagescaling.h"
 
 #include <openjpeg.h>
 #include <jpeglib.h>
@@ -40,6 +42,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
+#include <QScopeGuard>
 #include <QString>
 #include <cstdint>
 
@@ -66,22 +69,6 @@ struct PreparedImageData
 static int clampThreshold(int threshold)
 {
     return std::clamp(threshold, 0, 255);
-}
-
-static Qt::TransformationMode getTransformationMode(PDFImage::ResampleFilter filter)
-{
-    switch (filter)
-    {
-        case PDFImage::ResampleFilter::Nearest:
-            return Qt::FastTransformation;
-
-        case PDFImage::ResampleFilter::Bilinear:
-        case PDFImage::ResampleFilter::Bicubic:
-        case PDFImage::ResampleFilter::Lanczos:
-            return Qt::SmoothTransformation;
-    }
-
-    return Qt::SmoothTransformation;
 }
 
 static QImage normalizeImageToArgb32(const QImage& source,
@@ -146,12 +133,7 @@ static PreparedImageData prepareImageData(const QImage& source,
         throw PDFException(PDFTranslationContext::tr("Cannot encode empty image."));
     }
 
-    QImage working = source;
-    if (options.targetSize.isValid() && !options.targetSize.isEmpty() && options.targetSize != working.size())
-    {
-        working = source.scaled(options.targetSize, Qt::IgnoreAspectRatio, getTransformationMode(options.resampleFilter));
-    }
-
+    const QImage working = PDFImage::resizeForEncoding(source, options.targetSize, options.resampleFilter);
     if (working.width() <= 0 || working.height() <= 0)
     {
         throw PDFException(PDFTranslationContext::tr("Invalid target size for image encoding."));
@@ -163,7 +145,7 @@ static PreparedImageData prepareImageData(const QImage& source,
         // Preserve the most specific source representation we can infer from
         // QImage itself. Monochrome inputs should remain 1-bit instead of being
         // widened to 8-bit grayscale during a round-trip encode.
-        if (working.format() == QImage::Format_Mono || working.format() == QImage::Format_MonoLSB)
+        if (source.format() == QImage::Format_Mono || source.format() == QImage::Format_MonoLSB)
         {
             resolvedMode = PDFImage::ImageColorMode::Monochrome;
         }
@@ -800,8 +782,7 @@ public:
     static constexpr JOCTET END_OF_IMAGE[2] = { 0xFF, JPEG_EOI };
 
     /// Checks the size of the decoded image by output_width, output_height and output_components
-    /// of \p codec (computed in 64 bits). A size of zero or above the limits destroys \p codec and
-    /// throws PDFException.
+    /// of \p codec (computed in 64 bits). A size of zero or above the limits throws PDFException.
     static void checkDecodedSize(jpeg_decompress_struct* codec);
 
     /// Computes the bytes of a row (\p bitsPerPixel bits per pixel, the row padded to whole bytes)
@@ -972,7 +953,6 @@ void PDFImageHelper::checkDecodedSize(jpeg_decompress_struct* codec)
 
     if (!error.isEmpty())
     {
-        jpeg_destroy_decompress(codec);
         throw PDFException(error);
     }
 }
@@ -983,6 +963,17 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                                bool isSoftMask,
                                RenderingIntent renderingIntent,
                                PDFRenderErrorReporter* errorReporter)
+{
+    return createImage(document, stream, std::move(colorSpace), isSoftMask, renderingIntent, errorReporter, nullptr);
+}
+
+PDFImage PDFImage::createImage(const PDFDocument* document,
+                               const PDFStream* stream,
+                               PDFColorSpacePointer colorSpace,
+                               bool isSoftMask,
+                               RenderingIntent renderingIntent,
+                               PDFRenderErrorReporter* errorReporter,
+                               const PDFOperationControl* control)
 {
     PDFImage image;
     image.m_colorSpace = colorSpace;
@@ -1185,7 +1176,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         // Fix issue, that image doesn't start with FFD8 (start of image marker). If this
         // occurs, try to find sequence FFD8, and if we can find it, then advance the buffer.
         source.startByte = qMax(content.indexOf("\xFF\xD8"), 0);
-        if (source.startByte > 0)
+        if (source.startByte > 0 && errorReporter)
         {
             errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. %1 bytes skipped.").arg(source.startByte));
         }
@@ -1195,7 +1186,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             char buffer[JMSG_LENGTH_MAX] = { };
             (ptr->err->format_message)(ptr, buffer);
 
-            jpeg_destroy(ptr);
             throw PDFException(PDFTranslationContext::tr("Error reading JPEG (DCT) image: %1.").arg(QString::fromLatin1(buffer)));
         };
 
@@ -1242,6 +1232,9 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         errorManager.error_exit = errorMethod;
         codec.err = &errorManager;
 
+        // Also release libjpeg's working storage if the output allocation or
+        // a diagnostic throws. The codec is zero-initialized before creation.
+        const auto destroyCodec = qScopeGuard([&codec]() { jpeg_destroy_decompress(&codec); });
         jpeg_create_decompress(&codec);
         codec.src = reinterpret_cast<jpeg_source_mgr*>(&source);
 
@@ -1279,28 +1272,54 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             // before jpeg_start_decompress allocates its working memory, and again as it started
             jpeg_calc_output_dimensions(&codec);
             PDFImageHelper::checkDecodedSize(&codec);
+            // Only reduce unmasked photos. Color keys and masks must still
+            // match their original samples. Check the full dimensions above
+            // even when only a temporary preview was requested.
+            const auto* preview = dynamic_cast<const PDFImagePreview*>(control);
+            if (preview && !isSoftMask && maskingType == PDFImageData::MaskingType::None &&
+                (codec.num_components == 3 || codec.num_components == 4))
+            {
+                const unsigned int longest = std::max(codec.image_width, codec.image_height);
+                codec.scale_num = 1;
+                codec.scale_denom = 1;
+                while (codec.scale_denom < 8 && longest / (2 * codec.scale_denom) >= unsigned(preview->m_minimumEdge))
+                {
+                    codec.scale_denom *= 2;
+                }
+                if (codec.scale_denom > 1)
+                {
+                    preview->m_reduced.store(true, std::memory_order_relaxed);
+                    jpeg_calc_output_dimensions(&codec);
+                    PDFImageHelper::checkDecodedSize(&codec);
+                }
+            }
             jpeg_start_decompress(&codec);
             PDFImageHelper::checkDecodedSize(&codec);
 
             // Below the limits a row fits into JDIMENSION and the buffer into qsizetype
             const qsizetype rowStride = qsizetype(codec.output_width) * qsizetype(codec.output_components);
-            JSAMPARRAY samples = codec.mem->alloc_sarray(reinterpret_cast<j_common_ptr>(&codec), JPOOL_IMAGE, JDIMENSION(rowStride), 1);
-
             const unsigned int width = codec.output_width;
             const unsigned int height = codec.output_height;
             const unsigned int components = codec.output_components;
-            const unsigned int bitsPerComponent =  8;
-            QByteArray buffer(rowStride * qsizetype(height), 0);
+            const unsigned int bitsPerComponent = 8;
+            QByteArray buffer(rowStride * qsizetype(height), Qt::Uninitialized);
+            JSAMPROW samples = reinterpret_cast<JSAMPROW>(buffer.data());
 
             for (qsizetype row = 0; row < qsizetype(height); ++row)
             {
-                // No row only if libjpeg suspended, which the source never lets it do; the loop
-                // ends then too, and jpeg_finish_decompress refuses the image (too few scanlines)
-                if (jpeg_read_scanlines(&codec, samples, 1) != 1)
+                if ((row % 32) == 0 && PDFOperationControl::isOperationCanceled(control))
                 {
-                    break;
+                    // The caller discards the canceled operation. Do not
+                    // publish a partially decoded image or finish its rows.
+                    return PDFImage();
                 }
-                std::memcpy(buffer.data() + row * rowStride, samples[0], size_t(rowStride));
+                // Decode directly into the final buffer. The source never
+                // suspends, so no incomplete row may reach the color converter.
+                if (jpeg_read_scanlines(&codec, &samples, 1) != 1)
+                {
+                    throw PDFException(PDFTranslationContext::tr("The JPEG decoder did not return a scan line."));
+                }
+                samples += rowStride;
             }
 
             jpeg_finish_decompress(&codec);
@@ -1311,8 +1330,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. The data end before the end of image marker."));
             }
         }
-
-        jpeg_destroy_decompress(&codec);
     }
     else if (imageFilterName == "JPXDecode")
     {
@@ -1355,10 +1372,18 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 continue;
             }
 
+            std::unique_ptr<opj_codec_t, decltype(&opj_destroy_codec)> codecOwner(codec, &opj_destroy_codec);
             opj_set_warning_handler(codec, warningCallback, &imageData);
             opj_set_error_handler(codec, errorCallback, &imageData);
 
-            opj_stream_t* opjStream = opj_stream_create(content.size(), OPJ_TRUE);
+            // The input already lives in content. Bound the extra working
+            // buffer even when the compressed image spans the whole page.
+            opj_stream_t* opjStream = opj_stream_create(std::min<OPJ_SIZE_T>(content.size(), OPJ_J2K_STREAM_CHUNK_SIZE), OPJ_TRUE);
+            if (!opjStream)
+            {
+                throw PDFException(PDFTranslationContext::tr("There is not enough memory to decode the image."));
+            }
+            std::unique_ptr<opj_stream_t, decltype(&opj_stream_destroy)> streamOwner(opjStream, &opj_stream_destroy);
             opj_stream_set_user_data(opjStream, &imageData, nullptr);
             opj_stream_set_user_data_length(opjStream, content.size());
             opj_stream_set_read_function(opjStream, &PDFJPEG2000ImageData::read);
@@ -1370,6 +1395,13 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             imageData.errors.clear();
 
             opj_image_t* jpegImage = nullptr;
+            const auto destroyImage = qScopeGuard([&jpegImage]()
+            {
+                if (jpegImage)
+                {
+                    opj_image_destroy(jpegImage);
+                }
+            });
             bool isSizeRefused = false;
 
             // Setup the decoder
@@ -1400,18 +1432,14 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 }
             }
 
-            opj_stream_destroy(opjStream);
-            opj_destroy_codec(codec);
-
-            opjStream = nullptr;
-            codec = nullptr;
+            streamOwner.reset();
+            codecOwner.reset();
 
             if (jpegImage && isSizeRefused)
             {
                 // Nothing was decoded, the error is in the list. The header was read, so the format is
                 // recognized: no other format reads it (a codestream begins with SOC, a JP2 file with
                 // its signature box)
-                opj_image_destroy(jpegImage);
                 break;
             }
 
@@ -1507,11 +1535,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     isRefused = true;
                 }
 
-                if (isRefused)
-                {
-                    valid = false;
-                }
-                else if (valid)
+                if (valid && !isRefused)
                 {
                     const size_t colorSpaceComponentCount = image.m_colorSpace->getColorComponentCount();
                     const bool hasAlphaChannel = !alphaComponents.empty();
@@ -1579,7 +1603,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         (isAlphaUsed && !PDFImageHelper::computeDataSize(w, h, bitsPerComponent, alphaRowBytes, alphaDataBytes)))
                     {
                         imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("JPEG 2000 image is too large (%1 x %2 pixels, %3 components).").arg(w).arg(h).arg(componentCount)));
-                        valid = false;
                     }
                     else
                     {
@@ -1605,11 +1628,10 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         }
 
                         image.m_imageData = PDFImageData(components, bitsPerComponent, w, h, static_cast<unsigned int>(rowBytes), maskingType, qMove(imageDataBuffer), qMove(mask), qMove(decode), qMove(matte));
-                        valid = image.m_imageData.isValid();
 
                         // Handle the alpha channel buffer - create soft mask. If SMaskInData equals to 1, then alpha channel is used.
                         // If SMaskInData equals to 2, then premultiplied alpha channel is used.
-                        if (valid && isAlphaUsed)
+                        if (image.m_imageData.isValid() && isAlphaUsed)
                         {
                             const qsizetype alphaStride = qsizetype(alphaRowBytes);
                             QByteArray alphaDataBuffer(qsizetype(alphaDataBytes), 0);
@@ -1633,13 +1655,11 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                         }
                     }
                 }
-                else
+                else if (!isRefused)
                 {
-                    // Easiest way is to just add errors to the error list
+                    // A refusal already has a specific error.
                     imageData.errors.push_back(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Incompatible color components for JPEG 2000 image.")));
                 }
-
-                opj_image_destroy(jpegImage);
 
                 // The image is decoded or refused. The header was read, so the format is recognized: no
                 // other format reads it (a codestream begins with SOC, a JP2 file with its signature box)
@@ -1657,7 +1677,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 {
                     throw PDFRendererException(error.type, message);
                 }
-                else
+                else if (errorReporter)
                 {
                     errorReporter->reportRenderError(error.type, message);
                 }
@@ -1839,6 +1859,34 @@ bool PDFImage::isDeviceRGBShownExactly(const PDFCMS* cms)
         }
     }
     return true;
+}
+
+QImage PDFImage::resizeForEncoding(const QImage& image, QSize targetSize, ResampleFilter filter)
+{
+    if (targetSize.isEmpty() || targetSize == image.size())
+    {
+        return image;
+    }
+
+    using Filter = PDFImageScaling::Filter;
+    Filter selected = Filter::Auto;
+    switch (filter)
+    {
+        case ResampleFilter::Bicubic:
+            selected = Filter::CatmullRom;
+            break;
+        case ResampleFilter::Lanczos:
+            selected = Filter::Lanczos3;
+            break;
+        case ResampleFilter::Area:
+            selected = Filter::Area;
+            break;
+        case ResampleFilter::Nearest:
+        case ResampleFilter::Bilinear:
+        case ResampleFilter::Auto:
+            break;
+    }
+    return PDFImageScaling::resize(image, targetSize, selected);
 }
 
 PDFStream PDFImage::createStreamFromImage(const QImage& image,
@@ -2047,6 +2095,28 @@ QImage PDFImage::getImage(const PDFCMS* cms,
 
 bool PDFImage::canBeConvertedToMonochromatic(const QImage& image)
 {
+    // These are the native outputs of the color-space converters. A photo
+    // usually fails the test on its first pixel. Do not allocate and convert
+    // a full ARGB copy just to inspect it.
+    const auto format = image.format();
+    if (format == QImage::Format_RGB888 || format == QImage::Format_RGBA8888 || format == QImage::Format_RGBA8888_Premultiplied)
+    {
+        const int bytesPerPixel = format == QImage::Format_RGB888 ? 3 : 4;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            const uchar* pixel = image.constScanLine(y);
+            for (int x = 0; x < image.width(); ++x, pixel += bytesPerPixel)
+            {
+                if ((pixel[0] != 0 && pixel[0] != 255) || pixel[1] != pixel[0] || pixel[2] != pixel[0] ||
+                    (bytesPerPixel == 4 && pixel[3] != 255))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     if (image.format() == QImage::Format_Grayscale8)
     {
         // Gray samples are always opaque
@@ -2066,6 +2136,10 @@ bool PDFImage::canBeConvertedToMonochromatic(const QImage& image)
 
     // The conversion does not copy the image, if it is already in the format
     const QImage argb = image.convertToFormat(QImage::Format_ARGB32);
+    if (argb.isNull())
+    {
+        return false;
+    }
     constexpr QRgb black = 0xFF000000;
     constexpr QRgb white = 0xFFFFFFFF;
     for (int y = 0; y < argb.height(); ++y)

@@ -39,7 +39,9 @@
 #include "pdfappdocumentproperties.h"
 #include "pdfappdocumentsearch.h"
 #include "pdfappdocumentsignatures.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappdocumentspeech.h"
+#endif
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfapphomedialogs.h"
@@ -51,7 +53,9 @@
 #include "pdfappsettingspage.h"
 #include "pdfappsettingssection.h"
 #include "pdfappsettingssection_security.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappsettingssection_speech.h"
+#endif
 #include "pdfappundostack.h"
 #include "pdfdatabasenotifier.h"
 #include "pdfdatabasestatement.h"
@@ -91,6 +95,7 @@
 
 /// Speech engine of the tests: it records the said texts, the test ends a text
 /// by finish() (no real engine offscreen and under the sanitizers)
+#ifndef PDF4QT_NO_SPEECH
 class SettingsFakeSpeechEngine : public pdf::PDFAppSpeechEngine
 {
 public:
@@ -217,6 +222,7 @@ bool SettingsFakeSpeechEngine::s_isBroken = false;
 pdf::PDFAppSpeechEngine::State SettingsFakeSpeechEngine::s_initialState = pdf::PDFAppSpeechEngine::State::Ready;
 int SettingsFakeSpeechEngine::s_created = 0;
 int SettingsFakeSpeechEngine::s_alive = 0;
+#endif
 
 /// Thread writing a trusted certificate by its own connection (another instance)
 class CertificateWriterThread : public QThread
@@ -276,6 +282,15 @@ class EditingTestHelper
 {
 public:
     EditingTestHelper() = delete;
+
+    static QStringList sections()
+    {
+        QStringList ids = { QStringLiteral("editing"), QStringLiteral("security") };
+#ifndef PDF4QT_NO_SPEECH
+        ids.append(QStringLiteral("speech"));
+#endif
+        return ids;
+    }
 
     static pdf::PDFAppDocumentTab* openReady(pdftest::AppSettingsFixture& fixture, const QString& filePath)
     {
@@ -406,10 +421,12 @@ public:
         return page ? qobject_cast<pdf::PDFAppSecuritySettingsSection*>(page->getSection()) : nullptr;
     }
 
+#ifndef PDF4QT_NO_SPEECH
     static pdf::PDFAppSpeechSettingsSection* speechSection(pdf::PDFAppSettingsPage* page)
     {
         return page ? qobject_cast<pdf::PDFAppSpeechSettingsSection*>(page->getSection()) : nullptr;
     }
+#endif
 
     static pdf::PDFAppCertificateTable* table(pdf::PDFAppSettingsPage* page)
     {
@@ -558,12 +575,14 @@ private Q_SLOTS:
     void certificateTableOtherInstance();
     void certificateTableWorkerAfterPageGone();
     void certificateTableGeometry();
+#ifndef PDF4QT_NO_SPEECH
     void speechEnginesAndVoices();
     void speechEngineAsynchronous();
     void speechEngineError();
     void speechSameAsPanel();
     void playSample();
     void speechSectionRetiredAlone();
+#endif
     void hostileStoredValues();
     void otherInstanceChange();
     void restoreDefaults();
@@ -588,17 +607,21 @@ void AppSettingsEditingTest::init()
 {
     // Fake engines everywhere (the section and the documents), two certificates of
     // the system store, the engines of the tests
+#ifndef PDF4QT_NO_SPEECH
     SettingsFakeSpeechEngine::s_isBroken = false;
     SettingsFakeSpeechEngine::s_initialState = pdf::PDFAppSpeechEngine::State::Ready;
     pdf::PDFAppSpeechEngine::setFactory(&SettingsFakeSpeechEngine::create);
     pdf::PDFAppSpeechSettingsSection::setEngineListProvider(&EditingTestHelper::engines);
+#endif
     pdf::PDFAppCertificateTable::setSystemCertificatesProvider(&EditingTestHelper::systemCertificates);
 }
 
 void AppSettingsEditingTest::cleanup()
 {
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechEngine::setFactory(nullptr);
     pdf::PDFAppSpeechSettingsSection::setEngineListProvider(nullptr);
+#endif
     pdf::PDFAppCertificateTable::setSystemCertificatesProvider(nullptr);
     EditingTestHelper::openSystemStoreGate();
     pdf::PDFAppDocumentActionHandler::setLaunchHandler(nullptr);
@@ -610,7 +633,7 @@ void AppSettingsEditingTest::sectionsSmoke()
 {
     // Every section of the package opens with its rows of the definitions
     pdftest::AppSettingsFixture fixture;
-    for (const QString& sectionId : { QStringLiteral("editing"), QStringLiteral("security"), QStringLiteral("speech") })
+    for (const QString& sectionId : EditingTestHelper::sections())
     {
         pdf::PDFAppSettingsPage* page = fixture.openSettings(sectionId);
         QVERIFY2(page, qPrintable(sectionId));
@@ -634,12 +657,14 @@ void AppSettingsEditingTest::sectionsSmoke()
     pdf::PDFAppSettingsPage* page = fixture.openSettings(QStringLiteral("security"));
     QVERIFY(EditingTestHelper::table(page));
     QVERIFY(page->getSection()->findGroup(pdf::PDFAppSecuritySettingsSection::getCertificatesGroupKey()));
+#ifndef PDF4QT_NO_SPEECH
     page = fixture.openSettings(QStringLiteral("speech"));
     pdf::PDFAppSpeechSettingsSection* speech = EditingTestHelper::speechSection(page);
     QVERIFY(speech);
     QVERIFY(speech->getEngineComboBox() && speech->getLocaleComboBox() && speech->getVoiceComboBox());
     QCOMPARE(speech->getPlayButton()->text(), QStringLiteral("Play sample"));
     QCOMPARE(page->findRow(QStringLiteral("preview"))->getDescription(), QStringLiteral("Hear the current voice and settings"));
+#endif
 }
 
 void AppSettingsEditingTest::editingRowsWriteAndApply()
@@ -1248,6 +1273,7 @@ void AppSettingsEditingTest::certificateTableGeometry()
     QCOMPARE(table->getStatusLabel()->mapTo(card, QPoint(0, 0)).x(), 1 + 8 + 10);
 }
 
+#ifndef PDF4QT_NO_SPEECH
 void AppSettingsEditingTest::speechEnginesAndVoices()
 {
     pdftest::AppSettingsFixture fixture;
@@ -1536,6 +1562,7 @@ void AppSettingsEditingTest::speechSectionRetiredAlone()
     QVERIFY(!section);
     QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::speechVoice()), QStringLiteral("Guy"));
 }
+#endif
 
 void AppSettingsEditingTest::hostileStoredValues()
 {
@@ -1559,6 +1586,7 @@ void AppSettingsEditingTest::hostileStoredValues()
     QVERIFY(EditingTestHelper::waitForTable(table));
     QCOMPARE(table->getModel()->getCount(pdf::PDFAppCertificateEntry::Type::System), 2);
 
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(fixture.openSettings(QStringLiteral("speech")));
     QVERIFY(section);
     QTRY_VERIFY(section->getEngine());
@@ -1568,6 +1596,7 @@ void AppSettingsEditingTest::hostileStoredValues()
     QVERIFY(voice.endsWith(QStringLiteral("(not available)")));
     QVERIFY(!voice.contains(QChar(0x202E)) && !voice.contains(QChar(0x0007)));
     QCOMPARE(fixture.findRow(QStringLiteral("volume"))->getControl()->getShownValue().toDouble(), 1.0);
+#endif
 
     // A document applies the defaults of the hostile limits
     pdf::PDFAppDocumentTab* tab = fixture.openDocument();
@@ -1590,6 +1619,7 @@ void AppSettingsEditingTest::otherInstanceChange()
     QVERIFY(fixture.writeFromOtherConnection(pdf::PDFSettingKeys::annotationsAuthorMode(), pdf::PDFSettingValues::authorModeCustomName()));
     QTRY_VERIFY(fixture.findRow(QStringLiteral("custom-author-name"))->getControlWrap()->isEnabled());
 
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(fixture.openSettings(QStringLiteral("speech")));
     QVERIFY(section);
     QTRY_VERIFY(section->getEngine());
@@ -1602,6 +1632,7 @@ void AppSettingsEditingTest::otherInstanceChange()
     QTRY_COMPARE(SettingsFakeSpeechEngine::s_last->rate, 0.5);
     QVERIFY(fixture.writeFromOtherConnection(pdf::PDFSettingKeys::speechEngine(), QVariant()));
     QTRY_COMPARE(section->getEngineComboBox()->currentIndex(), 0);
+#endif
 
     pdf::PDFAppCertificateTable* table = EditingTestHelper::table(fixture.openSettings(QStringLiteral("security")));
     QVERIFY(EditingTestHelper::waitForTable(table));
@@ -1652,6 +1683,7 @@ void AppSettingsEditingTest::restoreDefaults()
         QVERIFY(!text.contains(QStringLiteral("%")));
     }
 
+#ifndef PDF4QT_NO_SPEECH
     // Speech: the names of the engine and the locale, a new engine after the restore
     QVERIFY(!fixture.settings().setValue(pdf::PDFSettingKeys::speechEngine(), QStringLiteral("sapi")).isError());
     QVERIFY(!fixture.settings().setValue(pdf::PDFSettingKeys::speechLocale(), QStringLiteral("de_DE")).isError());
@@ -1673,6 +1705,7 @@ void AppSettingsEditingTest::restoreDefaults()
     QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::speechEngine()), QString());
     QTRY_COMPARE(SettingsFakeSpeechEngine::s_last->engineName, QString());
     QCOMPARE(section->getEngineComboBox()->currentIndex(), 0);
+#endif
 }
 
 void AppSettingsEditingTest::searchAndAnchors()
@@ -1687,8 +1720,10 @@ void AppSettingsEditingTest::searchAndAnchors()
     QVERIFY(!page->getSection()->findAnchorWidget(QStringLiteral("unknown")));
 
     // The rows of the package by their anchors
+#ifndef PDF4QT_NO_SPEECH
     page = fixture.openSettings(QStringLiteral("speech"), QStringLiteral("voice-synthesizer"));
     QVERIFY(page->findRow(QStringLiteral("voice-synthesizer"))->isHighlighted());
+#endif
     page = fixture.openSettings(QStringLiteral("editing"), QStringLiteral("maximum-redo-steps"));
     QVERIFY(page->findRow(QStringLiteral("maximum-redo-steps"))->isHighlighted());
 
@@ -1709,6 +1744,7 @@ void AppSettingsEditingTest::searchAndAnchors()
     page = fixture.openFilter(QStringLiteral("aatl"));
     QVERIFY(page->getEmptyState()->isHidden());
 
+#ifndef PDF4QT_NO_SPEECH
     page = fixture.openFilter(QStringLiteral("play sample"));
     QVERIFY(page->findRow(QStringLiteral("preview")) && !page->findRow(QStringLiteral("preview"))->isHidden());
     QVERIFY(page->findRow(QStringLiteral("allow-uri-link-launch"))->isHidden());
@@ -1716,6 +1752,7 @@ void AppSettingsEditingTest::searchAndAnchors()
     page = fixture.openFilter(QStringLiteral("synthesizer"));
     QVERIFY(!page->findRow(QStringLiteral("voice-synthesizer"))->isHidden());
     QVERIFY(page->findRow(QStringLiteral("rate"))->isHidden());
+#endif
 
     page = fixture.openFilter(QStringLiteral("redo"));
     QVERIFY(!page->findRow(QStringLiteral("maximum-redo-steps"))->isHidden());
@@ -1784,6 +1821,7 @@ void AppSettingsEditingTest::deletionMatrix()
         fixture.settle();
     }
 
+#ifndef PDF4QT_NO_SPEECH
     // A choice of a combo box written by the event loop, the page gone before it
     {
         pdftest::AppSettingsFixture fixture;
@@ -1827,13 +1865,14 @@ void AppSettingsEditingTest::deletionMatrix()
         section->commitPendingValues();
         fixture.navigate(QStringLiteral("/home"));
     }
+#endif
 
     // The context closed before the page
     {
         pdftest::AppSettingsFixture fixture;
         QVERIFY(fixture.openSettings(QStringLiteral("security")));
         fixture.context->close();
-        fixture.navigate(QStringLiteral("/settings/speech"));
+        fixture.navigate(QStringLiteral("/settings/editing"));
         pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
         fixture.settle();
     }
@@ -1841,6 +1880,7 @@ void AppSettingsEditingTest::deletionMatrix()
 
 void AppSettingsEditingTest::deleteFromOwnSignals()
 {
+#ifndef PDF4QT_NO_SPEECH
     // The window deleted synchronously from the status message of a refused write
     // of a combo box (written from the event loop)
     {
@@ -1887,6 +1927,7 @@ void AppSettingsEditingTest::deleteFromOwnSignals()
         fixture.settle();
         QVERIFY(!fixture.window);
     }
+#endif
 
     // The window deleted from the end of the confirmation of Remove (later: the
     // dialog is its child); the certificate is removed before it goes
@@ -1958,7 +1999,7 @@ void AppSettingsEditingTest::themesAndScales()
         fixture.settle();
         pdf::PDFThemeManager::getInstance()->setScheme(scheme);
         QCOMPARE(pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BgSurface).lightness() < 128, isDark);
-        for (const QString& sectionId : { QStringLiteral("editing"), QStringLiteral("security"), QStringLiteral("speech") })
+        for (const QString& sectionId : EditingTestHelper::sections())
         {
             pdf::PDFAppSettingsPage* page = fixture.openSettings(sectionId);
             QVERIFY(page);
@@ -1967,11 +2008,13 @@ void AppSettingsEditingTest::themesAndScales()
                 QVERIFY(EditingTestHelper::waitForTable(table));
                 EditingTestHelper::clickRow(table->getView(), 0);
             }
+#ifndef PDF4QT_NO_SPEECH
             if (pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(page))
             {
                 QTRY_VERIFY(section->getEngine());
                 section->playSample();
             }
+#endif
             for (qreal ratio : { 1.0, 1.5, 2.0 })
             {
                 const QImage image = EditingTestHelper::render(page, ratio);
@@ -2020,6 +2063,7 @@ void AppSettingsEditingTest::rightToLeft()
         QCOMPARE(EditingTestHelper::countLeakPixels(EditingTestHelper::render(page, 1.0)), 0);
         fixture.screenshot(QStringLiteral("settings-security-rtl"));
 
+#ifndef PDF4QT_NO_SPEECH
         page = fixture.openSettings(QStringLiteral("speech"));
         pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(page);
         QTRY_VERIFY(section->getEngine());
@@ -2027,6 +2071,7 @@ void AppSettingsEditingTest::rightToLeft()
         QVERIFY(preview->getControlWrap()->x() < preview->getTitleLabel()->mapTo(preview, QPoint(0, 0)).x());
         QCOMPARE(EditingTestHelper::countLeakPixels(EditingTestHelper::render(page, 1.0)), 0);
         fixture.screenshot(QStringLiteral("settings-speech-rtl"));
+#endif
     }
     QApplication::setLayoutDirection(Qt::LeftToRight);
 }
@@ -2035,7 +2080,7 @@ void AppSettingsEditingTest::minimalWindow()
 {
     pdftest::AppSettingsFixture fixture(QSize(720, 480));
     QVERIFY(!pdf::PDFTrustedCertificateRepository(fixture.context->getDatabase()).addCertificate(EditingTestHelper::certificate(0)).isError());
-    for (const QString& sectionId : { QStringLiteral("editing"), QStringLiteral("security"), QStringLiteral("speech") })
+    for (const QString& sectionId : EditingTestHelper::sections())
     {
         pdf::PDFAppSettingsPage* page = fixture.openSettings(sectionId);
         QVERIFY(page);
@@ -2093,6 +2138,7 @@ void AppSettingsEditingTest::keyboardAndAccessibility()
     fixture.settle();
     QVERIFY(!table->getRemoveDialog());
 
+#ifndef PDF4QT_NO_SPEECH
     // The combo boxes of the speech have the names of their rows, Space plays the sample
     pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(fixture.openSettings(QStringLiteral("speech")));
     QTRY_VERIFY(section->getEngine());
@@ -2105,6 +2151,7 @@ void AppSettingsEditingTest::keyboardAndAccessibility()
     QTest::keyClick(section->getPlayButton(), Qt::Key_Space);
     fixture.settle();
     QVERIFY(section->isPlaying());
+#endif
 }
 
 void AppSettingsEditingTest::languageChange()
@@ -2129,6 +2176,7 @@ void AppSettingsEditingTest::languageChange()
     QCoreApplication::removeTranslator(&translator);
     fixture.settle();
 
+#ifndef PDF4QT_NO_SPEECH
     page = fixture.openSettings(QStringLiteral("speech"));
     QCoreApplication::installTranslator(&translator);
     fixture.settle();
@@ -2139,6 +2187,7 @@ void AppSettingsEditingTest::languageChange()
     QCOMPARE(section->getEngineComboBox()->count(), 4);
     QCoreApplication::removeTranslator(&translator);
     fixture.settle();
+#endif
 }
 
 void AppSettingsEditingTest::screenshots()
@@ -2174,12 +2223,14 @@ void AppSettingsEditingTest::screenshots()
         table->getRemoveDialog()->reject();
         fixture.settle();
 
+#ifndef PDF4QT_NO_SPEECH
         pdf::PDFAppSpeechSettingsSection* section = EditingTestHelper::speechSection(fixture.openSettings(QStringLiteral("speech")));
         QTRY_VERIFY(section->getEngine());
         fixture.screenshot(QStringLiteral("settings-speech-%1").arg(suffix));
         section->playSample();
         fixture.settle();
         section->getPreviewRow()->grab().save(QDir(qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS")).absoluteFilePath(QStringLiteral("settings-speech-playing-%1.png").arg(suffix)));
+#endif
     }
 }
 

@@ -50,8 +50,10 @@
 #include "pdfapptoolstate.h"
 #include "pdfdocumenttoolsuggestions.h"
 #include "pdfworkspacerepository.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcprepository.h"
 #include "pdfmcpassistants.h"
+#endif
 #include "pdfdocumenttoolusage.h"
 #include "pdftoolparameterrepository.h"
 #include "testdocumenttool.h"
@@ -94,6 +96,12 @@
 class AppDataTestHelper
 {
 public:
+#ifdef PDF4QT_NO_SPEECH
+    static constexpr int AUDIO_BOOK_COUNT = 0;
+#else
+    static constexpr int AUDIO_BOOK_COUNT = 1;
+#endif
+
     AppDataTestHelper() = delete;
 
 #ifdef Q_OS_WIN
@@ -536,10 +544,12 @@ public:
         {
             return runToolUsage(arguments[2], arguments[3].toInt());
         }
+#ifndef PDF4QT_NO_MCP
         if (arguments.size() >= 4 && arguments[1] == QLatin1String("--appdata-mcp-claim"))
         {
             return runMcpClaim(arguments[2], arguments[3]);
         }
+#endif
         if (arguments.size() >= 2 && arguments[1] == QLatin1String("--appdata-exit"))
         {
             return 0;
@@ -612,6 +622,7 @@ public:
         return 0;
     }
 
+#ifndef PDF4QT_NO_MCP
     /// Claims the row of the MCP server (step 7) and keeps it alive for a while:
     /// exit 0 = claimed, 6 = another live owner. The row is not released (the
     /// owner "crashes").
@@ -641,6 +652,7 @@ public:
         database.close();
         return claimed ? 0 : 6;
     }
+#endif
 
     static int runThumbnailCrash(const QString& databasePath, const QString& path)
     {
@@ -717,10 +729,12 @@ private slots:
     void toolUsageRecording();
     void toolUsageTwoProcesses();
     void toolParameterValues();
+#ifndef PDF4QT_NO_MCP
     void mcpRepository();
     void mcpHostileRows();
     void mcpTwoProcesses();
     void mcpStaleWaitingRows();
+#endif
     void certificateCache();
     void certificateCacheLimit();
     void certificateCacheMigration();
@@ -764,8 +778,8 @@ void AppDataTest::catalogTools()
     const std::vector<pdf::PDFDocumentToolCatalogEntry>& tools = pdf::PDFDocumentToolCatalog::getTools();
     // 46 tools of Figma Tools Overview and the two tools of the OCR stages O6 and O8 (Batch Recognize Text, Prepare
     // Scanned Pages), which have no card there
-    QCOMPARE(int(tools.size()), 48);
-    QCOMPARE(pdf::PDFDocumentToolCatalog::getToolCount(), 48);
+    QCOMPARE(int(tools.size()), 47 + AppDataTestHelper::AUDIO_BOOK_COUNT);
+    QCOMPARE(pdf::PDFDocumentToolCatalog::getToolCount(), int(tools.size()));
 
     QSet<QString> ids;
     QSet<QString> titles;
@@ -835,7 +849,7 @@ void AppDataTest::catalogTools()
     // Disabled - a locked document is a source of a new PDF)
     // (the OCR stages O8 and O6: Prepare Scanned Pages changes the document - unavailable; Batch Recognize Text has no
     // document - 25 + 1, 3 + 1)
-    QCOMPARE(available, 18);
+    QCOMPARE(available, 17 + AppDataTestHelper::AUDIO_BOOK_COUNT);
     QCOMPARE(unavailable, 26);
     QCOMPARE(noDocument, 4);
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"pages.manage")->getLockedAccess(), pdf::PDFDocumentToolLockedAccess::Available);
@@ -921,7 +935,7 @@ void AppDataTest::catalogCategories()
     const std::vector<ExpectedCategory> expected =
     {
         { pdf::PDFDocumentToolCategory::Pages, "pages", "Organize Pages", "Pages", "pages", pdf::PDFDocumentToolHue::Amber, "Amber", 13, { "combine-split", "arrange", "page-size" } },
-        { pdf::PDFDocumentToolCategory::Convert, "convert", "Create & Convert", "Convert", "repeat", pdf::PDFDocumentToolHue::Blue, "Blue", 9, { "create", "recognize", "export" } },
+        { pdf::PDFDocumentToolCategory::Convert, "convert", "Create & Convert", "Convert", "repeat", pdf::PDFDocumentToolHue::Blue, "Blue", 8 + AppDataTestHelper::AUDIO_BOOK_COUNT, { "create", "recognize", "export" } },
         { pdf::PDFDocumentToolCategory::Edit, "edit", "Edit", "Edit", "edit", pdf::PDFDocumentToolHue::Green, "Green", 2, { } },
         { pdf::PDFDocumentToolCategory::Protect, "protect", "Protect & Sign", "Protect & Sign", "shield", pdf::PDFDocumentToolHue::Red, "Red", 11, { "encryption", "signatures", "privacy" } },
         { pdf::PDFDocumentToolCategory::Optimize, "optimize", "Optimize", "Optimize", "minimize-2", pdf::PDFDocumentToolHue::Violet, "Violet", 5, { "file-size", "color" } },
@@ -970,7 +984,7 @@ void AppDataTest::catalogCategories()
             QCOMPARE(toolSubgroups, expected[i].subgroups);
         }
     }
-    QCOMPARE(total, 48);
+    QCOMPARE(total, pdf::PDFDocumentToolCatalog::getToolCount());
 
     // Invalid values of the enumerations
     QVERIFY(!pdf::PDFDocumentToolCatalog::getCategoryInfo(static_cast<pdf::PDFDocumentToolCategory>(97)));
@@ -5819,6 +5833,7 @@ void AppDataTest::toolParameterValues()
     QVERIFY(none.clearValues(toolId).isError());
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppDataTest::mcpRepository()
 {
     // Storage of the MCP server (step 7, plan 6): the row of the owner, the
@@ -6176,6 +6191,7 @@ void AppDataTest::mcpStaleWaitingRows()
     QCOMPARE(rows.size(), size_t(1));
     QCOMPARE(rows.front().status, pdf::PDFMcpActivityStatus::DeniedStopped);
 }
+#endif
 
 int main(int argc, char* argv[])
 {

@@ -27,7 +27,6 @@ add_executable(PdfTool
     pdftoolattachments.cpp 
     pdftoolbitonal.cpp
     pdftoolbitonal.h
-    pdftoolaudiobook.cpp 
     pdftoolcertstore.cpp 
     pdftoolcolorprofiles.cpp 
     pdftooldecrypt.cpp 
@@ -59,15 +58,14 @@ add_executable(PdfTool
     pdftoolocr.h
 )
 
-if(MSVC)
-    target_sources(PdfTool PRIVATE PdfTool.manifest)
-endif()
+pdf4qt_add_windows_manifest(PdfTool PdfTool.manifest)
 
 target_link_libraries(PdfTool PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Xml)
 
-# The commands audio-book and audio-book-voices on every platform (step 4 of phase 2, Q4.3, R4-2 b):
-# the speech of Qt TextToSpeech of Pdf4QtSpeech, written as WAV
-target_link_libraries(PdfTool PRIVATE Pdf4QtSpeech)
+if(PDF4QT_ENABLE_SPEECH)
+    target_sources(PdfTool PRIVATE pdftoolaudiobook.cpp pdftoolaudiobook.h)
+    target_link_libraries(PdfTool PRIVATE Pdf4QtSpeech)
+endif()
 
 # The command 'ocr' recognizes the text by the Tesseract engine, when it is built
 if(PDF4QT_ENABLE_OCR)

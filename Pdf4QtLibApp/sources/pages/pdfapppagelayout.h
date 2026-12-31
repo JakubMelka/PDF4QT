@@ -397,6 +397,22 @@ private:
     bool m_isStacked = false;
 };
 
+/// Rounded, borderless background shared by dialog facts and confirmations.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppDialogBodyBox : public QFrame
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QFrame;
+
+public:
+    explicit PDFAppDialogBodyBox(QWidget* parent);
+    virtual ~PDFAppDialogBodyBox() override;
+
+protected:
+    virtual void paintEvent(QPaintEvent* event) override;
+};
+
 /// A card (bg/surface, border border/default, radius 12 - the style draws the
 /// property card) with a vertical layout. Figma draws the border of a frame
 /// outside of its padding box: the margins of the layout include it (createCard).

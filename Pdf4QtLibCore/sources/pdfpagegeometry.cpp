@@ -1537,19 +1537,8 @@ PDFPageGeometry::ResizePlacement PDFPageGeometry::computeResize(const PDFPage* p
         if (!settings.isCustomSize)
         {
             const bool isSheetLandscape = sheet.width() > sheet.height();
-            bool isLandscape = isSheetLandscape;
-            switch (settings.orientation)
-            {
-                case Orientation::Auto:
-                    isLandscape = shownSource.width() > shownSource.height();
-                    break;
-                case Orientation::Portrait:
-                    isLandscape = false;
-                    break;
-                case Orientation::Landscape:
-                    isLandscape = true;
-                    break;
-            }
+            const bool isLandscape = settings.orientation == Orientation::Landscape ||
+                                     (settings.orientation == Orientation::Auto && shownSource.width() > shownSource.height());
             if (isLandscape != isSheetLandscape)
             {
                 sheet.transpose();

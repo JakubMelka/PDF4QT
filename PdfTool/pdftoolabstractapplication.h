@@ -172,6 +172,7 @@ struct PDFToolOptions
     bool textShowStructActualText = false;
     bool textShowStructPhoneme = false;
 
+#ifndef PDF4QT_NO_SPEECH
     // For option 'VoiceSelector'
     QString textVoiceName;
     QString textVoiceGender;
@@ -195,6 +196,7 @@ struct PDFToolOptions
     /// format, a rate or a volume out of its range); empty, when all are valid. The tool refuses to
     /// run with it (as bitonalInvalidArgument).
     QString textSpeechInvalidArgument;
+#endif
 
     // For option 'CharacterMaps'
     bool showCharacterMapsForEmbeddedFonts = false;
@@ -345,8 +347,10 @@ public:
         PageSelector                    = 0x00000080,       ///< Select page range (or all pages)
         TextAnalysis                    = 0x00000100,       ///< Text analysis options
         TextShow                        = 0x00000200,       ///< Text extract and show options
+#ifndef PDF4QT_NO_SPEECH
         VoiceSelector                   = 0x00000400,       ///< Select voice from SAPI
         TextSpeech                      = 0x00000800,       ///< Text speech options
+#endif
         CharacterMaps                   = 0x00001000,       ///< Character maps for embedded fonts
         ImageWriterSettings             = 0x00002000,       ///< Settings for writing images (for example, format, etc.)
         ImageExportSettingsFiles        = 0x00004000,       ///< Settings for exporting page images to files

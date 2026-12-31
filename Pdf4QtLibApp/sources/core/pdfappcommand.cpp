@@ -557,8 +557,10 @@ void PDFAppCommands::registerDocumentCommands(PDFAppCommandRegistry* registry)
         QKeySequence(Qt::Key_F3), { QStringLiteral("next result") }, document);
     add(registry, findPrevious(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Find previous"), searchGroup, QStringLiteral("chevron-up"),
         QKeySequence(Qt::SHIFT | Qt::Key_F3), { QStringLiteral("previous result") }, document);
+#ifndef PDF4QT_NO_SPEECH
     add(registry, readAloud(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Read aloud"), searchGroup, QStringLiteral("volume-2"),
         QKeySequence(), { QStringLiteral("speech"), QStringLiteral("text to speech"), QStringLiteral("voice") }, document, true);
+#endif
 }
 
 void PDFAppCommands::registerAnnotationCommands(PDFAppCommandRegistry* registry)

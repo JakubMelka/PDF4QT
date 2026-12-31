@@ -33,7 +33,9 @@
 #include "applocaleguard.h"
 #include "pdfappcommand.h"
 #include "pdfappcommandline.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappaipage.h"
+#endif
 #include "pdfappcontext.h"
 #include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
@@ -1027,6 +1029,7 @@ void AppSearchTest::engineAiRows()
     const pdf::PDFAppSearchData data = SearchTestHelper::createData(&commands, &settings);
     const pdf::PDFAppSearchEngine engine;
 
+#ifndef PDF4QT_NO_MCP
     struct Row
     {
         QString text;
@@ -1073,6 +1076,10 @@ void AppSearchTest::engineAiRows()
         QVERIFY2(page->findSettingRow(row.anchor), qPrintable(row.anchor));
         QTRY_VERIFY2(page->findSettingRow(row.anchor)->isHighlighted(), qPrintable(row.anchor));
     }
+#else
+    QVERIFY(!engine.search(QStringLiteral("mcp port"), data).findResult(pdf::PDFAppSearchGroup::Settings, QStringLiteral("ai.port")));
+    QVERIFY(!engine.search(QStringLiteral("AI"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/ai")));
+#endif
 }
 
 void AppSearchTest::engineRanking()
@@ -1650,11 +1657,15 @@ void AppSearchTest::pageActivation_data()
     // Every tool has its pages, the test takes them away from convert.scan
     QTest::newRow("tool without page") << "scan to pdf" << int(pdf::PDFAppSearchGroup::Tools) << "convert.scan";
     QTest::newRow("setting") << "color scheme" << int(pdf::PDFAppSearchGroup::Settings) << pdf::PDFSettingKeys::colorScheme();
+#ifndef PDF4QT_NO_MCP
     QTest::newRow("ai") << "edit documents" << int(pdf::PDFAppSearchGroup::Settings) << "ai.edit-documents";
+#endif
     QTest::newRow("setting without a value") << "tool history" << int(pdf::PDFAppSearchGroup::Settings) << "general.tool-history";
     QTest::newRow("page") << "sponsor" << int(pdf::PDFAppSearchGroup::Pages) << "/sponsor";
     QTest::newRow("part of a page") << "third-party" << int(pdf::PDFAppSearchGroup::Pages) << "/about#third-party";
+#ifndef PDF4QT_NO_SPEECH
     QTest::newRow("section") << "speech" << int(pdf::PDFAppSearchGroup::Pages) << "/settings/speech";
+#endif
     QTest::newRow("collection") << "fix a scan" << int(pdf::PDFAppSearchGroup::Pages) << "/tools?collection=fix-a-scan";
     QTest::newRow("help") << "portable" << int(pdf::PDFAppSearchGroup::Help) << "/help/portable-mode";
     QTest::newRow("video") << pdf::PDFSupportVideoCatalog::getVideos().front().getTitle() << int(pdf::PDFAppSearchGroup::Help)
@@ -4721,7 +4732,9 @@ void AppSearchTest::pagesFound_data()
     add("Manage collections", "/tools/collections/prepare-for-sharing", { "workflow", "tool collections" });
     add("New tool collection", "/tools/collections/new", { "create collection" });
     add("Prepare for sharing", "/tools?collection=prepare-for-sharing", { });
+#ifndef PDF4QT_NO_MCP
     add("AI", "/ai", { "mcp", "assistant" });
+#endif
     add("What's New", "/whats-new", { "release notes", "whats new", "changelog" });
     add("About", "/about", { "version", "license", "libraries" });
     add("Third-party libraries", "/about#third-party", { "licenses" });
@@ -4733,7 +4746,9 @@ void AppSearchTest::pagesFound_data()
     add("Color modes", "/settings/color-modes", { "night" });
     add("Editing", "/settings/editing", { "undo" });
     add("Security", "/settings/security", { "certificates" });
+#ifndef PDF4QT_NO_SPEECH
     add("Speech", "/settings/speech", { "text to speech" });
+#endif
     add("Shortcuts", "/settings/shortcuts", { "keyboard", "keys", "hotkeys" });
     add("Color management", "/settings/color-management", { "icc" });
     add("Advanced", "/settings/advanced", { "developer", "cache" });
@@ -4939,7 +4954,9 @@ void AppSearchTest::pagesTranslations()
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppRouteTable"), QByteArray("About")), QStringLiteral("Über"));
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSearchPageCatalog"), QByteArray("version, license, libraries, author, build, copyright, website")), QStringLiteral("Lizenz, Autor"));
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSponsorPage"), QByteArray("PDF4QT is free and open source. Your support keeps it that way and gives it time to grow.")), QStringLiteral("Kostenlos und quelloffen"));
+#ifndef PDF4QT_NO_SPEECH
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSettingsSectionRegistry"), QByteArray("Speech")), QStringLiteral("Sprachausgabe"));
+#endif
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppGeneralSettingsSection"), QByteArray("Tool history")), QStringLiteral("Werkzeugverlauf"));
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSettingsSectionRegistry"), QByteArray("General")), QStringLiteral("Allgemein"));
     translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSearchPageCatalog"), QByteArray("How PDF4QT looks and works: all sections of the settings.")), QStringLiteral("Allgemein: alle Einstellungen"));
@@ -4969,8 +4986,12 @@ void AppSearchTest::pagesTranslations()
     QVERIFY(general);
     QCOMPARE(general->title, QStringLiteral("Allgemein"));
     QCOMPARE(generalResults.getCount(pdf::PDFAppSearchGroup::Pages), 1);
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(engine.search(QStringLiteral("sprachausgabe"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/speech")));
     QVERIFY(engine.search(QStringLiteral("speech"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/speech")));
+#else
+    QVERIFY(!engine.search(QStringLiteral("speech"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/speech")));
+#endif
     for (const QString& text : { QStringLiteral("werkzeugverlauf"), QStringLiteral("tool history") })
     {
         const pdf::PDFAppSearchResults results = engine.search(text, data);

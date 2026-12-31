@@ -791,7 +791,9 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
         PDFDocumentToolExtendedData("convert.pdf-to-images", Input::One, Result::Files, Dependency::None, "render", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("convert.extract-text", Input::One, Result::Files, Dependency::None, "fetch-text", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("convert.extract-images", Input::One, Result::Files, Dependency::None, "fetch-images", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
+#ifndef PDF4QT_NO_SPEECH
         PDFDocumentToolExtendedData("convert.audiobook", Input::One, Result::Files, Dependency::None, "audio-book", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
+#endif
         PDFDocumentToolExtendedData("edit.content", Input::One, Result::ChangeDocument, Dependency::None, "", "edit.page-numbers,optimize.compress", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("edit.page-numbers", Input::One, Result::ChangeDocument, Dependency::None, "", "optimize.compress,protect.password", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("protect.password", Input::One, Result::ChangeDocument, Dependency::None, "encrypt", "", Preselected::Copy, Signature::LostCopyOnly, everyPermission),
@@ -999,6 +1001,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "extract images, extract image, fetch images, save pictures, export embedded images, photos, get images, pull images, image extraction, original images, figures"),
         false, false, PDFDocumentToolLockedAccess::Available),
+#ifndef PDF4QT_NO_SPEECH
     PDFDocumentToolCatalogEntry("convert.audiobook", PDFDocumentToolCategory::Convert, "export",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Create Audio Book"),
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Turn the document text into an audio file"),
@@ -1006,6 +1009,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "audiobook, audio book, create audio book, create text stream, wav, text to speech, tts, narrate, listen, voice, export audio, speech, read to me"),
         false, false, PDFDocumentToolLockedAccess::Available),
+#endif
     PDFDocumentToolCatalogEntry("edit.content", PDFDocumentToolCategory::Edit, "",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Edit Content"),
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Edit or add text, images and graphics"),

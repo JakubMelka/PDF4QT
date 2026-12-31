@@ -267,6 +267,7 @@ private Q_SLOTS:
     void splitNewDocumentKeys();
     void splitPartDates();
     void splitCrossReferenceOfPart();
+    void indexedPartKeepsOnlyReachableObjects();
     void splitStopAndCancel();
     void splitInvalidParts();
     void splitTenThousandPages();
@@ -866,6 +867,31 @@ void DocumentSplitterTest::splitCrossReferenceOfPart()
         QCOMPARE(SplitterTestHelper::getReachableCount(reread), qint64(8));
         QCOMPARE(SplitterTestHelper::getCrossReferenceSize(reread), qint64(9));
     }
+}
+
+void DocumentSplitterTest::indexedPartKeepsOnlyReachableObjects()
+{
+    SplitterTestPdf pdf = SplitterTestPdf::createPages(40, "/First 500 0 R /Again 500 0 R /Missing 500 1 R");
+    pdf.set(500, "<< /Label (Shared) /Self 500 0 R >>");
+    const PDFDocument document = pdf.read();
+    const auto index = PDFDocumentPageOperations::createPageIndex(&document, nullptr);
+    QVERIFY(index);
+    const PDFDocument part = PDFDocumentPageOperations::keepPages(&document, *index, { 39 }, nullptr, nullptr);
+    QCOMPARE(part.getCatalog()->getPageCount(), size_t(1));
+    const PDFObjectStorage& storage = part.getStorage();
+    QVERIFY(storage.getObjects().size() < 12);
+    QCOMPARE(part.getTrailerDictionary()->get("Size").getInteger(), PDFInteger(storage.getObjects().size()));
+    const PDFDictionary* catalog = SplitterTestHelper::getCatalog(part);
+    QVERIFY(catalog);
+    const PDFObject& first = catalog->get("First");
+    QVERIFY(first.isReference());
+    QCOMPARE(first.getReference(), catalog->get("Again").getReference());
+    const PDFDictionary* shared = storage.getDictionaryFromObject(first);
+    QVERIFY(shared);
+    QCOMPARE(shared->get("Label").getString(), QByteArray("Shared"));
+    QCOMPARE(shared->get("Self").getReference(), first.getReference());
+    QVERIFY(storage.getObject(catalog->get("Missing")).isNull());
+    QCOMPARE(document.getCatalog()->getPageCount(), size_t(40));
 }
 
 void DocumentSplitterTest::splitStopAndCancel()

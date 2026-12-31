@@ -221,11 +221,6 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # Step 4, package P3 (Convert to Black & White)
     sources/tools/pdfapptoolgui_bitonal.cpp
     sources/tools/pdfapptoolgui_bitonal.h
-    # Step 4, package P4 (Create Audio Book and its overlay of the page)
-    sources/tools/pdfapptoolgui_audiobook.cpp
-    sources/tools/pdfapptoolgui_audiobook.h
-    sources/tools/pdfappaudiobookoverlay.cpp
-    sources/tools/pdfappaudiobookoverlay.h
     # Step 5, package P2 (the GUI of the four tools of the encryption, the cards of the passwords,
     # the list of the permissions, What changes)
     sources/tools/pdfapptoolgui_encryption.cpp
@@ -601,3 +596,13 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappocrtablesort.cpp
     sources/tools/pdfappocrtablesort.h
 )
+
+if(PDF4QT_ENABLE_SPEECH)
+    list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
+        # Step 4, package P4 (Create Audio Book and its overlay of the page)
+        sources/tools/pdfapptoolgui_audiobook.cpp
+        sources/tools/pdfapptoolgui_audiobook.h
+        sources/tools/pdfappaudiobookoverlay.cpp
+        sources/tools/pdfappaudiobookoverlay.h
+    )
+endif()

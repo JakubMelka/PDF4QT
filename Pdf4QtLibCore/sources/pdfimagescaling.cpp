@@ -1,3 +1,4 @@
+// pdfimagescaling.cpp | Pdf4QtLibCore/sources/pdfimagescaling.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -21,7 +22,6 @@
 // SOFTWARE.
 
 #include "pdfimagescaling.h"
-#include "pdfdbgheap.h"
 
 #include <QtMath>
 #include <QPaintDevice>
@@ -30,15 +30,21 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <vector>
+#include <limits>
+#include <new>
+#include <stdexcept>
+#include <QColorSpace>
+
+#ifdef PDF4QT_IMAGE_PROCESSING
+#include "qimage_resize.h"
+#endif
+
+#include "pdfdbgheap.h"
 
 namespace pdf
 {
 
-/// Algorithms of the ink coverage downscaler of \p PDFImageScaling - the computation of the
-/// source spans of the destination pixels, the unpacking of the samples of a monochromatic
-/// image, the statistics of the ink and the interpolation of the colors. All of the functions
-/// are pure and reentrant.
+/// Unpack monochromatic samples, measure ink and interpolate colors.
 class PDFImageScalingHelper
 {
 public:
@@ -46,46 +52,13 @@ public:
     PDFImageScalingHelper(const PDFImageScalingHelper&) = delete;
     PDFImageScalingHelper& operator=(const PDFImageScalingHelper&) = delete;
 
-    /// Span of the source pixels, which contribute to a single destination pixel of one axis.
-    /// The first and the last source pixel are covered only partially (by \p firstWeight and
-    /// \p lastWeight of their area), all the source pixels between them contribute fully.
-    struct Span
-    {
-        int first = 0;
-        int last = 0;
-        double firstWeight = 0.0;
-        double lastWeight = 0.0;
-    };
-
-    /// Creates the spans of the source pixels for all the destination pixels of one axis. The
-    /// destination pixel i covers the source interval [i * source / target, (i+1) * source /
-    /// target), which is evaluated in an exact integer arithmetic, so the resulting indices
-    /// never need to be clamped. The sum of the weights of a single span is exactly the ratio
-    /// of the sizes, so the sum of the weights of both of the axes is the area of the source
-    /// box of a destination pixel.
-    /// \param sourceSize Size of the source axis
-    /// \param targetSize Size of the target axis (must not be greater than the source size)
-    static std::vector<Span> createSpans(int sourceSize, int targetSize);
-
-    /// Returns the weight of the source pixel in the span
-    /// \param span Span
-    /// \param index Index of the source pixel
-    static double getSpanWeight(const Span& span, int index);
-
-    /// Reduces a single source row of the ink indicators to the destination width. The output
-    /// is the ink area of the destination pixels in the units of the source pixels.
-    /// \param line Ink indicators of the source row (one byte per source pixel)
-    /// \param spans Spans of the destination pixels
-    /// \param output Output buffer of the size of the destination width
-    static void reduceRow(const uint8_t* line, const std::vector<Span>& spans, double* output);
-
     /// Returns the table, which unpacks a byte of a monochromatic image of the given bit
     /// order into the indicators of the given ink sample value
     /// \param isMostSignificantBitFirst Is the format Format_Mono (and not Format_MonoLSB)?
     /// \param inkSample Sample value, which is considered to be the ink
     static const std::array<std::array<uint8_t, 8>, 256>& getBitTable(bool isMostSignificantBitFirst, int inkSample);
 
-    /// Unpacks a single row of a monochromatic image into the ink indicators (0 or 1)
+    /// Unpacks a single row of a monochromatic image into the ink indicators (0 or 255)
     /// \param scanLine Scan line of the source image
     /// \param width Width of the image in pixels
     /// \param table Unpacking table \sa getBitTable
@@ -143,90 +116,11 @@ static consteval std::array<std::array<uint8_t, 8>, 256> createImageScalingBitTa
         {
             const int shift = isMostSignificantBitFirst ? (7 - bit) : bit;
             const int sample = (byteValue >> shift) & 1;
-            table[size_t(byteValue)][size_t(bit)] = (sample == inkSample) ? uint8_t(1) : uint8_t(0);
+            table[size_t(byteValue)][size_t(bit)] = (sample == inkSample) ? uint8_t(255) : uint8_t(0);
         }
     }
 
     return table;
-}
-
-std::vector<PDFImageScalingHelper::Span> PDFImageScalingHelper::createSpans(int sourceSize, int targetSize)
-{
-    Q_ASSERT(sourceSize > 0 && targetSize > 0 && targetSize <= sourceSize);
-
-    std::vector<Span> spans(static_cast<size_t>(targetSize));
-
-    const qint64 source = sourceSize;
-    const qint64 target = targetSize;
-
-    for (int i = 0; i < targetSize; ++i)
-    {
-        const qint64 begin = qint64(i) * source;
-        const qint64 end = qint64(i + 1) * source;
-
-        // The integer division is an exact floor, both of the operands are positive
-        const qint64 first = begin / target;
-        const qint64 last = (end + target - 1) / target - 1;
-
-        Q_ASSERT(first <= last && last < source);
-
-        Span& span = spans[size_t(i)];
-        span.first = static_cast<int>(first);
-        span.last = static_cast<int>(last);
-
-        if (first == last)
-        {
-            // The whole destination pixel lies inside a single source pixel
-            span.firstWeight = double(end - begin) / double(target);
-            span.lastWeight = span.firstWeight;
-        }
-        else
-        {
-            span.firstWeight = double((first + 1) * target - begin) / double(target);
-            span.lastWeight = double(end - last * target) / double(target);
-        }
-    }
-
-    return spans;
-}
-
-double PDFImageScalingHelper::getSpanWeight(const Span& span, int index)
-{
-    if (index == span.first)
-    {
-        return span.firstWeight;
-    }
-
-    if (index == span.last)
-    {
-        return span.lastWeight;
-    }
-
-    return 1.0;
-}
-
-void PDFImageScalingHelper::reduceRow(const uint8_t* line, const std::vector<Span>& spans, double* output)
-{
-    const size_t targetWidth = spans.size();
-
-    for (size_t i = 0; i < targetWidth; ++i)
-    {
-        const Span& span = spans[i];
-
-        if (span.first == span.last)
-        {
-            output[i] = double(line[span.first]) * span.firstWeight;
-            continue;
-        }
-
-        double sum = double(line[span.first]) * span.firstWeight + double(line[span.last]) * span.lastWeight;
-        for (int x = span.first + 1; x < span.last; ++x)
-        {
-            sum += double(line[x]);
-        }
-
-        output[i] = sum;
-    }
 }
 
 const std::array<std::array<uint8_t, 8>, 256>& PDFImageScalingHelper::getBitTable(bool isMostSignificantBitFirst, int inkSample)
@@ -342,7 +236,10 @@ int PDFImageScalingHelper::interpolateChannel(int from, int to, double factor)
 
 bool PDFImageScalingHelper::isRasterPaintDevice(const QPaintDevice* paintDevice)
 {
-    Q_ASSERT(paintDevice);
+    if (!paintDevice)
+    {
+        return false;
+    }
 
     switch (paintDevice->devType())
     {
@@ -445,10 +342,12 @@ PDFImageScaling::ImageType PDFImageScaling::getImageType(const QImage& image)
 
 bool PDFImageScaling::isDownscalingEnabled(const QPaintDevice* paintDevice, ImageType imageType, bool isSmoothImagesEnabled)
 {
-    return isSmoothImagesEnabled || (isBitonal(imageType) && PDFImageScalingHelper::isRasterPaintDevice(paintDevice));
+    Q_UNUSED(imageType);
+    Q_UNUSED(isSmoothImagesEnabled);
+    return PDFImageScalingHelper::isRasterPaintDevice(paintDevice);
 }
 
-QSize PDFImageScaling::getDownscaledSize(QSize imageSize, const QTransform& deviceTransform)
+static QSize mappedImageSize(QSize imageSize, const QTransform& deviceTransform)
 {
     if (imageSize.isEmpty() || !deviceTransform.isAffine())
     {
@@ -459,43 +358,153 @@ QSize PDFImageScaling::getDownscaledSize(QSize imageSize, const QTransform& devi
     const qreal mappedWidth = std::hypot(deviceTransform.m11(), deviceTransform.m12());
     const qreal mappedHeight = std::hypot(deviceTransform.m21(), deviceTransform.m22());
 
-    if (!(mappedWidth > 0.0) || !(mappedHeight > 0.0))
+    if (!(mappedWidth > 0.0) || !(mappedHeight > 0.0) ||
+        mappedWidth > std::numeric_limits<int>::max() || mappedHeight > std::numeric_limits<int>::max())
     {
         return QSize();
     }
 
-    // Jakub Melka: we can downscale the image only, if the mapped image is a rectangle, i.e.
+    // Pre-filter only when the mapped image is a rectangle, i.e.
     // the mapped vectors are orthogonal. Test it by their dot product, relatively to their
     // lengths - a matrix, which is a product of several matrices, is never exactly
     // orthogonal. Mirrored transformations are accepted, only skewed ones are rejected.
     const qreal dotProduct = deviceTransform.m11() * deviceTransform.m21() + deviceTransform.m12() * deviceTransform.m22();
-    if (std::abs(dotProduct) > ORTHOGONALITY_TOLERANCE * mappedWidth * mappedHeight)
+    if (std::abs(dotProduct) > PDFImageScaling::ORTHOGONALITY_TOLERANCE * mappedWidth * mappedHeight)
     {
         return QSize();
     }
 
-    const qint64 newWidth = qMax<qint64>(1, static_cast<qint64>(mappedWidth));
-    const qint64 newHeight = qMax<qint64>(1, static_cast<qint64>(mappedHeight));
+    return QSize(qMax(1, int(mappedWidth)), qMax(1, int(mappedHeight)));
+}
 
-    // Is the image being enlarged? Then we do not touch it at all.
-    if (newWidth * newHeight >= qint64(imageSize.width()) * qint64(imageSize.height()))
+QSize PDFImageScaling::getDownscaledSize(QSize imageSize, const QTransform& deviceTransform)
+{
+    const QSize size = mappedImageSize(imageSize, deviceTransform);
+    if (size.isEmpty() || qint64(size.width()) * size.height() >= qint64(imageSize.width()) * imageSize.height())
     {
-        return QSize();
+        return {};
+    }
+    return size.boundedTo(imageSize);
+}
+
+QSize PDFImageScaling::getRasterSize(QSize imageSize, const QTransform& deviceTransform, const QPaintDevice* device)
+{
+    if (!PDFImageScalingHelper::isRasterPaintDevice(device))
+    {
+        return {};
     }
 
-    // Jakub Melka: the aspect ratio is deliberately not preserved. The world transform is
-    // rebuilt from the size of the downscaled image, so the image always fills the same
-    // device rectangle; preserving the aspect ratio would just throw away the resolution
-    // of an anisotropically scaled image.
-    const QSize targetSize(static_cast<int>(qMin<qint64>(newWidth, imageSize.width())),
-                           static_cast<int>(qMin<qint64>(newHeight, imageSize.height())));
+    const QSize size = mappedImageSize(imageSize, deviceTransform);
+    // At extreme zoom the visible clip can be a tiny fraction of a page. Avoid
+    // allocating an entire enlarged bitmap for it. The painter filters the clip.
+    constexpr qint64 maxPixels = 16 * 1024 * 1024;
+    constexpr int maxAxis = 32768;
+    if (size == imageSize || size.width() > maxAxis || size.height() > maxAxis ||
+        qint64(size.width()) * size.height() > maxPixels)
+    {
+        return {};
+    }
+    return size;
+}
 
-    // The target size cannot be the size of the image - that would require both of the
-    // mapped sizes to be at least the size of the image, and the test above has already
-    // rejected such a transformation
-    Q_ASSERT(targetSize != imageSize);
+QImage PDFImageScaling::resize(const QImage& image, QSize targetSize, Filter filter)
+{
+    if (image.isNull() || targetSize.isEmpty())
+    {
+        return {};
+    }
+    if (image.size() == targetSize)
+    {
+        return image;
+    }
 
-    return targetSize;
+    QImage source = image;
+    const bool alphaOnly = image.format() == QImage::Format_Alpha8;
+    if (alphaOnly)
+    {
+        // Expose the single channel without converting opacity to RGB or detaching the source.
+        source = QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), QImage::Format_Grayscale8);
+    }
+    else if (image.format() == QImage::Format_Indexed8 || image.depth() == 1 ||
+             image.format() == QImage::Format_RGBX8888 || image.format() == QImage::Format_BGR888 ||
+             image.format() == QImage::Format_RGB16)
+    {
+        // Filter color values, never palette indices or individual packed bits.
+        source = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+    }
+    if (source.isNull())
+    {
+        return {};
+    }
+
+    QImage result;
+#ifdef PDF4QT_IMAGE_PROCESSING
+    const auto view = ImageProcessing::imageView<true>(source);
+    if (view.data && view.bytesPerChannel == 1 && ImageProcessing::detectedSimdLevel())
+    {
+        ImageProcessing::ResizeKernel kernel = ImageProcessing::ResizeKernel::Auto;
+        switch (filter)
+        {
+            case Filter::Auto: break;
+            case Filter::CatmullRom: kernel = ImageProcessing::ResizeKernel::CatmullRom; break;
+            case Filter::Lanczos3: kernel = ImageProcessing::ResizeKernel::Lanczos3; break;
+            case Filter::Area: kernel = ImageProcessing::ResizeKernel::Area; break;
+        }
+        result = QImage(targetSize, ImageProcessing::premultipliedFormat(source.format()));
+        if (result.isNull())
+        {
+            return {};
+        }
+        try
+        {
+            // The PDF rasterizer already schedules workers. Use the serial callback default.
+            if (!ImageProcessing::resize(result, source, {}, {}, kernel))
+            {
+                result = {};
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            return {};
+        }
+        catch (const std::length_error&)
+        {
+            return {};
+        }
+    }
+#else
+    Q_UNUSED(filter);
+#endif
+    if (result.isNull() && source.format() == QImage::Format_Grayscale8)
+    {
+        // Qt rounds each 8-bit pass down. Keep fractional mask coverage through
+        // both passes when the CPU does not have a supported SIMD kernel.
+        result = source.convertToFormat(QImage::Format_Grayscale16)
+                       .scaled(targetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                       .convertToFormat(QImage::Format_Grayscale8);
+        if (result.isNull())
+        {
+            return {};
+        }
+    }
+    if (result.isNull())
+    {
+        // Keep high-precision samples intact, and support CPUs without a SIMD kernel.
+        result = source.scaled(targetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    if (result.isNull())
+    {
+        return {};
+    }
+    if (alphaOnly && !result.reinterpretAsFormat(QImage::Format_Alpha8))
+    {
+        return {};
+    }
+    result.setDevicePixelRatio(image.devicePixelRatio());
+    result.setDotsPerMeterX(image.dotsPerMeterX());
+    result.setDotsPerMeterY(image.dotsPerMeterY());
+    result.setColorSpace(image.colorSpace());
+    return result;
 }
 
 QImage PDFImageScaling::scaleDown(const QImage& image, QSize targetSize, ImageType imageType)
@@ -505,18 +514,16 @@ QImage PDFImageScaling::scaleDown(const QImage& image, QSize targetSize, ImageTy
         return QImage();
     }
 
-    if (isBitonal(imageType))
+    if (isBitonal(imageType) && targetSize.width() <= image.width() && targetSize.height() <= image.height())
     {
         QImage scaledImage = scaleDownBitonal(image, targetSize, imageType);
         if (!scaledImage.isNull())
         {
             return scaledImage;
         }
-
-        // The image is not a bitonal one after all - fall back to the box filter of Qt
     }
 
-    return image.scaled(targetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return resize(image, targetSize);
 }
 
 QImage PDFImageScaling::scaleDownBitonal(const QImage& image,
@@ -583,7 +590,6 @@ QImage PDFImageScaling::scaleDownBitonal(const QImage& image,
 
     const double scaleX = double(sourceWidth) / double(targetWidth);
     const double scaleY = double(sourceHeight) / double(targetHeight);
-    const double sourceBoxArea = scaleX * scaleY;
     const double shrinkFactor = qMax(scaleX, scaleY);
     const double inkFraction = double(inkSampleCount) / (double(sourceWidth) * double(sourceHeight));
 
@@ -640,69 +646,44 @@ QImage PDFImageScaling::scaleDownBitonal(const QImage& image,
         }
     }
 
-    const std::vector<PDFImageScalingHelper::Span> columnSpans = PDFImageScalingHelper::createSpans(sourceWidth, targetWidth);
-    const std::vector<PDFImageScalingHelper::Span> rowSpans = PDFImageScalingHelper::createSpans(sourceHeight, targetHeight);
-
-    std::vector<uint8_t> sourceLine(size_t(sourceWidth), uint8_t(0));
-    std::vector<double> reducedRow(size_t(targetWidth), 0.0);
-    std::vector<double> accumulator(size_t(targetWidth), 0.0);
-
-    const std::array<std::array<uint8_t, 8>, 256>& bitTable = PDFImageScalingHelper::getBitTable(isMostSignificantBitFirst, inkSample);
-
-    // The last source row, which has been unpacked and reduced. A source row at the boundary
-    // belongs to two destination rows and would be reduced twice otherwise.
-    int cachedSourceRow = -1;
-
-    for (int targetRow = 0; targetRow < targetHeight; ++targetRow)
+    // The library consumes unpacked samples. Area filtering the ink channel
+    // preserves fractional stroke coverage independently of palette polarity.
+    QImage ink(image.size(), QImage::Format_Grayscale8);
+    if (ink.isNull())
     {
-        std::fill(accumulator.begin(), accumulator.end(), 0.0);
-
-        const PDFImageScalingHelper::Span& rowSpan = rowSpans[size_t(targetRow)];
-        for (int sourceRow = rowSpan.first; sourceRow <= rowSpan.last; ++sourceRow)
+        return {};
+    }
+    const auto& bitTable = PDFImageScalingHelper::getBitTable(isMostSignificantBitFirst, inkSample);
+    for (int row = 0; row < sourceHeight; ++row)
+    {
+        uchar* samples = ink.scanLine(row);
+        if (isMonochrome)
         {
-            if (sourceRow != cachedSourceRow)
+            PDFImageScalingHelper::unpackMonochromeRow(image.constScanLine(row), sourceWidth, bitTable, samples);
+        }
+        else
+        {
+            const QRgb* pixels = reinterpret_cast<const QRgb*>(image.constScanLine(row));
+            for (int x = 0; x < sourceWidth; ++x)
             {
-                if (isMonochrome)
-                {
-                    PDFImageScalingHelper::unpackMonochromeRow(image.constScanLine(sourceRow), sourceWidth, bitTable, sourceLine.data());
-                }
-                else
-                {
-                    const QRgb* scanLine = reinterpret_cast<const QRgb*>(image.constScanLine(sourceRow));
-                    for (int x = 0; x < sourceWidth; ++x)
-                    {
-                        sourceLine[size_t(x)] = (qAlpha(scanLine[x]) == 255) ? uint8_t(1) : uint8_t(0);
-                    }
-                }
-
-                PDFImageScalingHelper::reduceRow(sourceLine.data(), columnSpans, reducedRow.data());
-                cachedSourceRow = sourceRow;
-            }
-
-            const double rowWeight = PDFImageScalingHelper::getSpanWeight(rowSpan, sourceRow);
-            for (int targetColumn = 0; targetColumn < targetWidth; ++targetColumn)
-            {
-                accumulator[size_t(targetColumn)] += rowWeight * reducedRow[size_t(targetColumn)];
+                samples[x] = qAlpha(pixels[x]);
             }
         }
+    }
 
+    const QImage coverage = resize(ink, targetSize, Filter::Area);
+    if (coverage.isNull())
+    {
+        return {};
+    }
+    for (int targetRow = 0; targetRow < targetHeight; ++targetRow)
+    {
+        const uchar* indices = coverage.constScanLine(targetRow);
         uchar* outputScanLine = result.scanLine(targetRow);
         QRgb* outputColorScanLine = reinterpret_cast<QRgb*>(outputScanLine);
-
         for (int targetColumn = 0; targetColumn < targetWidth; ++targetColumn)
         {
-            // Jakub Melka: the accumulator is a sum of the nonnegative products of the
-            // weights, and the sum of all of the weights of a destination pixel is exactly
-            // the area of its source box, so the coverage lies in the interval <0, 1>. The
-            // accumulation is done in the double precision, so the rounding error of the
-            // summation cannot exceed the half of a step of the lookup table (which would
-            // need a relative error of 1/2048, while the error of a summation of n terms
-            // is bounded by n times the machine epsilon, i.e. by 2^-22 even for an image
-            // of the maximal possible size). The index therefore needs no clamping.
-            const double coverage = accumulator[size_t(targetColumn)] / sourceBoxArea;
-            const int index = static_cast<int>(coverage * double(COVERAGE_LUT_SIZE - 1) + 0.5);
-            Q_ASSERT(index >= 0 && index < COVERAGE_LUT_SIZE);
-
+            const int index = indices[targetColumn];
             if (isGrayscaleOutput)
             {
                 outputScanLine[targetColumn] = grayscaleLookupTable[size_t(index)];
@@ -714,6 +695,9 @@ QImage PDFImageScaling::scaleDownBitonal(const QImage& image,
         }
     }
 
+    result.setDevicePixelRatio(image.devicePixelRatio());
+    result.setDotsPerMeterX(image.dotsPerMeterX());
+    result.setDotsPerMeterY(image.dotsPerMeterY());
     return result;
 }
 
@@ -771,7 +755,10 @@ QImage PDFScaledImageCache::getScaledImage(const QImage& image, QSize targetSize
     }
 
     QImage scaledImage = PDFImageScaling::scaleDown(image, targetSize, imageType);
-    if (scaledImage.isNull())
+    // A zoomed page can contain several large pictures. Bound their combined
+    // cache cost while retaining the existing pass-based eviction policy.
+    constexpr qint64 maxCacheBytes = 128 * 1024 * 1024;
+    if (scaledImage.isNull() || scaledImage.sizeInBytes() > maxCacheBytes - m_memoryConsumptionEstimate)
     {
         return scaledImage;
     }

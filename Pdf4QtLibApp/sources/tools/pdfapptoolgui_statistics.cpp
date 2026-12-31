@@ -117,6 +117,8 @@ QString PDFAppToolGUIStatistics::getFormatTitle(PDFDocumentToolTableFormat forma
             return Helper::tr("HTML");
         case PDFDocumentToolTableFormat::Xml:
             return Helper::tr("XML");
+        case PDFDocumentToolTableFormat::Pdf:
+            return Helper::tr("PDF");
         case PDFDocumentToolTableFormat::None:
             break;
     }

@@ -45,6 +45,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -177,6 +178,7 @@ void AppDeferredDeletionTest::canvasInputTokenEndsOnRetire()
 
     TestInputInterface input;
     QPointer<QObject> owner = new QObject();
+    const auto ownerGuard = qScopeGuard([owner]() { delete owner.data(); });
     pdf::PDFAppCanvasInputToken* token = new pdf::PDFAppCanvasInputToken(owner, widget, &input);
     const std::vector<pdf::IDrawWidgetInputInterface*>& interfaces = widget->getInputInterfaces();
     QCOMPARE(std::count(interfaces.cbegin(), interfaces.cend(), &input), 1);
@@ -212,6 +214,7 @@ void AppDeferredDeletionTest::canvasDrawTokenEndsOnRetire()
     // A painting of the canvas reaches the registered interface
     TestDrawInterface drawInterface;
     QPointer<QObject> owner = new QObject();
+    const auto ownerGuard = qScopeGuard([owner]() { delete owner.data(); });
     new pdf::PDFAppCanvasDrawToken(owner, proxy, &drawInterface);
     canvas->grab();
     QVERIFY(drawInterface.drawCount > 0);
@@ -236,6 +239,7 @@ void AppDeferredDeletionTest::cursorTokenGivesBackCursor()
 
     // A widget without its own cursor: unset again
     QPointer<QObject> owner = new QObject();
+    const auto ownerGuard = qScopeGuard([owner]() { delete owner.data(); });
     new pdf::PDFAppCursorToken(owner, &foreign, QCursor(Qt::CrossCursor));
     QCOMPARE(foreign.cursor().shape(), Qt::CrossCursor);
     pdf::PDFDeferredDeletion::retire(owner.data());
@@ -278,6 +282,7 @@ void AppDeferredDeletionTest::dialogAnswerEndsOnRetiredDialog()
 
     // A retired receiver gets nothing (the connections from the dialog are cut)
     QPointer<DeferredReceiver> retiredReceiver = new DeferredReceiver();
+    const auto retiredReceiverGuard = qScopeGuard([retiredReceiver]() { delete retiredReceiver.data(); });
     QDialog* secondQuestion = new QDialog(&host);
     QVERIFY(pdf::PDFAppDialogAnswer::show(secondQuestion, retiredReceiver.data(), &DeferredReceiver::onCode));
     pdf::PDFDeferredDeletion::retire(retiredReceiver.data());
@@ -296,6 +301,7 @@ void AppDeferredDeletionTest::leaveFlowStepEndsOnRetiredReporter()
     QVERIFY(flow->start(pdf::PDFAppLeaveFlow::Goal::CloseTab));
     DeferredReceiver receiver;
     QPointer<QObject> reporter = new QObject();
+    const auto reporterGuard = qScopeGuard([reporter]() { delete reporter.data(); });
     QVERIFY(flow->waitForStep(reporter.data(), &receiver, &DeferredReceiver::onStep));
 
     pdf::PDFDeferredDeletion::retire(reporter.data());
@@ -311,6 +317,7 @@ void AppDeferredDeletionTest::leaveFlowStepEndsOnRetiredReporter()
     // A retired waiter (outside the subtree of the flow) gets nothing
     QObject laterReporter;
     QPointer<DeferredReceiver> retiredReceiver = new DeferredReceiver();
+    const auto retiredReceiverGuard = qScopeGuard([retiredReceiver]() { delete retiredReceiver.data(); });
     QVERIFY(flow->waitForStep(&laterReporter, retiredReceiver.data(), &DeferredReceiver::onStep));
     pdf::PDFDeferredDeletion::retire(retiredReceiver.data());
     QVERIFY(flow->finishStep(&laterReporter, pdf::PDFAppLeaveResult::Done));
@@ -330,6 +337,7 @@ void AppDeferredDeletionTest::fileRequestToRetiredReceiverCut()
     pdf::PDFAppFileDialogRequest* request = pdf::PDFAppFileDialogRequest::create(&requester, &parent, settings);
     QVERIFY(request);
     QPointer<DeferredReceiver> receiver = new DeferredReceiver();
+    const auto receiverGuard = qScopeGuard([receiver]() { delete receiver.data(); });
     request->connectTo(receiver.data(), &DeferredReceiver::onFile);
     QCOMPARE(pdf::PDFDeferredDeletion::getConnectionCount(receiver.data()), 1);
 
@@ -358,6 +366,7 @@ void AppDeferredDeletionTest::fixtureRetireClosesTab()
 
     // Anything else by PDFDeferredDeletion::retire
     QPointer<QObject> object = new QObject();
+    const auto objectGuard = qScopeGuard([object]() { delete object.data(); });
     QVERIFY(fixture.retire(object.data()));
     QVERIFY(pdf::PDFDeferredDeletion::isRetired(object.data()));
     fixture.settle();
@@ -375,6 +384,7 @@ void AppDeferredDeletionTest::retiredStageRendersNothing()
     QVERIFY(tab);
 
     QPointer<pdf::PDFAppToolPageStage> stage = new pdf::PDFAppToolPageStage(nullptr);
+    const auto stageGuard = qScopeGuard([stage]() { delete stage.data(); });
     stage->setProxy(tab->getView()->getProxy());
     stage->setPage(tab->getDocument()->getDocument(), tab->getDocument()->getId(), 0);
     stage->resize(400, 400);

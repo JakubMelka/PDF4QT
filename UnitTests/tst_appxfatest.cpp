@@ -21,7 +21,9 @@
 // SOFTWARE.
 
 #include "appdocumentfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "testdocumenttool.h"
 #include "xfatestsamples.h"
 
@@ -42,15 +44,19 @@
 #include "pdfappfiledrop.h"
 #include "pdfappformcontroller.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcphost.h"
 #include "pdfappmcppermissions.h"
+#endif
 #include "pdfappnavigator.h"
 #include "pdfappoutlineeditor.h"
 #include "pdfappprint.h"
 #include "pdfappprintdialog.h"
 #include "pdfapproute.h"
 #include "pdfappundostack.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcprepository.h"
+#endif
 
 #include "pdfcatalog.h"
 #include "pdfdocumentbuilder.h"
@@ -202,6 +208,7 @@ public:
         return QJsonDocument::fromJson(QByteArray(text)).object();
     }
 
+#ifndef PDF4QT_NO_MCP
     static QJsonObject structured(const std::optional<pdf::PDFMcpCallResult>& result)
     {
         return result ? result->toQJson().value(QStringLiteral("structuredContent")).toObject() : QJsonObject();
@@ -216,6 +223,7 @@ public:
     {
         return result ? (result->kind == pdf::PDFMcpCallResult::Kind::Error ? result->errorMessage : result->getFirstText()) : QString();
     }
+#endif
 
     static QString pagedText()
     {
@@ -242,9 +250,13 @@ private slots:
     void deletedWhileReading_data();
     void deletedWhileReading();
     void infoBarThemesAndDirection();
+#ifndef PDF4QT_NO_MCP
     void mcpReadsAndRefusals();
+#endif
     void reviewLockPopoverWithoutCopy();
+#ifndef PDF4QT_NO_MCP
     void reviewMcpCatalogToolRefused();
+#endif
 };
 
 void AppXfaTest::initTestCase()
@@ -654,6 +666,7 @@ void AppXfaTest::infoBarThemesAndDirection()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppXfaTest::mcpReadsAndRefusals()
 {
     using H = XFATestHelper;
@@ -738,6 +751,7 @@ void AppXfaTest::mcpReadsAndRefusals()
     QCOMPARE(H::readFile(file), original);
     QVERIFY(tab->getDocument()->isPagedXFA());
 }
+#endif
 
 void AppXfaTest::reviewLockPopoverWithoutCopy()
 {
@@ -787,6 +801,7 @@ void AppXfaTest::reviewLockPopoverWithoutCopy()
     fixture.settle();
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppXfaTest::reviewMcpCatalogToolRefused()
 {
     // Review RS8: a tool of the catalog (the bridge of plan 3.10) may analyze the
@@ -837,6 +852,7 @@ void AppXfaTest::reviewMcpCatalogToolRefused()
     QCOMPARE(document->getDocument()->getInfo()->title, QString());
     QCOMPARE(H::readFile(file), original);
 }
+#endif
 
 QTEST_MAIN(AppXfaTest)
 

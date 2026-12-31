@@ -1873,6 +1873,7 @@ public:
             PDFObjectReference reference;
             const PDFContentLayer* old = nullptr;
             const PDFContentLayer* now = nullptr;
+            QString displayName;
             bool hasEffect = false;         ///< The state on / print / export changed, or the layer was deleted
         };
 
@@ -1899,7 +1900,8 @@ public:
             {
                 existingLayers.insert(reference);
             }
-            entries.push_back(entry);
+            entry.displayName = PDFContentLayers::getDisplayName(entry.now ? *entry.now : *entry.old);
+            entries.push_back(std::move(entry));
         }
 
         // The pages, whose content uses an existing layer: in the document of the run or in the result (a deleted
@@ -1959,13 +1961,17 @@ public:
             }
         }
 
+        // Keep both branches as references. A temporary empty set in the
+        // conditional would copy the entire page set for every changed layer.
+        const std::set<PDFInteger> noPages;
         for (const Entry& entry : entries)
         {
-            const std::set<PDFInteger>& pages = entry.old ? pagesOfLayers[entry.reference] : facts.newLayerPages.count(entry.reference) ? facts.newLayerPages.at(entry.reference) : std::set<PDFInteger>();
-            const PDFContentLayer& shown = entry.now ? *entry.now : *entry.old;
+            const auto& pageMap = entry.old ? pagesOfLayers : facts.newLayerPages;
+            const auto it = pageMap.find(entry.reference);
+            const auto& pages = it != pageMap.end() ? it->second : noPages;
 
             QJsonObject item;
-            item.insert(QString::fromLatin1(Tool::LAYER_KEY_NAME), PDFContentLayers::getDisplayName(shown).left(PDFContentLayersModel::MAXIMUM_NAME_LENGTH));
+            item.insert(QString::fromLatin1(Tool::LAYER_KEY_NAME), entry.displayName.left(PDFContentLayersModel::MAXIMUM_NAME_LENGTH));
             item.insert(QString::fromLatin1(Tool::LAYER_KEY_CHANGE), QString::fromLatin1(!entry.old ? Tool::LAYER_CHANGE_ADDED : (!entry.now ? Tool::LAYER_CHANGE_DELETED : Tool::LAYER_CHANGE_CHANGED)));
             if (entry.now)
             {
@@ -1995,7 +2001,7 @@ public:
                 result.pages.insert(pages.cbegin(), pages.cend());
                 if (result.refusedLayer.isEmpty() && pages.size() > size_t(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT))
                 {
-                    result.refusedLayer = PDFContentLayers::getDisplayName(shown);
+                    result.refusedLayer = entry.displayName;
                     result.refusedLayerPageCount = PDFInteger(pages.size());
                 }
             }

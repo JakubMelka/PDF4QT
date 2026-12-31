@@ -436,7 +436,11 @@ void PDFPathSegment::setCurrent(bool isCurrent)
 
 #if QT_CONFIG(accessibility)
     // The role changes between a text and a link
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
     QAccessibleEvent roleEvent(this, QAccessible::RoleChanged);
+#else
+    QAccessibleEvent roleEvent(this, QAccessible::ObjectAttributeChanged);
+#endif
     QAccessible::updateAccessibility(&roleEvent);
 #endif
 
@@ -687,7 +691,7 @@ bool PDFPathBar::moveFocus(const PDFPathSegment* from, int key)
 
     // Left and Right go by the picture (mirrored in the right-to-left layout)
     const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
-    int target = index;
+    int target;
     switch (key)
     {
         case Qt::Key_Left:
@@ -868,7 +872,7 @@ PDFPathBar::Layout PDFPathBar::computeLayout(int width) const
         excess = PDFPathBarHelper::shrink(itemWidths.front(), minimumWidth, excess);
         if (excess > 0 && items.size() > 1)
         {
-            excess = PDFPathBarHelper::shrink(itemWidths.back(), ellipsisWidth, excess);
+            PDFPathBarHelper::shrink(itemWidths.back(), ellipsisWidth, excess);
         }
     }
 

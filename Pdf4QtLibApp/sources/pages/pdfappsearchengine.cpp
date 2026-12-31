@@ -566,6 +566,7 @@ void PDFAppSettingSearchProvider::search(const PDFSearchQuery& query, const PDFA
         results.push_back(std::move(result));
     }
 
+#ifndef PDF4QT_NO_MCP
     // The rows of Connection and Permissions of the page AI (step 7): the
     // settings mcp.* are not in Settings, their rows lead to /ai#<anchor>
     struct AiRow
@@ -636,6 +637,7 @@ void PDFAppSettingSearchProvider::search(const PDFSearchQuery& query, const PDFA
         result.order = order++;
         results.push_back(std::move(result));
     }
+#endif
 }
 
 void PDFAppPageSearchProvider::search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const

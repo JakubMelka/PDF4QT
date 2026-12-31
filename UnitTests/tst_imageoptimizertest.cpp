@@ -1,3 +1,4 @@
+// tst_imageoptimizertest.cpp | UnitTests/tst_imageoptimizertest.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -83,12 +84,14 @@ private slots:
     void test_bitonal_creator_uses_jbig2();
     void test_image_stream_jbig2_falls_back_for_large_images();
     void test_dct_decodes_flat_blocks();
+    void test_dct_preview_is_explicit();
     void test_dct_wrapping_size_is_refused();
     void test_dct_size_above_pixel_limit_is_refused();
     void test_dct_truncated_entropy_segment();
     void test_dct_header_size_differs_from_dictionary();
     void test_dct_error_after_decoding();
     void test_raw_soft_mask_valid();
+    void test_raw_soft_mask_resized();
     void test_raw_soft_mask_of_one_byte();
     void test_raw_soft_mask_one_row_short();
     void test_raw_soft_mask_with_decode_short();
@@ -1700,7 +1703,8 @@ public:
 
     /// Decodes \p jpeg as the data of an image XObject (/Filter /DCTDecode) with the given
     /// /Width and /Height of its dictionary and the color space DeviceGray or DeviceRGB
-    static pdf::PDFImage decode(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB, ErrorCollector* reporter);
+    static pdf::PDFImage decode(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB, ErrorCollector* reporter,
+                                const pdf::PDFOperationControl* control = nullptr);
 
     /// Message of the exception, by which decode() refuses \p jpeg, or an empty string, when it decodes it
     static QString getDecodeError(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB);
@@ -1901,7 +1905,8 @@ QByteArray DCTImageTestHelper::createJpeg(int width,
     return data;
 }
 
-pdf::PDFImage DCTImageTestHelper::decode(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB, ErrorCollector* reporter)
+pdf::PDFImage DCTImageTestHelper::decode(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB, ErrorCollector* reporter,
+                                         const pdf::PDFOperationControl* control)
 {
     pdf::PDFDocumentBuilder builder;
     builder.appendPage(QRectF(0, 0, 100, 100));
@@ -1920,7 +1925,7 @@ pdf::PDFImage DCTImageTestHelper::decode(const QByteArray& jpeg, int dictionaryW
 
     const pdf::PDFObject& object = document.getObjectByReference(reference);
     const pdf::PDFColorSpacePointer colorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, &document, nullptr, isRGB ? QByteArrayLiteral("DeviceRGB") : QByteArrayLiteral("DeviceGray"));
-    return pdf::PDFImage::createImage(&document, object.getStream(), colorSpace, false, pdf::RenderingIntent::Perceptual, reporter);
+    return pdf::PDFImage::createImage(&document, object.getStream(), colorSpace, false, pdf::RenderingIntent::Perceptual, reporter, control);
 }
 
 QString DCTImageTestHelper::getDecodeError(const QByteArray& jpeg, int dictionaryWidth, int dictionaryHeight, bool isRGB)
@@ -1942,6 +1947,28 @@ int DCTImageTestHelper::getSample(const pdf::PDFImage& image, int x, int y, int 
     const pdf::PDFImageData& data = image.getImageData();
     const qsizetype offset = qsizetype(y) * qsizetype(data.getStride()) + qsizetype(x) * qsizetype(data.getComponents()) + component;
     return int(static_cast<unsigned char>(data.getData().at(offset)));
+}
+
+void ImageOptimizerTest::test_dct_preview_is_explicit()
+{
+    const QByteArray jpeg = DCTImageTestHelper::createJpeg(16, 8, QByteArray("RGB"), { 200, 128, 56, 56, 200, 128 }, -1, true, QByteArray());
+    ErrorCollector reporter;
+    pdf::PDFImagePreview preview(nullptr, 8);
+    const pdf::PDFImage small = DCTImageTestHelper::decode(jpeg, 16, 8, true, &reporter, &preview);
+    QVERIFY(preview.wasReduced());
+    QCOMPARE(small.getImageData().getWidth(), 8u);
+    QCOMPARE(small.getImageData().getHeight(), 4u);
+    QCOMPARE(DCTImageTestHelper::getSample(small, 0, 0, 0), 200);
+    QCOMPARE(DCTImageTestHelper::getSample(small, 7, 3, 0), 56);
+
+    pdf::PDFImagePreview large(nullptr, 12);
+    const pdf::PDFImage unchanged = DCTImageTestHelper::decode(jpeg, 16, 8, true, &reporter, &large);
+    QVERIFY(!large.wasReduced());
+    const pdf::PDFImage full = DCTImageTestHelper::decode(jpeg, 16, 8, true, &reporter);
+    QCOMPARE(full.getImageData().getWidth(), 16u);
+    QCOMPARE(full.getImageData().getHeight(), 8u);
+    QCOMPARE(unchanged.getImageData().getData(), full.getImageData().getData());
+    QVERIFY(reporter.messages.isEmpty());
 }
 
 void ImageOptimizerTest::test_dct_decodes_flat_blocks()
@@ -2223,6 +2250,22 @@ void ImageOptimizerTest::test_raw_soft_mask_valid()
     QCOMPARE(picture.pixelColor(0, 1), QColor(0, 0, 255, 170));
     QCOMPARE(picture.pixelColor(1, 1), QColor(255, 255, 255, 255));
     QVERIFY2(reporter.messages.isEmpty(), qPrintable(reporter.messages.join('\n')));
+}
+
+void ImageOptimizerTest::test_raw_soft_mask_resized()
+{
+    // The middle pixel of the white image lies halfway between the two mask samples.
+    RawImageTestHelper::Image image{ 3, 1, "DeviceRGB", 8, false, { }, QByteArray(9, '\xFF') };
+    RawImageTestHelper::Image mask{ 2, 1, "DeviceGray", 8, false, { }, QByteArray::fromHex("00FF") };
+    ErrorCollector reporter;
+    const pdf::PDFImage decoded = RawImageTestHelper::decode(image, mask, false, &reporter);
+    pdf::PDFCMSGeneric cms;
+    const QImage picture = decoded.getImage(&cms, &reporter, nullptr);
+    QVERIFY2(reporter.messages.isEmpty(), qPrintable(reporter.messages.join('\n')));
+    QCOMPARE(picture.size(), QSize(3, 1));
+    const QColor middle = picture.pixelColor(1, 0);
+    QVERIFY(qAbs(middle.alpha() - 128) <= 3);
+    QCOMPARE(middle.rgb(), qRgb(255, 255, 255));
 }
 
 void ImageOptimizerTest::test_raw_soft_mask_of_one_byte()

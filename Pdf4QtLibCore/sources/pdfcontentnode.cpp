@@ -1736,6 +1736,9 @@ PDFContentNodePointer PDFContentContainerEditor::Impl::materialize(quint64 id, b
             if (isConsumed)
             {
                 data = std::move(*frame.node->data);
+                // A consuming build visits this node only once. Release its moved-from
+                // data before allocating the immutable copy, even on very wide pages.
+                frame.node->data.reset();
             }
             else
             {
@@ -1978,12 +1981,14 @@ PDFContentContainerPointer PDFContentContainerEditor::build()
     // The closing operators of the unclosed nodes, behind which the new container writes
     m_impl->closeUnclosedNodes();
 
+    // Materialization consumes the work nodes. An allocation failure must not
+    // expose a partially consumed tree through the editor.
+    m_impl->isBuilt = true;
     PDFContentContainer::Data data = std::move(m_impl->containerData);
     data.root = m_impl->materialize(m_impl->rootId, true);
     data.operations = std::move(m_impl->operations);
     data.resources = std::move(m_impl->resources);
 
-    m_impl->isBuilt = true;
     m_impl->nodes.clear();
     m_impl->containerData = PDFContentContainer::Data();
     m_impl->operations = PDFContentOperationList();

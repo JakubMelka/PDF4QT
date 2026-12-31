@@ -43,8 +43,9 @@ namespace pdf
 class PDFCollectReferencesVisitor : public PDFAbstractVisitor
 {
 public:
-    explicit PDFCollectReferencesVisitor(std::set<PDFObjectReference>& references) :
-        m_references(references)
+    explicit PDFCollectReferencesVisitor(std::set<PDFObjectReference>& references, std::vector<PDFObjectReference>* pending = nullptr) :
+        m_references(references),
+        m_pending(pending)
     {
 
     }
@@ -56,6 +57,7 @@ public:
 
 private:
     std::set<PDFObjectReference>& m_references;
+    std::vector<PDFObjectReference>* m_pending;
 };
 
 void PDFCollectReferencesVisitor::visitArray(const PDFArray* array)
@@ -75,7 +77,10 @@ void PDFCollectReferencesVisitor::visitStream(const PDFStream* stream)
 
 void PDFCollectReferencesVisitor::visitReference(const PDFObjectReference reference)
 {
-    m_references.insert(reference);
+    if (m_references.insert(reference).second && m_pending)
+    {
+        m_pending->push_back(reference);
+    }
 }
 
 class PDFReplaceReferencesVisitor : public PDFAbstractVisitor
@@ -199,30 +204,20 @@ PDFObject PDFReplaceReferencesVisitor::getObject()
 std::set<PDFObjectReference> PDFObjectUtils::getReferences(const std::vector<PDFObject>& objects, const PDFObjectStorage& storage)
 {
     std::set<PDFObjectReference> references;
+    std::vector<PDFObjectReference> pending;
+    PDFCollectReferencesVisitor visitor(references, &pending);
+    for (const PDFObject& object : objects)
     {
-        PDFCollectReferencesVisitor collectReferencesVisitor(references);
-        for (const PDFObject& object : objects)
-        {
-            object.accept(&collectReferencesVisitor);
-        }
+        object.accept(&visitor);
     }
 
-    // Iterative algorihm, which adds additional references from referenced objects.
-    // If new reference is added, then we must also check, that all referenced objects
-    // from this object are added.
-    std::set<PDFObjectReference> workSet = references;
-    while (!workSet.empty())
+    // Queue only first insertions. Shared and cyclic references are visited
+    // once without rescanning the entire set at each level of a form chain.
+    while (!pending.empty())
     {
-        std::set<PDFObjectReference> addedReferences;
-        PDFCollectReferencesVisitor collectReferencesVisitor(addedReferences);
-        for (const PDFObjectReference& objectReference : workSet)
-        {
-            storage.getObject(objectReference).accept(&collectReferencesVisitor);
-        }
-
-        workSet.clear();
-        std::set_difference(addedReferences.cbegin(), addedReferences.cend(), references.cbegin(), references.cend(), std::inserter(workSet, workSet.cend()));
-        references.merge(addedReferences);
+        const PDFObjectReference reference = pending.back();
+        pending.pop_back();
+        storage.getObject(reference).accept(&visitor);
     }
 
     return references;

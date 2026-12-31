@@ -32,6 +32,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfconstants.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfexecutionpolicy.h"
 #include "pdffont.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpagecontentprocessor.h"
@@ -46,8 +47,10 @@
 #include <QCryptographicHash>
 #include <QImage>
 #include <QPainter>
+#include <QPaintEngine>
 
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <cmath>
 #include <functional>
@@ -110,6 +113,10 @@ class ContentRenderingTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void blendTargetStorage();
+    void parallelImageErrors();
+    void cmykImageWithoutProfile();
+    void cmykProfileCache();
     void placedImage_data();
     void placedImage();
     void imageOpacity_data();
@@ -249,6 +256,199 @@ QColor ContentRenderingTest::getPageColor(const QImage& image, QPointF point)
 bool ContentRenderingTest::isColor(const QColor& color, const QColor& expected, int tolerance)
 {
     return qAbs(color.red() - expected.red()) <= tolerance && qAbs(color.green() - expected.green()) <= tolerance && qAbs(color.blue() - expected.blue()) <= tolerance;
+}
+
+void ContentRenderingTest::blendTargetStorage()
+{
+    QImage target;
+    pdf::PDFBLPaintDevice device(target, false);
+    QVERIFY(!device.paintEngine()->begin(&device));
+    target = QImage(8, 8, QImage::Format_Grayscale8);
+    QVERIFY(!device.paintEngine()->begin(&device));
+
+    target = QImage(8, 8, QImage::Format_ARGB32_Premultiplied);
+    target.fill(Qt::red);
+    const QImage previous = target;
+    QPainter painter;
+    QVERIFY(painter.begin(&device));
+    painter.fillRect(target.rect(), Qt::blue);
+    QVERIFY(painter.end());
+    QCOMPARE(previous.pixelColor(0, 0), QColor(Qt::red));
+    QCOMPARE(target.pixelColor(0, 0), QColor(Qt::blue));
+}
+
+void ContentRenderingTest::parallelImageErrors()
+{
+    // The page processor is not thread safe. Even a system with installed CMYK
+    // profiles must exercise the missing-profile path, with many independent rows.
+    class Reporter final : public pdf::PDFRenderErrorReporter
+    {
+    public:
+        void reportRenderError(pdf::RenderErrorType, QString) override { ++unexpected; }
+        void reportRenderErrorOnce(pdf::RenderErrorType type, QString message) override
+        {
+            ++calls;
+            if (std::this_thread::get_id() != owner || type != pdf::RenderErrorType::Error || message.isEmpty())
+            {
+                ++unexpected;
+            }
+        }
+
+        const std::thread::id owner = std::this_thread::get_id();
+        std::atomic<int> calls = 0;
+        std::atomic<int> unexpected = 0;
+    };
+
+    pdf::PDFCMSManager manager(nullptr);
+    pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+    settings.deviceCMYK = QStringLiteral("missing-test-profile");
+    settings.isConsiderOutputIntent = false;
+    manager.setSettings(settings);
+    const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
+    const auto colorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+
+    using Strategy = pdf::PDFExecutionPolicy::Strategy;
+    using Mask = pdf::PDFImageData::MaskingType;
+    const auto restore = qScopeGuard([]() { pdf::PDFExecutionPolicy::setStrategy(Strategy::PageMultithreaded); });
+    pdf::PDFExecutionPolicy::setStrategy(Strategy::AlwaysMultithreaded);
+
+    constexpr int HEIGHT = 257;
+    const QByteArray row = QByteArray::fromHex("ff000000 00ff0000 0000ff00");
+    const pdf::PDFImageData alpha(1, 8, 3, HEIGHT, 3, Mask::None, QByteArray(3 * HEIGHT, char(255)), {}, {}, {});
+    for (Mask mask : { Mask::None, Mask::SoftMask, Mask::ColorKeyMasking })
+    {
+        Reporter reporter;
+        const pdf::PDFImageData data(4, 8, 3, HEIGHT, 12, mask, row.repeated(HEIGHT), { 0, 0, 0, 0, 0, 0, 0, 0 }, {}, {});
+        const QImage image = colorSpace->getImage(data, alpha, cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+        QCOMPARE(reporter.unexpected.load(), 0);
+        QCOMPARE(reporter.calls.load(), 1);
+        QCOMPARE(image.size(), QSize(3, HEIGHT));
+        for (int y = 0; y < HEIGHT; ++y)
+        {
+            QCOMPARE(image.pixel(0, y), qRgb(0, 255, 255));
+            QCOMPARE(image.pixel(1, y), qRgb(255, 0, 255));
+            QCOMPARE(image.pixel(2, y), qRgb(255, 255, 0));
+        }
+    }
+}
+
+void ContentRenderingTest::cmykImageWithoutProfile()
+{
+    pdf::PDFCMSManager manager(nullptr);
+    pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+    settings.deviceCMYK = QStringLiteral("missing-test-profile");
+    settings.isConsiderOutputIntent = false;
+    manager.setSettings(settings);
+    const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
+    const auto colorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+    pdf::PDFRenderErrorReporterDummy reporter;
+
+    // All pairs of an ink and the black channel, with padding after each row.
+    constexpr int WIDTH = 256;
+    constexpr int STRIDE = 4 * WIDTH + 1;
+    QByteArray samples(STRIDE * 256, char(0x7f));
+    for (int k = 0; k < 256; ++k)
+    {
+        for (int c = 0; c < WIDTH; ++c)
+        {
+            char* pixel = samples.data() + k * STRIDE + c * 4;
+            pixel[0] = pixel[1] = pixel[2] = char(c);
+            pixel[3] = char(k);
+        }
+    }
+
+    const pdf::PDFImageData data(4, 8, WIDTH, 256, STRIDE, pdf::PDFImageData::MaskingType::None, samples, {}, {}, {});
+    const QImage image = colorSpace->getImage(data, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(image.size(), QSize(WIDTH, 256));
+    for (int k = 0; k < 256; ++k)
+    {
+        for (int c = 0; c < WIDTH; ++c)
+        {
+            // The old per-pixel fallback is Qt's CMYK conversion.
+            const float ink = float(c / 255.0);
+            QCOMPARE(image.pixel(c, k), QColor::fromCmykF(ink, ink, ink, float(k / 255.0)).rgb());
+        }
+    }
+
+    // A Decode array can invert ink levels even for a byte-aligned row.
+    const pdf::PDFImageData inverted(4, 8, 1, 1, 4, pdf::PDFImageData::MaskingType::None,
+                                     QByteArray(4, char(0)), {}, { 1, 0, 0, 1, 0, 1, 0, 1 }, {});
+    const QImage decoded = colorSpace->getImage(inverted, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(decoded.pixel(0, 0), qRgb(0, 255, 255));
+
+    // On 16-bit samples Qt's intermediate rounding can affect the final byte.
+    const pdf::PDFImageData precise(4, 16, 1, 1, 8, pdf::PDFImageData::MaskingType::None,
+                                    QByteArray::fromHex("06e0 06e0 06e0 63b5"), {}, {}, {});
+    const QImage highDepth = colorSpace->getImage(precise, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    const float ink = float(1760 / 65535.0);
+    QCOMPARE(highDepth.pixel(0, 0), QColor::fromCmykF(ink, ink, ink, float(25525 / 65535.0)).rgb());
+}
+
+void ContentRenderingTest::cmykProfileCache()
+{
+    // Model two different transforms without requiring an installed ICC profile.
+    class Profile final : public pdf::PDFCMSGeneric
+    {
+    public:
+        QString getDeviceProfileName(ColorSpaceType) const override { return name; }
+
+        bool fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors, pdf::RenderingIntent intent,
+                                         unsigned char* output, pdf::PDFRenderErrorReporter* reporter) const override
+        {
+            converted += colors.size() / 4;
+            if (!PDFCMSGeneric::fillRGBBufferFromDeviceCMYK(colors, intent, output, reporter))
+            {
+                return false;
+            }
+            if (intent == pdf::RenderingIntent::Saturation)
+            {
+                for (size_t i = 0; i < colors.size() / 4 * 3; ++i)
+                {
+                    output[i] = 255 - output[i];
+                }
+            }
+            return true;
+        }
+
+        QString name = QStringLiteral("CMYK");
+        mutable std::atomic<size_t> converted = 0;
+    };
+
+    // A partial last batch and unaligned rows. The first two samples collide
+    // in the table on little-endian systems. Include both white and black.
+    constexpr int WIDTH = 513;
+    constexpr int HEIGHT = 513;
+    const QByteArray pattern = QByteArray::fromHex("00000000 13ba0200 12345678 ffffffff 00ff0000 0020c09a 00ff0000 00ff0000");
+    const QByteArray row = pattern.repeated(64) + QByteArray::fromHex("0000ff00 7f");
+    const pdf::PDFImageData data(4, 8, WIDTH, HEIGHT, WIDTH * 4 + 1, pdf::PDFImageData::MaskingType::None,
+                                 row.repeated(HEIGHT), {}, {}, {});
+    const auto space = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+    const pdf::PDFCMSGeneric reference;
+    pdf::PDFRenderErrorReporterDummy reporter;
+    QImage expected = space->getImage(data, pdf::PDFImageData(), &reference, pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(expected.size(), QSize(WIDTH, HEIGHT));
+
+    using Strategy = pdf::PDFExecutionPolicy::Strategy;
+    const auto restore = qScopeGuard([]() { pdf::PDFExecutionPolicy::setStrategy(Strategy::PageMultithreaded); });
+    pdf::PDFExecutionPolicy::setStrategy(Strategy::AlwaysMultithreaded);
+    Profile profile;
+    for (const auto intent : { pdf::RenderingIntent::Perceptual, pdf::RenderingIntent::Saturation })
+    {
+        profile.converted = 0;
+        const QImage actual = space->getImage(data, pdf::PDFImageData(), &profile, intent, &reporter, nullptr);
+        QCOMPARE(actual, expected);
+        QVERIFY(profile.converted > 0);
+        QVERIFY(profile.converted < WIDTH * HEIGHT);
+        expected.invertPixels();
+    }
+
+    // A custom CMS may have no profile name and still implement a transform.
+    profile.name.clear();
+    profile.converted = 0;
+    expected.invertPixels();
+    const QImage unnamed = space->getImage(data, pdf::PDFImageData(), &profile, pdf::RenderingIntent::Saturation, &reporter, nullptr);
+    QCOMPARE(unnamed, expected);
+    QCOMPARE(profile.converted.load(), size_t(WIDTH * HEIGHT));
 }
 
 void ContentRenderingTest::placedImage_data()

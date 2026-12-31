@@ -3042,6 +3042,15 @@ void ContentImagesTest::cropUnderOverride()
     const std::optional<QRectF> back = PDFContentImageCommands::getCropRectangle(*fixture.container(), image.node);
     QVERIFY(back && std::abs(back->left() - 0.25) < 1e-9 && std::abs(back->width() - 0.5) < 1e-9);
 
+    // A real displacement smaller than the rounding error of subtracting
+    // the page origin must survive as well. The Y scale of this image is 100.
+    ContentImagesFixture precise(ContentImagesTestData::createImageDocument(ContentImagesTestData::grayEntries(), ContentImagesTestData::grayRamp()));
+    const PDFContentNodeReference preciseImage = precise.node(PDFContentNodeKind::Image);
+    QVERIFY(precise.execute(PDFContentCommandFactory::createTransform({ preciseImage }, QTransform::fromTranslate(20, 1e-15)), &errorText));
+    const QTransform smallMove = precise.container()->getNode(preciseImage.node)->getOverride()->transform;
+    QVERIFY(std::abs(smallMove.dy() / 1e-17 - 1.0) < 1e-12);
+    QCOMPARE(precise.written(), QByteArray("q 200 0 0 100 50 60 cm q 1 0 0 1 0.1 0.00000000000000001 cm /Im1 Do Q Q"));
+
     // M with a rotation (the image turned by 90 degrees about the origin of the page): the clip is a parallelogram of
     // five segments (m, three l, h), and still the crop group of the image
     ContentImagesFixture rotated(ContentImagesTestData::createImageDocument(ContentImagesTestData::grayEntries(), ContentImagesTestData::grayRamp()));

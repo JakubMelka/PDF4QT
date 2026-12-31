@@ -466,7 +466,7 @@ void PDFAppPrepareSettingsPanel::updateFromSession()
     }
 
     const PDFScanPreparationSession* session = getSession();
-    const PDFInteger page = getPage();
+    const PDFInteger page = session ? getPage() : -1;
     // The detection of the page of the tool: also between two calls of its chain (WIRE)
     const bool isDetecting = session && m_gui && m_gui->isOwnRunActive();
     const PDFScanPreparationPageSettings settings = page >= 0 ? session->getPageSettings(page) : PDFScanPreparationPageSettings();
@@ -477,9 +477,9 @@ void PDFAppPrepareSettingsPanel::updateFromSession()
     // The progress card and the sections (frame r1.1)
     if (m_progressCard)
     {
-        const PDFScanPreparationDetectionProgress& progress = m_gui->getDetectionProgress();
         if (isDetecting)
         {
+            const PDFScanPreparationDetectionProgress& progress = m_gui->getDetectionProgress();
             const int percentage = progress.totalPages > 0 ? qBound(0, int(qint64(progress.finishedPages) * 100 / progress.totalPages), 100) : 0;
             m_progressCard->setProgress(percentage, PDFAppPreparePanelTexts::getProgressTitle(progress), PDFAppPreparePanelTexts::getProgressStep(progress), QString());
         }

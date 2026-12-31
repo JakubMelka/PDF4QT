@@ -761,6 +761,7 @@ private:
     std::vector<PDFInteger> m_selectedPages;
     PDFInteger m_chosenPageIndex = -1;          ///< The page chosen by the user in the thumbnails (setSelectedPages)
     PDFInteger m_lastPageIndex = -1;
+    PDFInteger m_lastVisiblePageIndex = -1;
     PDFInteger m_lastDisplayedPageIndex = -1;   ///< The page announced by displayedPageChanged (-2 = announce again)
     PDFAppViewLayout m_layout = PDFAppViewLayout::Continuous;
     bool m_isFirstPageRight = false;

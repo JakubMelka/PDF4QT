@@ -1,3 +1,4 @@
+# collect_licenses.py | 3rdparty_licenses/collect_licenses.py | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,7 +32,8 @@ Run it after an update of vcpkg.json or of Qt. A new library needs a line below,
 list PDF4QT_LICENSE_FILES of the main CMakeLists.txt (which installs the texts) and a row in
 Pdf4QtLibApp/sources/pages/pdfappthirdparty.cpp (which the dialog Third-party notices shows).
 The other texts of the folder (Adobe, tessdata, FTL, the README of libjpeg, Lucide with Feather and
-Tabler for the icons of Pdf4QtLibFluent, ICU of Qt for Linux) are kept by hand.
+Tabler for the icons of Pdf4QtLibFluent, ICU of Qt for Linux and the bundled image-processing
+license) are kept by hand.
 """
 
 import argparse

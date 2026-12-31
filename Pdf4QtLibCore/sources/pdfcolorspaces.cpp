@@ -1,4 +1,5 @@
-﻿// MIT License
+﻿// pdfcolorspaces.cpp | Pdf4QtLibCore/sources/pdfcolorspaces.cpp | rev 1.8.0
+// MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
 //
@@ -27,15 +28,22 @@
 #include "pdfutils.h"
 #include "pdfpattern.h"
 #include "pdfcms.h"
+#include "pdfcms_p.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimagescaling.h"
 
 #include <QCryptographicHash>
 #include <QMutex>
 #include <QMutexLocker>
 
-#include "pdfdbgheap.h"
-
+#include <array>
+#include <atomic>
+#include <cstring>
 #include <execution>
+#include <memory>
+#include <mutex>
+
+#include "pdfdbgheap.h"
 
 namespace pdf
 {
@@ -126,6 +134,149 @@ PDFDecodedICCProfile PDFICCProfileCache::decodeProfile(const PDFDocument* docume
 
 namespace colorspaces
 {
+
+// A page processor owns its error list and the set of messages it has already
+// reported. Row workers collect diagnostics here. Only the calling thread may
+// update the processor, once every worker has finished.
+class PDFImageRowReporter final : public PDFRenderErrorReporter
+{
+public:
+    void reportRenderError(RenderErrorType type, QString message) override
+    {
+        QMutexLocker lock(&m_mutex);
+        m_errors.emplace_back(PDFRenderError(type, std::move(message)), false);
+    }
+
+    void reportRenderErrorOnce(RenderErrorType type, QString message) override
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_reported.insert(message).second)
+        {
+            m_errors.emplace_back(PDFRenderError(type, std::move(message)), true);
+        }
+    }
+
+    void forwardTo(PDFRenderErrorReporter* reporter) const
+    {
+        if (!reporter)
+        {
+            return;
+        }
+        for (const auto& [error, once] : m_errors)
+        {
+            if (once)
+            {
+                reporter->reportRenderErrorOnce(error.type, error.message);
+            }
+            else
+            {
+                reporter->reportRenderError(error.type, error.message);
+            }
+        }
+    }
+
+private:
+    QMutex m_mutex;
+    std::set<QString> m_reported;
+    std::vector<std::pair<PDFRenderError, bool>> m_errors;
+};
+
+// The product of the remaining ink and black fractions, rounded to the
+// nearest byte. All 256 x 256 component pairs match Qt's CMYK fallback.
+static void convertUnprofiledCMYK(const unsigned char* row, unsigned int width, unsigned char* output)
+{
+    for (unsigned int i = 0; i < width; ++i, row += 4, output += 3)
+    {
+        const int blackRemaining = 255 - row[3];
+        for (unsigned int channel = 0; channel < 3; ++channel)
+        {
+            const int inkRemaining = 255 - row[channel];
+            output[channel] = static_cast<unsigned char>((inkRemaining * blackRemaining + 127) / 255);
+        }
+    }
+}
+
+// A photographic scan repeats many identical CMYK samples on neighboring
+// rows. Cache only exact 8-bit samples for this image, so neither the profile
+// nor the rendering intent can change during the lifetime of an entry.
+class PDFCMYKImageCache
+{
+public:
+    static constexpr unsigned int INDEX_BITS = 17;
+    static constexpr unsigned int CAPACITY = 1u << INDEX_BITS;
+
+    void convert(const unsigned char* row, unsigned int width, unsigned char* output,
+                 const PDFAbstractColorSpace* space, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter)
+    {
+        // Misses still go through the same floating-point transform in batches.
+        constexpr unsigned int BATCH_SIZE = 128;
+        std::array<unsigned int, BATCH_SIZE> misses;
+        std::array<unsigned char, BATCH_SIZE * 3> rgb;
+        std::vector<float>& colors = s_rowInputColors;
+        colors.reserve(BATCH_SIZE * 4);
+
+        for (unsigned int first = 0; first < width; )
+        {
+            const unsigned int count = std::min(BATCH_SIZE, width - first);
+            unsigned int pending = 0;
+            colors.clear();
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                const unsigned char* pixel = row + i * 4;
+                const quint32 key = getKey(pixel);
+                const quint64 entry = slot(key).load(std::memory_order_relaxed);
+                const QRgb color = QRgb(entry);
+                if (quint32(entry >> 32) == key && color != 0)
+                {
+                    output[3 * i] = qRed(color);
+                    output[3 * i + 1] = qGreen(color);
+                    output[3 * i + 2] = qBlue(color);
+                }
+                else
+                {
+                    misses[pending++] = i;
+                    for (unsigned int c = 0; c < 4; ++c)
+                    {
+                        colors.push_back(float(pixel[c] * (1.0 / 255.0)));
+                    }
+                }
+            }
+            if (pending)
+            {
+                space->fillRGBBuffer(colors, rgb.data(), intent, cms, reporter);
+                for (unsigned int j = 0; j < pending; ++j)
+                {
+                    const unsigned int i = misses[j];
+                    const unsigned char* value = rgb.data() + 3 * j;
+                    std::memcpy(output + 3 * i, value, 3);
+                    const quint32 key = getKey(row + i * 4);
+                    const QRgb color = qRgb(value[0], value[1], value[2]);
+                    slot(key).store((quint64(key) << 32) | color, std::memory_order_relaxed);
+                }
+            }
+            row += 4 * count;
+            output += 3 * count;
+            first += count;
+        }
+    }
+
+private:
+    static quint32 getKey(const unsigned char* pixel)
+    {
+        quint32 key;
+        std::memcpy(&key, pixel, sizeof(key));
+        return key;
+    }
+
+    std::atomic<quint64>& slot(quint32 key)
+    {
+        return m_entries[(key * 2654435769u) >> (32 - INDEX_BITS)];
+    }
+
+    // The tag and opaque RGB value are published together. A collision or
+    // competing worker can only cause a miss. Zero denotes an unused entry.
+    std::array<std::atomic<quint64>, CAPACITY> m_entries = {};
+};
 
 class PDFDecodeTransform
 {
@@ -343,6 +494,23 @@ QColor PDFAbstractColorSpace::getDefaultColor(const PDFCMS* cms, RenderingIntent
     return getColor(getDefaultColorOriginal(), cms, intent, reporter, true);
 }
 
+// Decode the mask independently of the colors. Only the smaller raster needs resizing.
+// A failed resize must not silently turn a transparent image into an opaque one.
+static void applyAlphaMask(QImage& image, QImage& alphaMask, QSize targetSize)
+{
+    if (image.size() != targetSize)
+    {
+        image = PDFImageScaling::resize(image, targetSize);
+        PDFAbstractColorSpace::checkImageAllocated(image);
+    }
+    else if (alphaMask.size() != targetSize)
+    {
+        alphaMask = PDFImageScaling::resize(alphaMask, targetSize);
+        PDFAbstractColorSpace::checkImageAllocated(alphaMask);
+    }
+    image.setAlphaChannel(alphaMask);
+}
+
 QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                        const PDFImageData& softMask,
                                        const PDFCMS* cms,
@@ -352,6 +520,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 {
     if (imageData.isValid())
     {
+        PDFImageRowReporter rowReporter;
         switch (imageData.getMaskingType())
         {
             case PDFImageData::MaskingType::None:
@@ -376,6 +545,30 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                const bool byteCMYK = getColorSpace() == ColorSpace::DeviceCMYK && componentCount == 4 &&
+                                      imageData.getBitsPerComponent() == 8 && decode.empty() &&
+                                      imageData.getStride() >= quint64(imageWidth) * 4;
+                const bool unprofiledCMYK = byteCMYK && cms::lacksDeviceCMYKProfile(cms);
+                std::once_flag fallbackWarning;
+                std::unique_ptr<PDFCMYKImageCache> cmykCache;
+                // Only large, byte-aligned DeviceCMYK images with a profile can
+                // amortize the 1 MiB table. Other images keep the row transform.
+                if (byteCMYK && !unprofiledCMYK && quint64(imageWidth) * imageHeight >= 2 * PDFCMYKImageCache::CAPACITY &&
+                    cms && !cms->getDeviceProfileName(PDFCMS::ColorSpaceType::DeviceCMYK).isEmpty())
+                {
+                    try
+                    {
+                        cmykCache = std::make_unique<PDFCMYKImageCache>();
+                    }
+                    catch (const std::bad_alloc&)
+                    {
+                        // Conversion also works without the optional cache.
+                    }
+                }
+
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -389,15 +582,29 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                     try
                     {
+                        unsigned char* outputLine = pixels + i * stride;
+                        if (unprofiledCMYK)
+                        {
+                            const unsigned char* row = imageData.getRow(i);
+                            std::call_once(fallbackWarning, [&]() { cms::reportCMYKConversionFailure(&rowReporter); });
+                            convertUnprofiledCMYK(row, imageWidth, outputLine);
+                            return;
+                        }
+
+                        if (cmykCache)
+                        {
+                            cmykCache->convert(imageData.getRow(i), imageWidth, outputLine, this, cms, intent, &rowReporter);
+                            return;
+                        }
+
                         PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
                         reader.seek(i * imageData.getStride());
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
 
                         std::vector<float>& inputColors = s_rowInputColors;
-                        inputColors.resize(imageWidth * componentCount);
+                        inputColors.resize(size_t(imageWidth) * componentCount);
                         auto itInputColor = inputColors.begin();
 
                         if (decodeTransform.hasDecode())
@@ -411,6 +618,14 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                 }
                             }
                         }
+                        else if (imageData.getBitsPerComponent() == 8 && imageData.getStride() >= inputColors.size())
+                        {
+                            // JPEG samples without a Decode array are already byte-aligned.
+                            // getRow checks the full stride. Skip any padding at its end.
+                            const unsigned char* row = imageData.getRow(i);
+                            std::transform(row, row + inputColors.size(), itInputColor,
+                                           [coefficient](unsigned char value) { return float(value * coefficient); });
+                        }
                         else
                         {
                             // Just read all values and multiply them with coefficient
@@ -422,7 +637,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             }
                         }
 
-                        fillRGBBuffer(inputColors, outputLine, intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputLine, intent, cms, &rowReporter);
                     }
                     catch (const PDFException &lineException)
                     {
@@ -436,6 +651,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {
@@ -469,8 +685,11 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
                 QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
+                const QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
 
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -489,7 +708,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
+                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         std::vector<unsigned char>& outputColors = s_rowOutputColors;
@@ -515,7 +734,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             }
                         }
 
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, &rowReporter);
 
                         const unsigned char* transformedLine = outputColors.data();
                         for (unsigned int ii = 0; ii < imageWidth; ++ii)
@@ -538,23 +757,14 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {
                     throw *exception;
                 }
 
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
+                applyAlphaMask(image, alphaMask, targetSize);
 
                 return image;
             }
@@ -588,6 +798,9 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -605,7 +818,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
+                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         std::vector<unsigned char>& outputColors = s_rowOutputColors;
@@ -643,7 +856,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             alphaValues[j] = (maskedColors == componentCount) ? 0x00 : 0xFF;
                         }
 
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, &rowReporter);
 
                         const unsigned char* transformedLine = outputColors.data();
                         for (unsigned int j = 0; j < imageWidth; ++j)
@@ -666,6 +879,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {
@@ -1455,8 +1669,8 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
 
 QSize PDFAbstractColorSpace::getLargerSizeByArea(QSize s1, QSize s2)
 {
-    int area1 = s1.width() * s1.height();
-    int area2 = s2.width() * s2.height();
+    const qint64 area1 = qint64(s1.width()) * s1.height();
+    const qint64 area2 = qint64(s2.width()) * s2.height();
 
     if (area1 > area2)
     {
@@ -2416,7 +2630,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
                 const std::vector<std::array<unsigned char, 3>> palette = createRGBPalette();
 
                 QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
+                const QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
 
                 for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
                 {
@@ -2442,17 +2656,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
                     }
                 }
 
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
+                applyAlphaMask(image, alphaMask, targetSize);
 
                 return image;
             }

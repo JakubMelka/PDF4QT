@@ -1,3 +1,4 @@
+// pdfimagescaling.h | Pdf4QtLibCore/sources/pdfimagescaling.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -35,13 +36,8 @@
 namespace pdf
 {
 
-/// Downscaling of the images for the display. Raster paint engines resample an image
-/// from a 2x2 neighborhood only, so when an image is shrunk more than twice, most of
-/// the source pixels are never sampled at all. Thin strokes of a bitonal scan then
-/// either land on a sampling point and stay dark, or fall between the sampling points
-/// and wash out. Images must therefore be downscaled to the target resolution before
-/// they are drawn, and bitonal images need a downscaler of their own, which averages
-/// the ink coverage over the whole area of the destination pixel.
+/// Filter images at the device resolution. For bitonal scans, filter the ink
+/// coverage before applying the stem darkening curve to preserve thin strokes.
 ///
 /// All functions of this class are pure and reentrant - they can be called from any
 /// thread, including the worker threads of the rasterizer pool.
@@ -53,12 +49,21 @@ public:
     PDFImageScaling(const PDFImageScaling&) = delete;
     PDFImageScaling& operator=(const PDFImageScaling&) = delete;
 
-    /// Kind of the image from the point of view of the downscaling. Bitonal images are
-    /// downscaled by the ink coverage downscaler, all other images by the box filter
-    /// of Qt.
+    /// Auto chooses Catmull-Rom for enlargement and Lanczos3 for reduction per axis.
+    enum class Filter { Auto, CatmullRom, Lanczos3, Area };
+
+    /// Resize in physical pixels. Straight alpha input produces premultiplied output.
+    /// The original image is shared when its dimensions already match.
+    static QImage resize(const QImage& image, QSize targetSize, Filter filter = Filter::Auto);
+
+    /// Target for painting a unit image on a raster device. An invalid size leaves
+    /// the original image for the paint engine, including vector and print output.
+    static QSize getRasterSize(QSize imageSize, const QTransform& deviceTransform, const QPaintDevice* device);
+
+    /// Kind of image for ink coverage processing.
     enum class ImageType
     {
-        Generic,        ///< Regular image, downscaled by the box filter of Qt
+        Generic,        ///< Regular image, filtered per axis
         Monochrome,     ///< Image of one bit per pixel with a color table of two entries
         StencilMask     ///< Image mask - a single opaque color over a binary alpha channel
     };
@@ -80,17 +85,8 @@ public:
     /// \param imageType Image type
     static bool isBitonal(ImageType imageType) { return imageType != ImageType::Generic; }
 
-    /// Returns true, if an image should be downscaled to the resolution of the paint device
-    /// before it is drawn onto it. Bitonal images are downscaled always, when they are drawn
-    /// onto a raster paint device - the paint engines cannot shrink them without losing their
-    /// thin strokes, so for them it is a matter of the correctness and not of the quality.
-    /// Other images are downscaled only, when the smooth images are requested. A bitonal
-    /// image is not downscaled for a paint device, which is not a raster one (a pdf writer,
-    /// a printer, a picture) - such a device stores the image into a document, and its
-    /// resolution (72 dpi of a pdf writer) is not the resolution of the final output.
-    /// \param paintDevice Paint device, onto which the image is drawn
-    /// \param imageType Type of the image \sa getImageType
-    /// \param isSmoothImagesEnabled Are the smooth images requested? \sa PDFRenderer::SmoothImages
+    /// Compatibility query. All raster targets use filtered samples, regardless
+    /// of the legacy smooth-images flag. Printers and recordings keep the source.
     static bool isDownscalingEnabled(const QPaintDevice* paintDevice, ImageType imageType, bool isSmoothImagesEnabled);
 
     /// Returns the size, to which an image of the given size should be downscaled before it
@@ -106,8 +102,8 @@ public:
     ///        real pixels of the paint device
     static QSize getDownscaledSize(QSize imageSize, const QTransform& deviceTransform);
 
-    /// Downscales the image to the target size. Bitonal images are downscaled by the ink
-    /// coverage downscaler \p scaleDownBitonal, all other images by the box filter of Qt.
+    /// Resizes the image for drawing. Bitonal images are downscaled by the ink
+    /// coverage downscaler \p scaleDownBitonal. Other sizes and formats use \p resize.
     /// A null image is returned, when the target size is invalid.
     /// \param image Source image
     /// \param targetSize Target size
@@ -117,7 +113,7 @@ public:
     /// Downscales a bitonal image by an exact area averaging of the ink coverage and
     /// remaps the coverage by the stem darkening curve, so thin strokes remain visible.
     /// A null image is returned, when the image cannot be downscaled this way - then the
-    /// caller should fall back to the box filter of Qt.
+    /// caller should fall back to \p resize.
     /// \param image Source image
     /// \param targetSize Target size (must not be greater than the size of the image)
     /// \param imageType Type of the source image (must be a bitonal one)
@@ -137,11 +133,11 @@ public:
     static constexpr PDFReal MAXIMUM_INK_FRACTION_FOR_DARKENING = 0.4;
 
     /// Size of the lookup table of the coverage transfer curve
-    static constexpr int COVERAGE_LUT_SIZE = 1024;
+    static constexpr int COVERAGE_LUT_SIZE = 256;
 };
 
-/// Cache of the images downscaled for the drawing of the precompiled pages. A precompiled
-/// page is deliberately independent on the zoom, so the downscaled variants of its images
+/// Cache of the images resized for the drawing of the precompiled pages. A precompiled
+/// page is deliberately independent on the zoom, so the resized variants of its images
 /// cannot be stored in it - they are stored here instead, keyed by the identity of the
 /// source image and by the target size.
 ///
@@ -173,8 +169,8 @@ public:
     /// recently enough. \sa beginDrawingPass
     void endDrawingPass();
 
-    /// Returns the image downscaled to the target size. The image is taken from the cache,
-    /// if it is stored there; otherwise it is scaled and stored. When no drawing pass is
+    /// Returns the image resized to the target size. The image is taken from the cache,
+    /// if available. New images are cached within a 128 MiB budget. When no drawing pass is
     /// active, the image is scaled and returned without being stored - such a caller would
     /// never get a cache hit anyway and its images would just linger in the cache.
     /// \param image Source image

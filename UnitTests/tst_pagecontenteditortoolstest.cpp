@@ -36,6 +36,8 @@
 #include <QPointer>
 #include <QScopeGuard>
 
+#include <memory>
+
 class PageContentEditorToolsTest : public QObject
 {
     Q_OBJECT
@@ -52,6 +54,7 @@ private slots:
     void dragUsesModifiersOfRelease();
     void elementRemovedUnderPressedButton();
     void removedElementsLeaveSelection();
+    void formLayoutKeepsUnpairedElements();
     void sceneLeavesViewInItsCall_data();
     void sceneLeavesViewInItsCall();
     void textSelectionHasViewColors();
@@ -449,13 +452,56 @@ void PageContentEditorToolsTest::removedElementsLeaveSelection()
     fixture.scene.performOperation(int(pdf::PDFPageContentElementManipulator::Operation::AlignLeft));
     QCOMPARE(fixture.scene.getElementById(ids.back())->getBoundingBox(), rectangle);
 
+    // A saved selection may still contain a removed rectangle. Arrange only the one still in the scene.
+    fixture.scene.setSelectedElementIds({ ids.front(), ids.back() });
+    fixture.scene.performOperation(int(pdf::PDFPageContentElementManipulator::Operation::AlignLeft));
+    QCOMPARE(fixture.scene.getElementById(ids.back())->getBoundingBox(), rectangle);
+
     // Nothing is selected without an element: the key Delete is not taken from the shortcuts of the application
     fixture.scene.removeElementsById({ ids.back() });
+    fixture.scene.setSelectedElementIds({ ids.front() });
     QVERIFY(fixture.scene.isEmpty());
     QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_Delete, Qt::NoModifier);
     key.ignore();
     fixture.scene.shortcutOverrideEvent(&fixture.widget, &key);
     QVERIFY(!key.isAccepted());
+}
+
+void PageContentEditorToolsTest::formLayoutKeepsUnpairedElements()
+{
+    pdf::PDFPageContentScene scene(nullptr);
+    const auto addRectangle = [&scene](QRectF bounds)
+    {
+        auto* element = new pdf::PDFPageContentElementRectangle();
+        element->setPageIndex(0);
+        element->setRectangle(bounds);
+        scene.addElement(element);
+        return element->getElementId();
+    };
+
+    // The lower pair has greater overlap and is matched first. The two left-only
+    // rows have equal centers and must keep their original order after sorting.
+    const auto lowerLeft = addRectangle(QRectF(65, 20, 30, 30));
+    const auto upperRight = addRectangle(QRectF(320, 200, 40, 30));
+    const auto firstLeft = addRectangle(QRectF(10, 80, 45, 30));
+    const auto secondLeft = addRectangle(QRectF(112, 85, 30, 20));
+    const auto lowerRight = addRectangle(QRectF(310, 28, 34, 20));
+    const auto upperLeft = addRectangle(QRectF(55, 195, 30, 20));
+    const auto onlyRight = addRectangle(QRectF(240, 290, 100, 20));
+    const auto ids = scene.getElementIds();
+    scene.setSelectedElementIds(ids);
+    scene.performOperation(int(pdf::PDFPageContentElementManipulator::Operation::LayoutForm));
+    QCOMPARE(scene.getElementIds(), ids);
+
+    // The unpaired right element sets the column width. Each pair consumes the
+    // height of its taller element, with both elements aligned at the top.
+    QCOMPARE(scene.getElementById(onlyRight)->getBoundingBox(), QRectF(260, 290, 100, 20));
+    QCOMPARE(scene.getElementById(upperLeft)->getBoundingBox(), QRectF(10, 270, 30, 20));
+    QCOMPARE(scene.getElementById(upperRight)->getBoundingBox(), QRectF(260, 260, 40, 30));
+    QCOMPARE(scene.getElementById(firstLeft)->getBoundingBox(), QRectF(10, 230, 45, 30));
+    QCOMPARE(scene.getElementById(secondLeft)->getBoundingBox(), QRectF(10, 210, 30, 20));
+    QCOMPARE(scene.getElementById(lowerLeft)->getBoundingBox(), QRectF(10, 180, 30, 30));
+    QCOMPARE(scene.getElementById(lowerRight)->getBoundingBox(), QRectF(260, 190, 34, 20));
 }
 
 void PageContentEditorToolsTest::sceneLeavesViewInItsCall_data()
@@ -693,12 +739,12 @@ void PageContentEditorToolsTest::toolSurvivesItsProxy()
     // deactivated by its owner afterwards): no use of the dead proxy
     pdf::PDFDocument document = createSinglePageDocument();
     pdf::PDFCMSManager cms(nullptr);
-    pdf::PDFWidget* widget = new pdf::PDFWidget(&cms, pdf::RendererEngine::QPainter, nullptr);
+    auto widget = std::make_unique<pdf::PDFWidget>(&cms, pdf::RendererEngine::QPainter, nullptr);
     pdf::PDFPageContentScene scene(nullptr);
     pdf::PDFCreatePCElementDotTool tool(widget->getDrawWidgetProxy(), &scene, nullptr);
     tool.setActive(true);
     QVERIFY(tool.isActive());
-    delete widget;
+    widget.reset();
 
     tool.setActive(false);
     QVERIFY(!tool.isActive());
@@ -711,14 +757,14 @@ void PageContentEditorToolsTest::toolForgetsItsProxy()
     // again - it has no view to work on
     pdf::PDFDocument document = createSinglePageDocument();
     pdf::PDFCMSManager cms(nullptr);
-    pdf::PDFWidget* widget = new pdf::PDFWidget(&cms, pdf::RendererEngine::QPainter, nullptr);
+    auto widget = std::make_unique<pdf::PDFWidget>(&cms, pdf::RendererEngine::QPainter, nullptr);
     pdf::PDFPageContentScene scene(nullptr);
     ProxyProbeRectangleTool tool(widget->getDrawWidgetProxy(), &scene, false, nullptr);
     QCOMPARE(tool.proxy(), widget->getDrawWidgetProxy());
     tool.setActive(true);
     QVERIFY(tool.isActive());
 
-    delete widget;
+    widget.reset();
     QVERIFY(!tool.proxy());
 
     tool.setActive(false);

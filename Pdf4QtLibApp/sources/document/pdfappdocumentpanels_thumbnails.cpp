@@ -1,3 +1,4 @@
+// pdfappdocumentpanels_thumbnails.cpp | Pdf4QtLibApp/sources/document/pdfappdocumentpanels_thumbnails.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -42,6 +43,8 @@
 #include "pdfdrawspacecontroller.h"
 #include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimage.h"
+#include "pdfimagescaling.h"
 #include "pdfoptionalcontent.h"
 #include "pdfthreadannotations.h"
 #include "pdfthemeiconengine.h"
@@ -239,7 +242,11 @@ void PDFAppThumbnailsModel::setPicture(int pageIndex, const QPixmap& pixmap)
         return;
     }
 
-    QPixmapCache::insert(getKey(pageIndex), pixmap);
+    if (!QPixmapCache::insert(getKey(pageIndex), pixmap))
+    {
+        // A repaint after cache rejection would immediately request the same image.
+        return;
+    }
     const QModelIndex row = index(pageIndex);
     Q_EMIT dataChanged(row, row, { PDFComponentRoles::PixmapRole });
 }
@@ -393,9 +400,7 @@ public:
     std::map<PDFObjectReference, OCState> optionalContentStates;
     int threadCount = 1;
 
-    /// The pool of the workers: the global pool of Qt, which also reads and saves the
-    /// documents and runs the tools (a waiting worker gives its thread back to it)
-    QThreadPool* pool = QThreadPool::globalInstance();
+    QThreadPool* pool = PDFExecutionPolicy::getThumbnailThreadPool();
 
     virtual bool isOperationCanceled() const override
     {
@@ -411,24 +416,17 @@ public:
         m_condition.wakeAll();
     }
 
-    /// GUI thread: the queued pages, which are not in \p keptPages, leave the queue (they
-    /// have scrolled away; a page taken by a worker is rendered to its end), \p addedPages
-    /// join it. \returns the number of the workers to start (they are counted already)
-    int updateQueue(const std::set<int>& keptPages, std::vector<PDFAppThumbnailRenderPage> addedPages, std::vector<int>* removedPages)
+    /// GUI thread: discard canceled work before admitting replacements. A row can
+    /// still be visible while an earlier request for the same row has become stale.
+    int updateQueue(std::vector<PDFAppThumbnailRenderPage> addedPages)
     {
         QMutexLocker locker(&m_mutex);
-        for (auto it = m_queue.begin(); it != m_queue.end();)
+        const auto canceled = [](const PDFAppThumbnailRenderPage& page)
         {
-            if (keptPages.count(it->pageIndex) == 0)
-            {
-                removedPages->push_back(it->pageIndex);
-                it = m_queue.erase(it);
-            }
-            else
-            {
-                ++it;
-            }
-        }
+            return page.isCanceled->load(std::memory_order_relaxed);
+        };
+        std::erase_if(m_queue, canceled);
+        std::erase_if(m_results, canceled);
 
         for (PDFAppThumbnailRenderPage& page : addedPages)
         {
@@ -472,16 +470,12 @@ public:
             PDFAppThumbnailRenderPage page;
             {
                 QMutexLocker locker(&m_mutex);
-                if (m_queue.empty() && !isOperationCanceled())
+                if (m_queue.empty() && !isOperationCanceled() && pool->activeThreadCount() < pool->maxThreadCount())
                 {
-                    // A waiting worker is no task of the pool: the other tasks (the reading,
-                    // the saving, a run of a tool) get its thread meanwhile, it is taken
-                    // again for the next page (else 16 waiting workers hold the pool for
-                    // WORKER_IDLE_TIMEOUT_MS, RGRID 2026-11-07)
+                    // Reuse the context on the next scroll only when there is
+                    // spare capacity for another view. Never oversubscribe.
                     ++m_idleCount;
-                    pool->releaseThread();
                     PDFThreadAnnotations::wait(m_condition, &m_mutex, QDeadlineTimer(PDFAppThumbnailScheduler::WORKER_IDLE_TIMEOUT_MS));
-                    pool->reserveThread();
                     --m_idleCount;
                 }
 
@@ -500,13 +494,24 @@ public:
             const PDFAppThumbnailPageControl control(this, page.isCanceled.get());
             if (!control.isOperationCanceled())
             {
-                if (page.source.document)
+                try
                 {
-                    page.image = render(getContext(&contexts, page.source.document), page, &control);
+                    if (page.source.document)
+                    {
+                        page.image = render(getContext(&contexts, page.source.document), page, &control);
+                    }
+                    else
+                    {
+                        page.image = renderImage(page);
+                    }
                 }
-                else
+                catch (...)
                 {
-                    page.image = renderImage(page);
+                    // Never unwind a decoder or allocation failure through QRunnable.
+                    // Drop the worker's caches and complete the request as a failed
+                    // image so the GUI can release its slot and continue the queue.
+                    contexts.clear();
+                    page.image = QImage();
                 }
             }
 
@@ -615,7 +620,8 @@ private:
         }
         if (frame.width() > page.pixelSize || frame.height() > page.pixelSize)
         {
-            frame = frame.scaled(page.pixelSize, page.pixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            const QSize targetSize = frame.size().scaled(page.pixelSize, page.pixelSize, Qt::KeepAspectRatio);
+            frame = PDFImageScaling::resize(frame, targetSize.expandedTo(QSize(1, 1)));
         }
 
         QImage image(frame.size(), QImage::Format_ARGB32_Premultiplied);
@@ -669,7 +675,9 @@ private:
         {
             QPainter painter(&image);
             const QTransform pageToImage = PDFRenderer::createPagePointToDevicePointMatrix(pdfPage, QRectF(QPointF(0, 0), QSizeF(imageSize)));
-            context->draw(&painter, pageIndex, pageToImage, features.testFlag(PDFRenderer::DisplayAnnotations), control);
+            // Keep at least twice the output resolution for smooth downsampling.
+            const PDFImagePreview preview(control, 2 * page.pixelSize);
+            context->draw(&painter, pageIndex, pageToImage, features.testFlag(PDFRenderer::DisplayAnnotations), &preview);
         }
         catch (const PDFException&)
         {
@@ -703,7 +711,8 @@ public:
 
     void operator()()
     {
-        m_job->run(m_job);
+        auto job = std::move(m_job);
+        job->run(job);
     }
 
 private:
@@ -744,7 +753,8 @@ int PDFAppThumbnailScheduler::getRenderThreadCount()
     {
         return 1;
     }
-    return qBound(1, PDFExecutionPolicy::getMaxThreadCount(PDFExecutionPolicy::Scope::Page), MAXIMUM_RENDER_THREADS);
+    const int poolLimit = qMin(MAXIMUM_RENDER_THREADS, PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    return qBound(1, PDFExecutionPolicy::getMaxThreadCount(PDFExecutionPolicy::Scope::Page), poolLimit);
 }
 
 void PDFAppThumbnailScheduler::setProxy(PDFDrawWidgetProxy* proxy)
@@ -906,23 +916,30 @@ void PDFAppThumbnailScheduler::process()
 
     const qreal devicePixelRatio = m_view->devicePixelRatioF();
     const QSize pictureSize = m_model->getPictureSize();
-    const int pixelSize = qBound(1, int(std::ceil(qMax(pictureSize.width(), pictureSize.height()) * devicePixelRatio)), 4096);
+    const int pixelSize = int(qBound(1.0, std::ceil(qMax(pictureSize.width(), pictureSize.height()) * devicePixelRatio), 4096.0));
 
-    // The requested pages, which are still visible, stay in the queue; the others are canceled
-    // (also a page, which a worker renders now: it stops at its next check)
-    std::set<int> keptPages;
+    // Account for completed 32-bit images awaiting delivery while the GUI is
+    // busy. At the largest supported size one thumbnail alone costs 64 MiB.
+    constexpr qint64 resultBudget = 64LL * 1024 * 1024;
+    const int pendingLimit = qBound(1, int(resultBudget / (4LL * pixelSize * pixelSize)), MAXIMUM_PENDING_PAGES);
+
+    // A larger picture can reduce the budget to one row. Retire the old keys
+    // first so replacements compete for the same slots as new requests.
+    int retained = 0;
     for (auto it = m_requested.begin(); it != m_requested.end();)
     {
         if (isRowVisible(it->first))
         {
-            keptPages.insert(it->first);
-            ++it;
+            if (retained < pendingLimit && it->second.key == m_model->getKey(it->first))
+            {
+                ++retained;
+                ++it;
+                continue;
+            }
+            m_waiting.insert(it->first);
         }
-        else
-        {
-            it->second.isCanceled->store(true, std::memory_order_relaxed);
-            it = m_requested.erase(it);
-        }
+        it->second.isCanceled->store(true, std::memory_order_relaxed);
+        it = m_requested.erase(it);
     }
 
     // The visible rows without a picture join the queue in their order (top to bottom)
@@ -938,29 +955,21 @@ void PDFAppThumbnailScheduler::process()
             continue;
         }
 
-        const QString key = m_model->getKey(page);
-        const auto requested = m_requested.find(page);
-        if (requested != m_requested.end() && requested->second.key == key)
+        if (m_requested.count(page))
         {
             it = m_waiting.erase(it);
             continue;
         }
-
-        if (requested == m_requested.end() && int(m_requested.size()) >= MAXIMUM_PENDING_PAGES)
+        if (int(m_requested.size()) >= pendingLimit)
         {
             // It waits for the next pass (a result makes room)
             ++it;
             continue;
         }
 
-        // A request of an older key of the page is canceled
-        if (requested != m_requested.end())
-        {
-            requested->second.isCanceled->store(true, std::memory_order_relaxed);
-        }
-        const std::shared_ptr<std::atomic_bool> isCanceled = std::make_shared<std::atomic_bool>(false);
-        m_requested[page] = Request{ key, isCanceled };
-        keptPages.insert(page);
+        const QString key = m_model->getKey(page);
+        const auto isCanceled = std::make_shared<std::atomic_bool>(false);
+        m_requested.emplace(page, Request{ key, isCanceled });
 
         PDFAppThumbnailRenderPage request;
         request.pageIndex = page;
@@ -973,12 +982,7 @@ void PDFAppThumbnailScheduler::process()
         it = m_waiting.erase(it);
     }
 
-    std::vector<int> removedPages;
-    const int startCount = m_job->updateQueue(keptPages, std::move(addedPages), &removedPages);
-    for (const int page : removedPages)
-    {
-        m_requested.erase(page);
-    }
+    const int startCount = m_job->updateQueue(std::move(addedPages));
     m_maximumPending = qMax(m_maximumPending, int(m_requested.size()));
 
     for (int i = 0; i < startCount; ++i)
@@ -994,7 +998,7 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
     PDFThreadAnnotations::forget(job.get());
 
     // A job of an older document or of older settings
-    if (job != m_job)
+    if (job != m_job || PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
@@ -1005,10 +1009,12 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
     for (PDFAppThumbnailRenderPage& page : results)
     {
         const auto requested = m_requested.find(page.pageIndex);
-        if (requested != m_requested.end() && requested->second.isCanceled == page.isCanceled)
+        if (requested == m_requested.end() || requested->second.isCanceled != page.isCanceled)
         {
-            m_requested.erase(requested);
+            // A previous completion must neither retire its replacement nor populate the cache.
+            continue;
         }
+        m_requested.erase(requested);
 
         // A picture of an older key (the page or the size has changed meanwhile) is dropped
         if (page.image.isNull() || !m_model || m_model->getKey(page.pageIndex) != page.key)
@@ -1021,7 +1027,7 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
 
         // The model repaints the row (its views only); a retired scheduler starts no more jobs
         m_model->setPicture(page.pageIndex, QPixmap::fromImage(std::move(page.image)));
-        if (!self || PDFDeferredDeletion::isRetired(this))
+        if (!self || PDFDeferredDeletion::isRetired(this) || job != m_job)
         {
             return;
         }

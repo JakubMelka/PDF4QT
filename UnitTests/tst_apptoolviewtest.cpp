@@ -1484,7 +1484,9 @@ void AppToolViewTest::commandsOfReplacedParts()
 
     QVERIFY(view->isCommandEnabled(C::goToPage()));
     QVERIFY(view->isCommandEnabled(C::find()));
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(view->isCommandEnabled(C::readAloud()));
+#endif
     QVERIFY(view->isCommandEnabled(C::fullScreen()));
 
     // A mode with the parts of the view keeps what lives in them
@@ -1493,7 +1495,9 @@ void AppToolViewTest::commandsOfReplacedParts()
     fixture.settle();
     QVERIFY(view->isCommandEnabled(C::goToPage()));
     QVERIFY(view->isCommandEnabled(C::find()));
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(view->isCommandEnabled(C::readAloud()));
+#endif
     QVERIFY(!view->isCommandEnabled(C::fullScreen()));
     view->leaveToolMode();
 
@@ -1514,7 +1518,9 @@ void AppToolViewTest::commandsOfReplacedParts()
     QVERIFY(!view->isToolLeftPanelShown());
     QVERIFY(view->isCommandEnabled(C::goToPage()));
     QVERIFY(view->isCommandEnabled(C::find()));
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(view->isCommandEnabled(C::readAloud()));
+#endif
     QVERIFY(view->isCommandEnabled(C::fullScreen()));
 }
 

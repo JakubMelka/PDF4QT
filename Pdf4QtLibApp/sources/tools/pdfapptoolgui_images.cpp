@@ -2626,7 +2626,6 @@ void PDFAppImagesToPdfToolGUI::updateCanvas()
         return;
     }
 
-    const PDFAppToolInput* input = m_list ? m_list->findInput(m_selectedId) : nullptr;
     const bool hasImages = m_list && m_list->getCount() > 0;
     m_canvas->setEmpty(!hasImages);
     if (PDFDeferredDeletion::isRetired(this) || !m_canvas)
@@ -2643,7 +2642,7 @@ void PDFAppImagesToPdfToolGUI::updateCanvas()
         updateCropCanvas();
         return;
     }
-    input = m_list ? m_list->findInput(m_selectedId) : nullptr;
+    const PDFAppToolInput* input = m_list ? m_list->findInput(m_selectedId) : nullptr;
     if (!input)
     {
         m_canvas->setTitle(QString());

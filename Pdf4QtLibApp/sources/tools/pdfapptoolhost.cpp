@@ -329,7 +329,9 @@ PDFAppToolRunEnvironment PDFAppDocumentToolHost::createEnvironment() const
     if (const PDFAppContext* context = getContext())
     {
         environment.temporaryFolder = context->getToolTemporaryFolder();
+#ifndef PDF4QT_NO_SPEECH
         environment.speechSynthesizerFactory = context->getSpeechSynthesizerFactory();
+#endif
     }
 
     // R4-10 b: the rendering of the settings and the layers, as this tab shows them (a copy of

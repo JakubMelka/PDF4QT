@@ -1341,11 +1341,10 @@ QByteArray PDFStreamPredictor::applyPNGPredictor(const QByteArray& data) const
     std::vector<uint8_t> line(totalBytes, 0);
     std::vector<uint8_t> lineOld(totalBytes, 0);
 
-    Predictor currentPredictor = m_predictor;
     while (it != itEnd)
     {
         // First, read the predictor data for current line
-        currentPredictor = static_cast<Predictor>(readByte() + 10);
+        const Predictor currentPredictor = static_cast<Predictor>(readByte() + 10);
 
         for (int i = 0; i < m_stride; ++i)
         {

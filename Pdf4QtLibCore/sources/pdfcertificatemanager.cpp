@@ -1404,7 +1404,7 @@ QByteArray PDFSignatureFactory::createCertificate(const PDFCertificateManager::N
 }   // namespace pdf
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
+#include <windows.h>
 #include <wincrypt.h>
 #include <ncrypt.h>
 #if defined(PDF4QT_USE_PRAGMA_LIB)

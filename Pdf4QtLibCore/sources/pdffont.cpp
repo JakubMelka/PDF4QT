@@ -52,7 +52,7 @@
 #include "pdfdbgheap.h"
 
 #if defined(Q_OS_WIN)
-#include "Windows.h"
+#include <windows.h>
 #include <dwrite.h>
 #elif defined(Q_OS_UNIX)
 #include <fontconfig/fontconfig.h>
@@ -1561,6 +1561,11 @@ private:
     /// a glyph is never removed (or moved), until the font is destroyed.
     std::unordered_map<unsigned int, Glyph> m_glyphCache;
 
+    /// Some OCR fonts use the same broken composite for every character. Remember one
+    /// deterministic failure per realized face under m_mutex, without growing the glyphs
+    /// or changing the lock-free lookup of successfully loaded outlines.
+    std::optional<std::pair<unsigned int, FT_Error>> m_lastInvalidComposite;
+
     /// Blocks of the table of the published glyphs, must be protected by the mutex above
     std::vector<std::unique_ptr<GlyphBlock>> m_glyphBlockStorage;
 
@@ -2114,6 +2119,21 @@ const PDFRealizedFontImpl::Glyph& PDFRealizedFontImpl::getGlyph(unsigned int gly
     auto it = m_glyphCache.find(glyphIndex);
     if (it == m_glyphCache.cend())
     {
+        const FT_Error error = m_lastInvalidComposite && m_lastInvalidComposite->first == glyphIndex
+                             ? m_lastInvalidComposite->second
+                             : FT_Load_Glyph(m_face, glyphIndex, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING);
+        if (error)
+        {
+            if (FT_ERROR_BASE(error) == FT_Err_Invalid_Composite)
+            {
+                m_lastInvalidComposite.emplace(glyphIndex, error);
+            }
+            // Report every failure as before. Other errors, including allocation errors,
+            // must reach FreeType again on the next request.
+            lock.unlock();
+            checkFreeTypeError(error);
+        }
+
         // Outline is decomposed into a painter path, which is used only here, by this
         // thread. Glyph holds an immutable outline created from the path, because
         // the glyph is read by more threads at once, and a painter path must not be.
@@ -2127,7 +2147,6 @@ const PDFRealizedFontImpl::Glyph& PDFRealizedFontImpl::getGlyph(unsigned int gly
         glyphOutlineInterface.conic_to = PDFRealizedFontImpl::outlineConicTo;
         glyphOutlineInterface.cubic_to = PDFRealizedFontImpl::outlineCubicTo;
 
-        checkFreeTypeError(FT_Load_Glyph(m_face, glyphIndex, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING));
         checkFreeTypeError(FT_Outline_Decompose(&m_face->glyph->outline, &glyphOutlineInterface, &path));
         path.closeSubpath();
 

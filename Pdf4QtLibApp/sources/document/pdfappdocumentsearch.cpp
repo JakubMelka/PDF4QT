@@ -29,7 +29,9 @@
 #include "pdfappdocumentsearchpanel.h"
 #include "pdfappdocumentsidebar.h"
 #include "pdfappdocumentsignatures.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappdocumentspeech.h"
+#endif
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumenttoolbar.h"
 #include "pdfappdocumentview.h"
@@ -58,6 +60,7 @@ public:
     virtual PDFAppDocumentPanel* createPanel(QWidget* parent) const override { return new PDFAppDocumentSearchPanel(parent); }
 };
 
+#ifndef PDF4QT_NO_SPEECH
 /// Factory of the panel Speech
 class PDFAppDocumentSpeechPanelFactory : public PDFAppDocumentPanelFactory
 {
@@ -68,6 +71,7 @@ public:
     virtual QString getIconName() const override { return QStringLiteral("volume-2"); }
     virtual PDFAppDocumentPanel* createPanel(QWidget* parent) const override { return new PDFAppDocumentSpeechPanel(parent); }
 };
+#endif
 
 /// Factory of the panel Signatures: its tab is shown for a document with
 /// signature fields (Figma 190:619: tabs without content are hidden)
@@ -105,7 +109,9 @@ void PDFAppDocumentPanelRegistry::registerSearchPanels(PDFAppDocumentPanelRegist
     }
 
     registry->registerFactory(std::make_shared<PDFAppDocumentSearchPanelFactory>());
+#ifndef PDF4QT_NO_SPEECH
     registry->registerFactory(std::make_shared<PDFAppDocumentSpeechPanelFactory>());
+#endif
     registry->registerFactory(std::make_shared<PDFAppDocumentSignaturesPanelFactory>());
 }
 
@@ -143,14 +149,20 @@ PDFAppDocumentSearchCommandHandler::~PDFAppDocumentSearchCommandHandler()
 
     // The services go before the handler: their workers are canceled, nobody waits.
     // Their signals are not wanted any more (the handler is not whole).
-    for (QObject* service : std::initializer_list<QObject*>{ m_speechController.data(), m_searchController.data(), m_signatureVerifier.data(), m_indexer.data() })
+    for (QObject* service : std::initializer_list<QObject*>{
+#ifndef PDF4QT_NO_SPEECH
+             m_speechController.data(),
+#endif
+             m_searchController.data(), m_signatureVerifier.data(), m_indexer.data() })
     {
         if (service)
         {
             service->disconnect(this);
         }
     }
+#ifndef PDF4QT_NO_SPEECH
     delete m_speechController.data();
+#endif
     delete m_searchController.data();
     delete m_signatureVerifier.data();
     delete m_indexer.data();
@@ -187,15 +199,17 @@ PDFAppDocumentSignatureVerifier* PDFAppDocumentSearchCommandHandler::getSignatur
     return m_signatureVerifier.data();
 }
 
+#ifndef PDF4QT_NO_SPEECH
 PDFAppDocumentSpeechController* PDFAppDocumentSearchCommandHandler::getSpeechController(bool create)
 {
     if (!m_speechController && create)
     {
         m_speechController = new PDFAppDocumentSpeechController(getDocument(), getView(), m_indexer, this);
-        connect(m_speechController, &PDFAppDocumentSpeechController::stateChanged, this, &PDFAppDocumentSearchCommandHandler::onSpeechStateChanged);
+        connect(m_speechController, &PDFAppDocumentSpeechController::stateChanged, this, &PDFAppDocumentSearchCommandHandler::stateChanged);
     }
     return m_speechController.data();
 }
+#endif
 
 QLineEdit* PDFAppDocumentSearchCommandHandler::getSearchField() const
 {
@@ -254,6 +268,7 @@ void PDFAppDocumentSearchCommandHandler::execute(const QString& commandId)
             m_searchController->goToPrevious();
         }
     }
+#ifndef PDF4QT_NO_SPEECH
     else if (commandId == PDFAppCommands::readAloud())
     {
         PDFAppDocumentSpeechController* speech = getSpeechController(true);
@@ -266,6 +281,7 @@ void PDFAppDocumentSearchCommandHandler::execute(const QString& commandId)
             speech->play();
         }
     }
+#endif
 }
 
 bool PDFAppDocumentSearchCommandHandler::isEnabled(const QString& commandId) const
@@ -287,7 +303,7 @@ bool PDFAppDocumentSearchCommandHandler::isEnabled(const QString& commandId) con
     // with the field of the toolbar of the document
     if (const PDFAppDocumentView* view = getView(); view && view->isToolLeftPanelShown())
     {
-        if (commandId == PDFAppCommands::readAloud() || (commandId == PDFAppCommands::find() && view->isToolToolbarShown()))
+        if (commandId != PDFAppCommands::find() || view->isToolToolbarShown())
         {
             return false;
         }
@@ -308,6 +324,7 @@ PDFAppCommandAvailability PDFAppDocumentSearchCommandHandler::getRefusal(const Q
     return view && view->isToolLeftPanelShown() ? PDFAppCommandAvailability::neverHere() : PDFAppCommandAvailability::unavailable(QString());
 }
 
+#ifndef PDF4QT_NO_SPEECH
 bool PDFAppDocumentSearchCommandHandler::isChecked(const QString& commandId) const
 {
     if (commandId == PDFAppCommands::readAloud())
@@ -316,6 +333,7 @@ bool PDFAppDocumentSearchCommandHandler::isChecked(const QString& commandId) con
     }
     return false;
 }
+#endif
 
 void PDFAppDocumentSearchCommandHandler::startSearch(const QString& text)
 {
@@ -533,11 +551,6 @@ void PDFAppDocumentSearchCommandHandler::onSearchStateChanged()
     {
         Q_EMIT stateChanged();
     }
-}
-
-void PDFAppDocumentSearchCommandHandler::onSpeechStateChanged()
-{
-    Q_EMIT stateChanged();
 }
 
 }   // namespace pdf

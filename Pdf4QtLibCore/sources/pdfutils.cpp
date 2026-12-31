@@ -48,7 +48,7 @@
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define SECURITY_WIN32
-#include <Windows.h>
+#include <windows.h>
 #include <security.h>
 #if defined(PDF4QT_USE_PRAGMA_LIB)
 #pragma comment(lib, "Secur32.lib")

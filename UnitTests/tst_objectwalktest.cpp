@@ -201,6 +201,7 @@ class ObjectWalkTest : public QObject
 
 private slots:
     void walkEntersReferenceOnce();
+    void collectSharedAndCyclicReferences();
     void walkLimits();
     void numberTree();
     void numberTreeLimit();
@@ -241,6 +242,26 @@ void ObjectWalkTest::walkEntersReferenceOnce()
     QVERIFY(!walk.isLimitReached());
     QCOMPARE(walk.getNodeCount(), qint64(3));
     QCOMPARE(walk.getVisitedReferences(), std::set<PDFObjectReference>({ reference }));
+}
+
+void ObjectWalkTest::collectSharedAndCyclicReferences()
+{
+    WalkTestPdf pdf = WalkTestPdf::createPages(1);
+    pdf.set(5, "[6 0 R 7 0 R 6 0 R]");
+    pdf.set(6, "<< /Next 8 0 R >>");
+    pdf.setStream(7, "/Next 8 0 R", QByteArray());
+    pdf.set(8, "[5 0 R 9 0 R]");
+    pdf.set(9, "true");
+    pdf.set(10, "false");
+    const PDFDocument document = pdf.read();
+    const PDFObject root = PDFObject::createReference(PDFObjectReference(5, 0));
+    const PDFObject& array = document.getStorage().getObject(root);
+
+    const std::set<PDFObjectReference> direct = { { 6, 0 }, { 7, 0 } };
+    const std::set<PDFObjectReference> reachable = { { 5, 0 }, { 6, 0 }, { 7, 0 }, { 8, 0 }, { 9, 0 } };
+    QCOMPARE(PDFObjectUtils::getDirectReferences(array), direct);
+    QCOMPARE(PDFObjectUtils::getReferences({ root, array, root }, document.getStorage()), reachable);
+    QVERIFY(PDFObjectUtils::getReferences({}, document.getStorage()).empty());
 }
 
 void ObjectWalkTest::walkLimits()

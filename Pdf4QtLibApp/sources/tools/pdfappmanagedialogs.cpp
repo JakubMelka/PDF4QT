@@ -24,7 +24,6 @@
 
 #include "pdfappdocumentpanels_thumbnails.h"
 #include "pdfapplocale.h"
-#include "pdfappmcpconfirmdialog.h"
 #include "pdfapppagelayout.h"
 #include "pdfapptoolgui_insert.h"
 #include "pdfapptoolgui_split.h"
@@ -76,10 +75,10 @@ public:
 
     /// The facts of a dialog (387:16744 Add pages of a PDF, 387:16947 Properties): the box of the
     /// facts of the design - bg/subtle, radius 10, no border (the box of the confirmations,
-    /// PDFAppMcpBodyBox) - with a vertical layout of the paddings of the frames
+    /// PDFAppDialogBodyBox) - with a vertical layout of the paddings of the frames
     static QWidget* createFacts(QWidget* parent)
     {
-        PDFAppMcpBodyBox* box = new PDFAppMcpBodyBox(parent);
+        PDFAppDialogBodyBox* box = new PDFAppDialogBodyBox(parent);
         QVBoxLayout* layout = new QVBoxLayout(box);
         layout->setContentsMargins(FACTS_PADDING_H, FACTS_PADDING_V, FACTS_PADDING_H, FACTS_PADDING_V);
         layout->setSpacing(0);

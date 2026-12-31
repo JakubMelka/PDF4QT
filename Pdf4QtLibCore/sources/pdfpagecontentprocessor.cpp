@@ -1134,7 +1134,11 @@ void PDFPageContentProcessor::processContentData(const QByteArray& content)
                 m_operands.clear();
             }
 
-            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+            // A broken glyph can fail thousands of text operators on a single page.
+            // Keep each diagnostic in order, sharing the storage of identical messages.
+            const QString& message = exception.getMessage();
+            const bool repeated = !message.isEmpty() && !m_errorList.isEmpty() && m_errorList.constLast().message == message;
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, repeated ? m_errorList.constLast().message : message));
         }
         catch (const PDFRendererException &exception)
         {
@@ -3713,7 +3717,11 @@ void PDFPageContentProcessor::paintXObjectImage(const PDFStream* stream, PDFObje
         }
     }
 
-    PDFImage pdfImage = PDFImage::createImage(m_document, stream, qMove(colorSpace), false, m_graphicState.getRenderingIntent(), this);
+    PDFImage pdfImage = PDFImage::createImage(m_document, stream, qMove(colorSpace), false, m_graphicState.getRenderingIntent(), this, m_operationControl);
+    if (isProcessingCanceled())
+    {
+        return;
+    }
 
     if (!performOriginalImagePainting(pdfImage, stream, reference))
     {

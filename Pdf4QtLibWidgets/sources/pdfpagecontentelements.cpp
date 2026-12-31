@@ -1619,14 +1619,14 @@ void PDFPageContentElementManipulator::update(const std::set<PDFInteger>& ids, S
         m_selection.clear();
     }
 
-    // Is id valid?
     if (!ids.empty())
     {
         if (modes.testFlag(Select))
         {
             for (auto id : ids)
             {
-                if (!isSelected(id))
+                // Restored selections may outlive their elements. Operations clone every selected element.
+                if (!isSelected(id) && m_scene->getElementById(id))
                 {
                     modified = true;
                     m_selection.push_back(id);
@@ -1903,162 +1903,107 @@ void PDFPageContentElementManipulator::performOperation(Operation operation)
 
         case Operation::LayoutForm:
         {
-            std::vector<std::pair<PDFPageContentElement*, PDFPageContentElement*>> formLayout;
+            struct FormItem
+            {
+                PDFPageContentElement* element = nullptr;
+                QRectF bounds;
+            };
 
-            // Divide elements to left/right side
-            std::vector<PDFPageContentElement*> elementsLeft;
-            std::vector<PDFPageContentElement*> elementsRight;
+            struct FormRow
+            {
+                FormItem left;
+                FormItem right;
+                qreal centerY;
+            };
 
+            // Pair and sort using the original geometry, before translating any element.
+            std::vector<FormItem> elementsLeft;
+            std::vector<FormItem> elementsRight;
+            qreal rightWidth = 0.0;
             for (PDFPageContentElement* element : manipulatedElements)
             {
-                QRectF boundingBox = element->getBoundingBox();
-
-                const qreal distanceLeft = boundingBox.left() - representativeRect.left();
-                const qreal distanceRight = representativeRect.right() - boundingBox.right();
-
+                const QRectF bounds = element->getBoundingBox();
+                const qreal distanceLeft = bounds.left() - representativeRect.left();
+                const qreal distanceRight = representativeRect.right() - bounds.right();
                 if (distanceLeft < distanceRight)
                 {
-                    elementsLeft.push_back(element);
+                    elementsLeft.push_back({ element, bounds });
                 }
                 else
                 {
-                    elementsRight.push_back(element);
+                    elementsRight.push_back({ element, bounds });
+                    rightWidth = qMax(rightWidth, bounds.width());
                 }
             }
 
-            // Create pairs of left/right elements
+            // The greatest positive vertical overlap wins. Keep the first match on ties.
+            std::vector<FormRow> formLayout;
             while (!elementsLeft.empty() && !elementsRight.empty())
             {
-                PDFPageContentElement* elementRight = nullptr;
-                PDFPageContentElement* elementLeft = nullptr;
-
+                auto bestLeft = elementsLeft.end();
+                auto bestRight = elementsRight.end();
                 qreal overlap = 0.0;
-
-                // Iterate trough element on the left
-                for (PDFPageContentElement* elementLeftCurrent : elementsLeft)
+                for (auto left = elementsLeft.begin(); left != elementsLeft.end(); ++left)
                 {
-                    QRectF leftBoundingBox = elementLeftCurrent->getBoundingBox();
-
-                    // Find matching element on the right
-                    for (PDFPageContentElement* elementRightCurrent : elementsRight)
+                    for (auto right = elementsRight.begin(); right != elementsRight.end(); ++right)
                     {
-                        QRectF rightBoundingBox = elementRightCurrent->getBoundingBox();
-                        if (isRectangleVerticallyOverlapped(leftBoundingBox, rightBoundingBox))
+                        if (isRectangleVerticallyOverlapped(left->bounds, right->bounds))
                         {
-                            QRectF unitedRect = leftBoundingBox.united(rightBoundingBox);
-                            qreal currentOverlap = leftBoundingBox.height() + rightBoundingBox.height() - unitedRect.height();
-
+                            const QRectF united = left->bounds.united(right->bounds);
+                            const qreal currentOverlap = left->bounds.height() + right->bounds.height() - united.height();
                             if (currentOverlap > overlap)
                             {
                                 overlap = currentOverlap;
-                                elementRight = elementRightCurrent;
-                                elementLeft = elementLeftCurrent;
+                                bestLeft = left;
+                                bestRight = right;
                             }
                         }
                     }
                 }
 
-                Q_ASSERT((elementLeft != nullptr) == (elementRight != nullptr));
-
-                if (elementLeft && elementRight)
-                {
-                    auto itLeft = std::find(elementsLeft.begin(), elementsLeft.end(), elementLeft);
-                    elementsLeft.erase(itLeft);
-
-                    auto itRight = std::find(elementsRight.begin(), elementsRight.end(), elementRight);
-                    elementsRight.erase(itRight);
-
-                    formLayout.emplace_back(elementLeft, elementRight);
-                    continue;
-                }
-                else
+                if (bestLeft == elementsLeft.end())
                 {
                     break;
                 }
+
+                const qreal centerY = (bestLeft->bounds.center().y() + bestRight->bounds.center().y()) * 0.5;
+                formLayout.push_back({ *bestLeft, *bestRight, centerY });
+                elementsLeft.erase(bestLeft);
+                elementsRight.erase(bestRight);
             }
 
-            for (PDFPageContentElement* leftElement : elementsLeft)
+            for (const FormItem& left : elementsLeft)
             {
-                formLayout.emplace_back(leftElement, nullptr);
+                formLayout.push_back({ left, {}, left.bounds.center().y() });
+            }
+            for (const FormItem& right : elementsRight)
+            {
+                formLayout.push_back({ {}, right, right.bounds.center().y() });
             }
 
-            for (PDFPageContentElement* rightElement : elementsRight)
+            std::stable_sort(formLayout.begin(), formLayout.end(), [](const FormRow& left, const FormRow& right)
             {
-                formLayout.emplace_back(nullptr, rightElement);
-            }
+                return left.centerY > right.centerY;
+            });
 
-            // Sort elements vertically
-            auto comparator = [](const auto& left, const auto& right)
-            {
-                const PDFPageContentElement* l1 = left.first ? left.first : left.second;
-                const PDFPageContentElement* l2 = left.second ? left.second : left.first;
-
-                const PDFPageContentElement* r1 = right.first ? right.first : right.second;
-                const PDFPageContentElement* r2 = right.second ? right.second : right.first;
-
-                QRectF lbb1 = l1->getBoundingBox();
-                QRectF lbb2 = l2->getBoundingBox();
-                QRectF rbb1 = r1->getBoundingBox();
-                QRectF rbb2 = r2->getBoundingBox();
-
-                const qreal ly = (lbb1.center().y() + lbb2.center().y()) * 0.5;
-                const qreal ry = (rbb1.center().y() + rbb2.center().y()) * 0.5;
-
-                return ly > ry;
-            };
-            std::stable_sort(formLayout.begin(), formLayout.end(), comparator);
-
-            // Calculate width
-            qreal leftWidth = 0.0;
-            qreal rightWidth = 0.0;
-
-            for (const auto& row : formLayout)
-            {
-                PDFPageContentElement* elementLeft = row.first;
-                PDFPageContentElement* elementRight = row.second;
-
-                if (elementLeft)
-                {
-                    qreal width = elementLeft->getBoundingBox().width();
-                    leftWidth = qMax(leftWidth, width);
-                }
-
-                if (elementRight)
-                {
-                    qreal width = elementRight->getBoundingBox().width();
-                    rightWidth = qMax(rightWidth, width);
-                }
-            }
-
-            // Now, perform layout
             qreal yTop = representativeRect.bottom();
-            qreal xLeft = representativeRect.left();
-            qreal xRight = representativeRect.right() - rightWidth;
-
-            for (const auto& row : formLayout)
+            const qreal xLeft = representativeRect.left();
+            const qreal xRight = representativeRect.right() - rightWidth;
+            for (const FormRow& row : formLayout)
             {
-                PDFPageContentElement* elementLeft = row.first;
-                PDFPageContentElement* elementRight = row.second;
-
-                qreal yHeight = 0.0;
-
-                if (elementLeft)
+                qreal height = 0.0;
+                auto place = [yTop, &height](const FormItem& item, qreal x)
                 {
-                    QRectF boundingBoxLeft = elementLeft->getBoundingBox();
-                    QPointF offsetLeft(xLeft - boundingBoxLeft.x(), yTop - boundingBoxLeft.bottom());
-                    elementLeft->performManipulation(PDFPageContentElement::Translate, offsetLeft);
-                    yHeight = qMax(yHeight, boundingBoxLeft.height());
-                }
-
-                if (elementRight)
-                {
-                    QRectF boundingBoxRight = elementRight->getBoundingBox();
-                    QPointF offsetRight(xRight - boundingBoxRight.x(), yTop - boundingBoxRight.bottom());
-                    elementRight->performManipulation(PDFPageContentElement::Translate, offsetRight);
-                    yHeight = qMax(yHeight, boundingBoxRight.height());
-                }
-
-                yTop -= yHeight;
+                    if (item.element)
+                    {
+                        const QPointF offset(x - item.bounds.x(), yTop - item.bounds.bottom());
+                        item.element->performManipulation(PDFPageContentElement::Translate, offset);
+                        height = qMax(height, item.bounds.height());
+                    }
+                };
+                place(row.left, xLeft);
+                place(row.right, xRight);
+                yTop -= height;
             }
 
             break;

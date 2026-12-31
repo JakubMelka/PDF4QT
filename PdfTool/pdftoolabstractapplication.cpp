@@ -1,3 +1,4 @@
+// pdftoolabstractapplication.cpp | PdfTool/pdftoolabstractapplication.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -25,6 +26,7 @@
 #include "pdfdocumentmerger.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttoolparameter.h"
+#include "pdfdocumenttool_optimizeimages.h"
 #include "pdfutils.h"
 
 #include <QFileInfo>
@@ -279,6 +281,7 @@ void PDFToolAbstractApplication::initializeCommandLineParser(QCommandLineParser*
         parser->addOption(QCommandLineOption("text-show-phoneme", "Show phoneme extracted from structure tree."));
     }
 
+#ifndef PDF4QT_NO_SPEECH
     if (optionFlags.testFlag(VoiceSelector))
     {
         parser->addOption(QCommandLineOption("voice-name", "Choose voice name for text-to-speech engine.", "name"));
@@ -305,6 +308,7 @@ void PDFToolAbstractApplication::initializeCommandLineParser(QCommandLineParser*
         parser->addOption(QCommandLineOption("say-struct-exp-form", "Say expanded form extracted from structure tree (only for tagged pdf)."));
         parser->addOption(QCommandLineOption("say-struct-act-text", "Say actual text extracted from structure tree (only for tagged pdf)."));
     }
+#endif
 
     if (optionFlags.testFlag(CharacterMaps))
     {
@@ -390,20 +394,20 @@ void PDFToolAbstractApplication::initializeCommandLineParser(QCommandLineParser*
         parser->addOption(QCommandLineOption("opt-images-color-dpi", "Target DPI for color images (0 disables).", "dpi", "150"));
         parser->addOption(QCommandLineOption("opt-images-color-jpeg-quality", "JPEG quality for color images (0-100).", "quality", "85"));
         parser->addOption(QCommandLineOption("opt-images-color-jpx-rate", "JPEG2000 rate for color images (0=lossless).", "rate", "0"));
-        parser->addOption(QCommandLineOption("opt-images-color-resample", "Resample filter for color images (nearest|bilinear|bicubic|lanczos).", "filter", "bicubic"));
+        parser->addOption(QCommandLineOption("opt-images-color-resample", "Resample filter for color images (auto|area|bicubic|lanczos).", "filter", "auto"));
         parser->addOption(QCommandLineOption("opt-images-color-png-predictor", "Enable PNG predictor for flate (color).", "bool", "1"));
 
         parser->addOption(QCommandLineOption("opt-images-gray-alg", "Grayscale image compression algorithm (auto|flate|jpeg|jpx|runlength).", "algorithm", "auto"));
         parser->addOption(QCommandLineOption("opt-images-gray-dpi", "Target DPI for grayscale images (0 disables).", "dpi", "150"));
         parser->addOption(QCommandLineOption("opt-images-gray-jpeg-quality", "JPEG quality for grayscale images (0-100).", "quality", "85"));
         parser->addOption(QCommandLineOption("opt-images-gray-jpx-rate", "JPEG2000 rate for grayscale images (0=lossless).", "rate", "0"));
-        parser->addOption(QCommandLineOption("opt-images-gray-resample", "Resample filter for grayscale images (nearest|bilinear|bicubic|lanczos).", "filter", "bicubic"));
+        parser->addOption(QCommandLineOption("opt-images-gray-resample", "Resample filter for grayscale images (auto|area|bicubic|lanczos).", "filter", "auto"));
         parser->addOption(QCommandLineOption("opt-images-gray-png-predictor", "Enable PNG predictor for flate (grayscale).", "bool", "1"));
 
         parser->addOption(QCommandLineOption("opt-images-bitonal-alg", "Bitonal image compression algorithm (auto|flate|runlength|ccittg4|jbig2).", "algorithm", "auto"));
         parser->addOption(QCommandLineOption("opt-images-bitonal-dpi", "Target DPI for bitonal images (0 disables).", "dpi", "300"));
         parser->addOption(QCommandLineOption("opt-images-bitonal-threshold", "Bitonal threshold (0-255, -1=auto).", "threshold", "-1"));
-        parser->addOption(QCommandLineOption("opt-images-bitonal-resample", "Resample filter for bitonal images (nearest|bilinear|bicubic|lanczos).", "filter", "bicubic"));
+        parser->addOption(QCommandLineOption("opt-images-bitonal-resample", "Resample filter for bitonal images (auto|area|bicubic|lanczos).", "filter", "auto"));
         parser->addOption(QCommandLineOption("opt-images-bitonal-png-predictor", "Enable PNG predictor for flate (bitonal).", "bool", "1"));
     }
 
@@ -745,6 +749,7 @@ PDFToolOptions PDFToolAbstractApplication::getOptions(QCommandLineParser* parser
         options.textShowStructPhoneme = parser->isSet("text-show-phoneme");
     }
 
+#ifndef PDF4QT_NO_SPEECH
     if (optionFlags.testFlag(VoiceSelector))
     {
         options.textVoiceName = parser->isSet("voice-name") ? parser->value("voice-name") : QString();
@@ -799,6 +804,7 @@ PDFToolOptions PDFToolAbstractApplication::getOptions(QCommandLineParser* parser
         options.textSpeechSayStructExpandedForm = parser->isSet("say-struct-exp-form");
         options.textSpeechSayStructActualText = parser->isSet("say-struct-act-text");
     }
+#endif
 
     if (optionFlags.testFlag(CharacterMaps))
     {
@@ -1297,23 +1303,12 @@ PDFToolOptions PDFToolAbstractApplication::getOptions(QCommandLineParser* parser
 
             auto parseResample = [&reportInvalidValue](const char* option, const QString& value) -> pdf::PDFImage::ResampleFilter
             {
-                if (value == "nearest")
+                const auto filter = pdf::PDFDocumentToolOptimizeImages::getResampleFilter(value);
+                if (!filter)
                 {
-                    return pdf::PDFImage::ResampleFilter::Nearest;
+                    reportInvalidValue(option, value, "auto|area|bicubic|lanczos");
                 }
-                if (value == "bilinear")
-                {
-                    return pdf::PDFImage::ResampleFilter::Bilinear;
-                }
-                if (value == "lanczos")
-                {
-                    return pdf::PDFImage::ResampleFilter::Lanczos;
-                }
-                if (value != "bicubic")
-                {
-                    reportInvalidValue(option, value, "nearest|bilinear|bicubic|lanczos");
-                }
-                return pdf::PDFImage::ResampleFilter::Bicubic;
+                return filter.value_or(pdf::PDFImage::ResampleFilter::Auto);
             };
 
             QString mode = parser->value("opt-images-mode");
@@ -1738,7 +1733,7 @@ std::vector<PDFToolOptions::RenderFeatureInfo> PDFToolOptions::getRenderFeatures
     return {
         RenderFeatureInfo{ "render-antialiasing", "Antialiasing for lines, shapes, etc.", pdf::PDFRenderer::Antialiasing },
         RenderFeatureInfo{ "render-text-antialiasing", "Antialiasing for text outlines.", pdf::PDFRenderer::TextAntialiasing },
-        RenderFeatureInfo{ "render-smooth-img", "Smooth image transformation (slower, but better quality images).", pdf::PDFRenderer::SmoothImages },
+        RenderFeatureInfo{ "render-smooth-img", "Compatibility option. Raster images always use filtered scaling.", pdf::PDFRenderer::SmoothImages },
         RenderFeatureInfo{ "render-ignore-opt-content", "Ignore optional content settings (draw everything).", pdf::PDFRenderer::IgnoreOptionalContent },
         RenderFeatureInfo{ "render-clip-to-crop-box", "Clip page graphics to crop box.", pdf::PDFRenderer::ClipToCropBox },
         RenderFeatureInfo{ "render-invert-colors", "Color conversion: invert all colors.", pdf::PDFRenderer::ColorAdjust_Invert },

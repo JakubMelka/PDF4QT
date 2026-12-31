@@ -30,7 +30,9 @@
 
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "toolpagekeystester.h"
 
 #include "pdfappcommand.h"
@@ -41,7 +43,9 @@
 #include "pdfsettingsrepository.h"
 #include "pdfappfiledrop.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
+#endif
 #include "pdfappowntabtoolhost.h"
 #include "pdfapppassworddialog.h"
 #include "pdfappworkspace.h"
@@ -64,7 +68,9 @@
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttool_merge.h"
 #include "pdfdocumenttoolregistry.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpcall.h"
+#endif
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
 
@@ -136,7 +142,9 @@ private Q_SLOTS:
     void selectRowsOfManyPages();
     void deleteTabInEveryState_data();
     void deleteTabInEveryState();
+#ifndef PDF4QT_NO_MCP
     void mcpMergeOverHttp();
+#endif
     void cardTilesKeepTheirSlot();
 
     // The fixed keys in the dialog Keyboard shortcuts
@@ -341,6 +349,7 @@ void AppToolMergeTest::registeredAndOutOfSchema()
     QVERIFY(std::dynamic_pointer_cast<const pdf::PDFDocumentToolMerge>(pdf::PDFDocumentToolRegistry::getTool(QStringLiteral("pages.merge"))));
     QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(QStringLiteral("pages.merge")));
 
+#ifndef PDF4QT_NO_MCP
     const std::optional<pdf::PDFAppMcpToolSpec> spec = pdf::PDFAppMcpCatalogTools::createToolSpec(pdf::PDFDocumentToolCategory::Pages);
     QVERIFY(spec);
     bool isFound = false;
@@ -357,6 +366,7 @@ void AppToolMergeTest::registeredAndOutOfSchema()
         }
     }
     QVERIFY(isFound);
+#endif
 
     // At a glance of the start page (K9): a locked document can be merged
     std::unique_ptr<pdf::PDFDocumentToolGUI, pdftest::AppDocumentFixture::DeleteNow> gui(pdf::PDFDocumentToolGUIRegistry::getFactory(QStringLiteral("pages.merge"))->createGUI());
@@ -2023,6 +2033,7 @@ void AppToolMergeTest::deleteTabInEveryState()
     QVERIFY(fixture.window->getCurrentTab());
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolMergeTest::mcpMergeOverHttp()
 {
     // Q11: an assistant merges open documents by documentIds over HTTP with the real tool;
@@ -2067,6 +2078,7 @@ void AppToolMergeTest::mcpMergeOverHttp()
     QVERIFY(result);
     QVERIFY(result->isError);
 }
+#endif
 
 void AppToolMergeTest::cardTilesKeepTheirSlot()
 {

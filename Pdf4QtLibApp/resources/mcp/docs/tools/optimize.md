@@ -162,7 +162,7 @@ Downsample and recompress images.
 | --- | --- | --- | --- |
 | `bitonalAlgorithm` | string, one of `auto`, `flate`, `runlength`, `ccitt-g4`, `jbig2`, default `auto` | no | Encoding of the images - auto: Auto (The smallest suitable encoding) - flate: Flate (Lossless) - runlength: RunLength (Lossless, simple) - ccitt-g4: CCITT G4 (Lossless, for black and white) - jbig2: JBIG2 (Lossless, the smallest for black and white) |
 | `bitonalPngPredictor` | boolean, default `true` | no | The predictor of Flate makes most images smaller |
-| `bitonalResample` | string, one of `nearest`, `bilinear`, `bicubic`, `lanczos`, default `bicubic` | no | Filter of the downsampling - nearest: Nearest - bilinear: Bilinear - bicubic: Bicubic - lanczos: Lanczos |
+| `bitonalResample` | string, one of `auto`, `area`, `bicubic`, `lanczos`, default `auto` | no | Filter of the downsampling - auto: Automatic - area: Area - bicubic: Bicubic - lanczos: Lanczos |
 | `bitonalTargetDpi` | integer, 0–2400, default `300` | no | Resolution, to which larger images are downsampled; 0 keeps the resolution |
 | `bitonalThreshold` | integer, -1–255, default `-1` | no | Gray level, below which a pixel becomes black (0 to 255); -1 = automatic |
 | `colorAlgorithm` | string, one of `auto`, `flate`, `jpeg`, `jpeg2000`, `runlength`, default `auto` | no | Encoding of the images - auto: Auto (The smallest suitable encoding) - flate: Flate (Lossless) - jpeg: JPEG (Lossy, for photographs) - jpeg2000: JPEG 2000 (Lossy or lossless) - runlength: RunLength (Lossless, simple) |
@@ -170,14 +170,14 @@ Downsample and recompress images.
 | `colorJpegQuality` | integer, 0–100, default `85` | no | Quality of a JPEG image, 0 to 100 (the number written into the file) |
 | `colorMode` | string, one of `auto`, `preserve`, `color`, `grayscale`, `bitonal`, default `auto` | no | Colors of the written images - auto: Auto (Let the optimizer decide) - preserve: Preserve (Keep the original color characteristics) - color: Color (RGB) (Force color output) - grayscale: Grayscale (Force grayscale output) - bitonal: Bitonal (Force 1-bit output) |
 | `colorPngPredictor` | boolean, default `true` | no | The predictor of Flate makes most images smaller |
-| `colorResample` | string, one of `nearest`, `bilinear`, `bicubic`, `lanczos`, default `bicubic` | no | Filter of the downsampling - nearest: Nearest - bilinear: Bilinear - bicubic: Bicubic - lanczos: Lanczos |
+| `colorResample` | string, one of `auto`, `area`, `bicubic`, `lanczos`, default `auto` | no | Filter of the downsampling - auto: Automatic - area: Area - bicubic: Bicubic - lanczos: Lanczos |
 | `colorTargetDpi` | integer, 0–2400, default `150` | no | Resolution, to which larger images are downsampled; 0 keeps the resolution |
 | `goal` | string, one of `prefer-quality`, `minimum-size`, default `prefer-quality` | no | What matters more - prefer-quality: Prefer quality (Keeps more detail) - minimum-size: Minimum size (Prefers a smaller output) |
 | `grayAlgorithm` | string, one of `auto`, `flate`, `jpeg`, `jpeg2000`, `runlength`, default `auto` | no | Encoding of the images - auto: Auto (The smallest suitable encoding) - flate: Flate (Lossless) - jpeg: JPEG (Lossy, for photographs) - jpeg2000: JPEG 2000 (Lossy or lossless) - runlength: RunLength (Lossless, simple) |
 | `grayJpeg2000Rate` | number, 0–1000, default `0` | no | Compression rate of a JPEG 2000 image; 0 = lossless |
 | `grayJpegQuality` | integer, 0–100, default `85` | no | Quality of a JPEG image, 0 to 100 (the number written into the file) |
 | `grayPngPredictor` | boolean, default `true` | no | The predictor of Flate makes most images smaller |
-| `grayResample` | string, one of `nearest`, `bilinear`, `bicubic`, `lanczos`, default `bicubic` | no | Filter of the downsampling - nearest: Nearest - bilinear: Bilinear - bicubic: Bicubic - lanczos: Lanczos |
+| `grayResample` | string, one of `auto`, `area`, `bicubic`, `lanczos`, default `auto` | no | Filter of the downsampling - auto: Automatic - area: Area - bicubic: Bicubic - lanczos: Lanczos |
 | `grayTargetDpi` | integer, 0–2400, default `150` | no | Resolution, to which larger images are downsampled; 0 keeps the resolution |
 | `images` | string, at most 65536 characters, default `` | no | Images with their own settings, separated by semicolons: "<id>:off" keeps the image, "<id>:name=value,..." gives it its own settings (mode, colorMode, goal, keepOriginalIfLarger, preserveTransparency, algorithm, targetDpi, resample, jpegQuality, jpeg2000Rate, pngPredictor, threshold; an unnamed setting is the global one); the id is the id of document.list_images ("148 0") |
 | `keepOriginalIfLarger` | boolean, default `true` | no | Leaves the image alone when re-encoding does not shrink it |
@@ -240,7 +240,7 @@ Remove color from images.
 | `keepOriginalIfLarger` | boolean, default `true` | no | Uses the smallest gray encoding; color images are always converted |
 | `pngPredictor` | boolean, default `true` | no | The predictor of Flate makes most images smaller |
 | `preserveTransparency` | boolean, default `true` | no | Stores alpha as a soft mask when possible |
-| `resample` | string, one of `nearest`, `bilinear`, `bicubic`, `lanczos`, default `bicubic` | no | Filter of the downsampling - nearest: Nearest - bilinear: Bilinear - bicubic: Bicubic - lanczos: Lanczos |
+| `resample` | string, one of `auto`, `area`, `bicubic`, `lanczos`, default `auto` | no | Filter of the downsampling - auto: Automatic - area: Area - bicubic: Bicubic - lanczos: Lanczos |
 | `targetDpi` | integer, 0–2400, default `0` | no | Resolution, to which larger images are downsampled; 0 keeps the resolution |
 
 ### Result of `grayscale`

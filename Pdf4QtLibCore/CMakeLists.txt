@@ -1,3 +1,4 @@
+# CMakeLists.txt | Pdf4QtLibCore/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -20,7 +21,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-add_library(Pdf4QtLibCore SHARED
+set(_core_sources
     sources/pdfglobal.h
     sources/pdfaction.cpp
     sources/pdfaction.h
@@ -149,12 +150,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumenttool_extractimages.h
     sources/pdfdocumenttool_bitonal.cpp
     sources/pdfdocumenttool_bitonal.h
-    sources/pdfdocumenttool_audiobook.cpp
-    sources/pdfdocumenttool_audiobook.h
-    sources/pdfspeechsynthesizer.cpp
-    sources/pdfspeechsynthesizer.h
-    sources/pdfaudiofilewriter.cpp
-    sources/pdfaudiofilewriter.h
     # Step 5 of phase 2 (plan 10.1, R5-13): P1b the tools of the encryption, P1a the password strength
     sources/pdfdocumenttool_encryption.cpp
     sources/pdfdocumenttool_encryption.h
@@ -561,6 +556,45 @@ add_library(Pdf4QtLibCore SHARED
     ocr.qrc
 )
 
+if(PDF4QT_READER_ONLY)
+    # Keep the parser, rendering, text search, annotations and forms together.
+    # The annotation and form managers also reference the document builder and writer.
+    set(_reader_modules
+        action annotation annotationmanipulator annotationproperties blendfunction blpainter catalog
+        ccittfaxdecoder ccittfaxencoder certificatemanager certificatestore cms colorconvertor
+        colorspaces document documentbuilder documentreader documenttextindex documentwriter encoding
+        executionpolicy file font form formfieldformat function image imageconversion imagescaling
+        jbig2decoder jbig2encoder measure multimedia nametounicode object objectutils optionalcontent
+        outline page pagecontentprocessor pagetransition painter painterutils parser pathboolean pattern
+        pkcs12reader progress renderer resourcewalk securityhandler signaturehandler snapper streamfilters
+        textlayout textlayoutgenerator threadannotations timestampclient utils visitor widgetsnapshot
+        xfaengine xreftable
+    )
+    set(_core_sources sources/pdfglobal.h cmaps.qrc aatl.qrc fonts.qrc)
+    foreach(_module IN LISTS _reader_modules)
+        list(APPEND _core_sources sources/pdf${_module}.cpp sources/pdf${_module}.h)
+    endforeach()
+endif()
+add_library(Pdf4QtLibCore SHARED ${_core_sources})
+
+# The engine-independent audio types are also exercised by the core tests.
+if(NOT PDF4QT_READER_ONLY AND (PDF4QT_ENABLE_SPEECH OR PDF4QT_BUILD_TESTS))
+    target_sources(Pdf4QtLibCore PRIVATE
+        sources/pdfdocumenttool_audiobook.cpp
+        sources/pdfdocumenttool_audiobook.h
+        sources/pdfspeechsynthesizer.cpp
+        sources/pdfspeechsynthesizer.h
+        sources/pdfaudiofilewriter.cpp
+        sources/pdfaudiofilewriter.h
+    )
+endif()
+if(NOT PDF4QT_ENABLE_SPEECH)
+    target_compile_definitions(Pdf4QtLibCore PUBLIC PDF4QT_NO_SPEECH=1)
+endif()
+if(NOT PDF4QT_ENABLE_MCP)
+    target_compile_definitions(Pdf4QtLibCore PUBLIC PDF4QT_NO_MCP=1)
+endif()
+
 include(GenerateExportHeader)
 
 GENERATE_EXPORT_HEADER(Pdf4QtLibCore
@@ -568,11 +602,24 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
                        PDF4QTLIBCORESHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibcore_export.h")
 
-target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Network)
-target_link_libraries(Pdf4QtLibCore PRIVATE ${LCMS2_LIBRARIES})
-target_link_libraries(Pdf4QtLibCore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+# Search the selected Blend2D headers before common dependency prefixes,
+# which may also contain a different version of Blend2D.
+target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d Pdf4QtImageProcessing)
+
+if(PDF4QT_READER_ONLY)
+    target_compile_definitions(Pdf4QtLibCore PRIVATE PDF4QT_READER_ONLY=1)
+    target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml ${LCMS2_LIBRARIES} OpenSSL::Crypto)
+else()
+    target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Network)
+    target_link_libraries(Pdf4QtLibCore PRIVATE ${LCMS2_LIBRARIES})
+    target_link_libraries(Pdf4QtLibCore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+endif()
 target_link_libraries(Pdf4QtLibCore PRIVATE ZLIB::ZLIB)
 target_link_libraries(Pdf4QtLibCore PRIVATE Freetype::Freetype)
+if(UNIX)
+    find_package(Fontconfig REQUIRED)
+    target_link_libraries(Pdf4QtLibCore PRIVATE Fontconfig::Fontconfig)
+endif()
 target_link_libraries(Pdf4QtLibCore PRIVATE openjp2)
 target_link_libraries(Pdf4QtLibCore PRIVATE JPEG::JPEG)
 
@@ -581,13 +628,12 @@ if(LINUX_GCC)
 endif()
 
 if(MINGW)
-    target_link_libraries(Pdf4QtLibCore PRIVATE Secur32 Mscms Gdi32 User32 crypt32 ncrypt)
+    target_link_libraries(Pdf4QtLibCore PRIVATE secur32 mscms gdi32 user32 crypt32 ncrypt)
 endif()
 
 target_include_directories(Pdf4QtLibCore INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sources)
 target_include_directories(Pdf4QtLibCore PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR})
 
-target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d)
 target_link_libraries(Pdf4QtLibCore PRIVATE Clipper2::Clipper2)
 
 pdf4qt_target_precompile_headers(Pdf4QtLibCore MODULES CORE GUI)

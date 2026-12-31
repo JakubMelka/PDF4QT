@@ -27,6 +27,7 @@
 #include "pdfappmcpdocumentresolver.h"
 #include "pdfappmcpocraction.h"
 #include "pdfapplocale.h"
+#include "pdfapppagelayout.h"
 #include "pdfappdocument.h"
 #include "pdfdeferreddeletion.h"
 
@@ -111,23 +112,6 @@ public:
         return QFileInfo(path).fileName();
     }
 };
-
-PDFAppMcpBodyBox::PDFAppMcpBodyBox(QWidget* parent) :
-    BaseClass(parent)
-{
-    setAttribute(Qt::WA_NoSystemBackground, true);
-    PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&PDFAppMcpBodyBox::update));
-}
-
-PDFAppMcpBodyBox::~PDFAppMcpBodyBox() = default;
-
-void PDFAppMcpBodyBox::paintEvent(QPaintEvent* event)
-{
-    Q_UNUSED(event);
-
-    QPainter painter(this);
-    PDFStylePainter::fill(&painter, QRectF(rect()), PDFStylePainter::Radii(10.0), PDFThemeColors::BgSubtle);
-}
 
 PDFAppMcpConfirmScrim::PDFAppMcpConfirmScrim(QWidget* host) :
     BaseClass(host),
@@ -643,7 +627,7 @@ void PDFAppMcpConfirmDialog::addChangeBody()
 {
     using Helper = PDFAppMcpConfirmDialogHelper;
 
-    PDFAppMcpBodyBox* box = new PDFAppMcpBodyBox(this);
+    PDFAppDialogBodyBox* box = new PDFAppDialogBodyBox(this);
     box->setObjectName(QStringLiteral("changes"));
     QVBoxLayout* layout = new QVBoxLayout(box);
     layout->setContentsMargins(12, 10, 12, 10);
@@ -750,7 +734,7 @@ void PDFAppMcpConfirmDialog::addReadBody()
     using Helper = PDFAppMcpConfirmDialogHelper;
 
     // The open documents (966:150694)
-    PDFAppMcpBodyBox* box = new PDFAppMcpBodyBox(this);
+    PDFAppDialogBodyBox* box = new PDFAppDialogBodyBox(this);
     box->setObjectName(QStringLiteral("documents"));
     QVBoxLayout* layout = new QVBoxLayout(box);
     layout->setContentsMargins(12, 10, 12, 10);
@@ -817,7 +801,7 @@ void PDFAppMcpConfirmDialog::addReadBody()
 void PDFAppMcpConfirmDialog::addSaveBody()
 {
     // The facts of the save (940:134688): Key value rows in the body box (py 6)
-    PDFAppMcpBodyBox* box = new PDFAppMcpBodyBox(this);
+    PDFAppDialogBodyBox* box = new PDFAppDialogBodyBox(this);
     box->setObjectName(QStringLiteral("facts"));
     QVBoxLayout* layout = new QVBoxLayout(box);
     layout->setContentsMargins(0, 6, 0, 6);
@@ -883,7 +867,7 @@ void PDFAppMcpConfirmDialog::addSaveBody()
     // A change of the content saved to a file (contract 5): its rows with a link per changed page in their own box
     if (isContentChange())
     {
-        PDFAppMcpBodyBox* changesBox = new PDFAppMcpBodyBox(this);
+        PDFAppDialogBodyBox* changesBox = new PDFAppDialogBodyBox(this);
         changesBox->setObjectName(QStringLiteral("changes"));
         QVBoxLayout* changesLayout = new QVBoxLayout(changesBox);
         changesLayout->setContentsMargins(12, 10, 12, 10);
@@ -910,7 +894,7 @@ void PDFAppMcpConfirmDialog::addOpenBody()
 
     // The file (941:135721): icon, the name Semi Bold 13, the path in mono 12
     const QString path = m_confirmation->details.value(QStringLiteral("path")).toString();
-    PDFAppMcpBodyBox* box = new PDFAppMcpBodyBox(this);
+    PDFAppDialogBodyBox* box = new PDFAppDialogBodyBox(this);
     box->setObjectName(QStringLiteral("file"));
     QHBoxLayout* layout = new QHBoxLayout(box);
     layout->setContentsMargins(12, 10, 12, 10);

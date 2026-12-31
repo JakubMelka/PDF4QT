@@ -21,7 +21,9 @@
 // SOFTWARE.
 
 #include "apptoolshellfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "toolkeystester.h"
 
 #include "pdfappdocument.h"
@@ -29,7 +31,9 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcphost.h"
+#endif
 #include "pdfapppassworddialog.h"
 #include "pdfapptoolgui_extracttext.h"
 #include "pdfapptoolpanelbuilder.h"
@@ -231,7 +235,9 @@ private slots:
     void languageChange();
     void themesAndDirection();
     void deletionWhilePreviewPending();
+#ifndef PDF4QT_NO_MCP
     void mcpReturnTextEncodings();
+#endif
 };
 
 void AppToolExtractTextTest::initTestCase()
@@ -791,6 +797,7 @@ void AppToolExtractTextTest::deletionWhilePreviewPending()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolExtractTextTest::mcpReturnTextEncodings()
 {
     // return_text of MCP (chapter 6 of the plan): the text decoded by the charset of the file -
@@ -841,6 +848,7 @@ void AppToolExtractTextTest::mcpReturnTextEncodings()
         }
     }
 }
+#endif
 
 QTEST_MAIN(AppToolExtractTextTest)
 

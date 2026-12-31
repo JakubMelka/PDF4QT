@@ -26,7 +26,9 @@
 // document (4.6), the keyboard, the language, both themes, right-to-left, 2x, MCP.
 
 #include "apptoolowntabfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "toolpagekeystester.h"
 
 #include "pdfappcommand.h"
@@ -276,7 +278,9 @@ private slots:
     void themesAndDirection();
     void largePageCount();
     void deletionInEachState();
+#ifndef PDF4QT_NO_MCP
     void mcpOverHttp();
+#endif
 };
 
 void AppToolBlankTest::initTestCase()
@@ -1141,6 +1145,7 @@ void AppToolBlankTest::deletionInEachState()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolBlankTest::mcpOverHttp()
 {
     // convert.blank over HTTP (convert.md): open_new_tab by default, save_file of a .pdf, the
@@ -1205,6 +1210,7 @@ void AppToolBlankTest::mcpOverHttp()
     QVERIFY(isError(answer));
     QCOMPARE(int(fixture.window->getTabs().size()), tabCount + 1);
 }
+#endif
 
 QTEST_MAIN(AppToolBlankTest)
 

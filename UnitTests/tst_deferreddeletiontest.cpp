@@ -43,6 +43,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -53,6 +54,7 @@
 #include <QtTest>
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 /// Emits the signals of the tests (a sender outside the subtree of the receivers)
@@ -979,6 +981,7 @@ void DeferredDeletionTest::filterInstalledAgainRememberedOnce()
     QObject target;
     QObject secondTarget;
     QPointer<QObject> root = new QObject();
+    const auto rootGuard = qScopeGuard([root]() { delete root.data(); });
     EventCountingFilter* filter = new EventCountingFilter(root);
     for (int i = 0; i < 100; ++i)
     {
@@ -991,19 +994,19 @@ void DeferredDeletionTest::filterInstalledAgainRememberedOnce()
     QCOMPARE(filter->count, 1);
 
     // Another target is another pair; a deleted target leaves the list at the next install of its owner
-    QObject* goneTarget = new QObject();
-    QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(goneTarget, filter));
+    auto goneTarget = std::make_unique<QObject>();
+    QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(goneTarget.get(), filter));
     QCOMPARE(pdf::PDFDeferredDeletion::getEventFilterCount(filter), 2);
-    delete goneTarget;
+    goneTarget.reset();
     QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(&secondTarget, filter));
     QCOMPARE(pdf::PDFDeferredDeletion::getEventFilterCount(filter), 2);
 
     // A deleted filter remembered at its owner leaves the list at the next install of the owner
-    EventCountingFilter* goneFilter = new EventCountingFilter();
+    auto goneFilter = std::make_unique<EventCountingFilter>();
     EventCountingFilter ownedFilter;
-    QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(&target, goneFilter, root.data()));
+    QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(&target, goneFilter.get(), root.data()));
     QCOMPARE(pdf::PDFDeferredDeletion::getEventFilterCount(root.data()), 1);
-    delete goneFilter;
+    goneFilter.reset();
     QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(&secondTarget, &ownedFilter, root.data()));
     QVERIFY(pdf::PDFDeferredDeletion::installEventFilter(&secondTarget, &ownedFilter, root.data()));
     QCOMPARE(pdf::PDFDeferredDeletion::getEventFilterCount(root.data()), 1);
@@ -1622,12 +1625,12 @@ void DeferredDeletionTest::tokenReleasedOnDestructionWithoutRetire()
 
     // Released early: the destruction releases nothing more
     int earlyReleases = 0;
-    QObject* earlyParent = new QObject();
-    CountingToken* earlyToken = new CountingToken(earlyParent, &earlyReleases);
+    auto earlyParent = std::make_unique<QObject>();
+    CountingToken* earlyToken = new CountingToken(earlyParent.get(), &earlyReleases);
     earlyToken->releaseToken();
     earlyToken->releaseToken();
     QCOMPARE(earlyReleases, 1);
-    delete earlyParent;
+    earlyParent.reset();
     QCOMPARE(earlyReleases, 1);
 }
 
@@ -1727,11 +1730,11 @@ void DeferredDeletionTest::lateChildOfRetiredRootNotReported()
 void DeferredDeletionTest::deletionInsideScopeOrFlushNotReported()
 {
     // A deliberate synchronous deletion (scope) and flush are quiet (init: the test fails on the message)
-    RetirableObject* object = new RetirableObject();
+    auto object = std::make_unique<RetirableObject>();
     {
         pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
         QVERIFY(pdf::PDFDeferredDeletion::isSynchronousDeletionAllowed());
-        delete object;
+        object.reset();
     }
     QVERIFY(!pdf::PDFDeferredDeletion::isSynchronousDeletionAllowed());
 

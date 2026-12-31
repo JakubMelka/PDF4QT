@@ -4359,7 +4359,9 @@ public:
         if (const PDFAppContext* context = host->getContext())
         {
             request.environment.temporaryFolder = context->getToolTemporaryFolder();
+#ifndef PDF4QT_NO_SPEECH
             request.environment.speechSynthesizerFactory = context->getSpeechSynthesizerFactory();
+#endif
         }
 
         // R4-10 b: the color management and the renderer of the settings; MCP has no tab, the

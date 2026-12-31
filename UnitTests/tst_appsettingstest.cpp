@@ -57,9 +57,13 @@
 #include "pdfapphelpcatalog.h"
 #include "pdfapphelppage.h"
 #include "pdfapplocale.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappdocumentspeech.h"
+#endif
 #include "pdfappsettingssection_general.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappsettingssection_speech.h"
+#endif
 #include "pdfapptranslator.h"
 #include "pdfappwhatsnewpage.h"
 #include "pdfdatabasenotifier.h"
@@ -114,6 +118,7 @@
 /// Speech engine of the tests, which visit the section Speech: the engine of the
 /// system (speech-dispatcher, SAPI) is never started by a test (it is slow, depends
 /// on the computer and the plugin of speech-dispatcher leaks without its daemon)
+#ifndef PDF4QT_NO_SPEECH
 class SettingsTestSpeechEngine : public pdf::PDFAppSpeechEngine
 {
 public:
@@ -150,6 +155,7 @@ public:
     virtual void resume() override { }
     virtual void stop() override { }
 };
+#endif
 
 /// Helpers of the test of the page Settings
 class SettingsTestHelper
@@ -378,8 +384,10 @@ void AppSettingsTest::initTestCase()
     // Automatic is English in every test (genericRowEachType writes it), whatever
     // the language of the system running the test is (a Czech Windows)
     pdf::PDFAppTranslator::setSystemLanguages({ QStringLiteral("en-US") });
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechEngine::setFactory(&SettingsTestSpeechEngine::create);
     pdf::PDFAppSpeechSettingsSection::setEngineListProvider(&SettingsTestSpeechEngine::getEngines);
+#endif
     QApplication::setStyle(new pdf::PDFWidgetStyle());
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
@@ -393,9 +401,13 @@ void AppSettingsTest::routesAndSections()
     // Every section of the registry (General … Advanced, Storage) has its route,
     // its highlighted nav item and its header; the page has no workspace header
     const std::vector<pdf::PDFAppSettingsSectionInfo>& sections = pdf::PDFAppSettingsSectionRegistry::getSections();
-    QCOMPARE(int(sections.size()), 10);
-    QCOMPARE(pdf::PDFAppSettingsSectionRegistry::getSectionIds(), QStringList({ "general", "viewing", "color-modes", "editing", "security", "speech",
-                                                                                "shortcuts", "color-management", "advanced", "storage" }));
+    const QStringList expected = { "general", "viewing", "color-modes", "editing", "security",
+#ifndef PDF4QT_NO_SPEECH
+                                   "speech",
+#endif
+                                   "shortcuts", "color-management", "advanced", "storage" };
+    QCOMPARE(int(sections.size()), int(expected.size()));
+    QCOMPARE(pdf::PDFAppSettingsSectionRegistry::getSectionIds(), expected);
     for (int i = 0; i < int(sections.size()); ++i)
     {
         const pdf::PDFAppSettingsSectionInfo& info = sections[size_t(i)];
@@ -404,7 +416,7 @@ void AppSettingsTest::routesAndSections()
         QCOMPARE(page->getSectionId(), info.id);
         QVERIFY(!page->isFiltering());
         QCOMPARE(page->getNavigation()->getCurrentIndex(), i);
-        QCOMPARE(page->getNavigation()->getCount(), 10);
+        QCOMPARE(page->getNavigation()->getCount(), int(expected.size()));
         QCOMPARE(page->getSectionHeader()->getTitleLabel()->text(), info.getTitle());
         QCOMPARE(page->getSectionHeader()->getIconBadge()->getIconName(), info.iconName);
         QVERIFY(page->getSection());
@@ -535,11 +547,13 @@ void AppSettingsTest::genericRowEachType()
     QVERIFY(rows > 60);
 
     // A value of the slider, of a unit, of decimals: the value text
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSettingsPage* page = fixture.openSettings(QStringLiteral("speech"));
     QVERIFY(page);
     pdf::PDFAppSettingRow* volume = fixture.findRow(QStringLiteral("volume"));
     QCOMPARE(volume->getControl()->getKind(), pdf::PDFAppSettingControl::Kind::Slider);
     QCOMPARE(volume->getControl()->getValueLabel()->text(), QStringLiteral("0.50"));
+#endif
     QVERIFY(fixture.openSettings(QStringLiteral("viewing")));
     QCOMPARE(fixture.findRow(QStringLiteral("magnifier-zoom"))->getControl()->getDoubleSpinBox()->getDisplaySuffix(), QString::fromUtf8("×"));
 
@@ -610,8 +624,10 @@ void AppSettingsTest::hostileStoredValues()
     QCOMPARE(fixture.findRow(QStringLiteral("text-color"))->getControl()->getColorButton()->getColor(), QColor(QStringLiteral("#FFB000")));
     QCOMPARE(fixture.findRow(QStringLiteral("black-and-white-threshold"))->getControl()->getShownValue(), QVariant(qint64(128)));
 
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(fixture.openSettings(QStringLiteral("speech")));
     QCOMPARE(fixture.findRow(QStringLiteral("volume"))->getControl()->getShownValue().toDouble(), 1.0);
+#endif
 
     // Nothing has been written back: the hostile rows stay as they are
     QCOMPARE(fixture.settings().getStoredValue(pdf::PDFSettingKeys::colorScheme()), QVariant(QStringLiteral("sepia")));
@@ -1306,7 +1322,7 @@ void AppSettingsTest::deleteFromOwnSignals()
         pdftest::AppSettingsFixture fixture;
         pdf::PDFAppSettingsPage* page = fixture.openSettings(QStringLiteral("general"));
         QObject::connect(page, &pdf::PDFAppPage::navigationRequested, fixture.window.data(), [&fixture]() { pdftest::AppDocumentFixture::deleteLater(fixture.window.data()); });
-        QTest::mouseClick(page->getNavigationItem(QStringLiteral("speech")), Qt::LeftButton);
+        QTest::mouseClick(page->getNavigationItem(QStringLiteral("editing")), Qt::LeftButton);
         fixture.settle();
         QVERIFY(!fixture.window);
     }
@@ -1778,8 +1794,8 @@ void AppSettingsTest::reviewBlockRowPadding()
     // RC5-S: the paddings of a block row are kept, when the divider is shown or
     // hidden (updateRows, the filter); the divider is above the padding
     pdf::PDFAppSettingGroup group(QStringLiteral("Test"), QStringLiteral("Test"), QString());
-    pdf::PDFAppSettingRow* first = new pdf::PDFAppSettingRow(QStringLiteral("First"), QString(), QStringLiteral("first"));
-    pdf::PDFAppSettingRow* block = new pdf::PDFAppSettingRow(QStringLiteral("Block"), QString(), QStringLiteral("block"));
+    pdf::PDFAppSettingRow* first = new pdf::PDFAppSettingRow(QStringLiteral("First"), QString(), QStringLiteral("first"), &group);
+    pdf::PDFAppSettingRow* block = new pdf::PDFAppSettingRow(QStringLiteral("Block"), QString(), QStringLiteral("block"), &group);
     block->setBlockWidget(new QWidget(), QMargins(10, 12, 8, 14));
     QCOMPARE(block->getPadding(), QMargins(10, 12, 8, 14));
     QCOMPARE(block->layout()->contentsMargins(), QMargins(10, 12, 8, 14));

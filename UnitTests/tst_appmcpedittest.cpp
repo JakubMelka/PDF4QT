@@ -3850,14 +3850,13 @@ void AppMcpEditTest::languageChange()
     pdf::PDFAppMcpConfirmDialog* dialog = fixture.waitDialog();
     QVERIFY(dialog);
 
-    McpEditTestTranslator* translator = new McpEditTestTranslator(qApp);
-    QCoreApplication::installTranslator(translator);
+    McpEditTestTranslator translator(nullptr);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
     pdftest::AppDocumentFixture::settle();
     QVERIFY2(dialog->getAllowButton()->text().startsWith(QChar(0x00A7)), qPrintable(dialog->getAllowButton()->text()));
     QVERIFY(dialog->getReasonText().startsWith(QChar(0x00A7)));
     QVERIFY(dialog->getCountdownText().startsWith(QChar(0x00A7)));
-    QCoreApplication::removeTranslator(translator);
-    delete translator;
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
     pdftest::AppDocumentFixture::settle();
     QCOMPARE(dialog->getAllowButton()->text(), QStringLiteral("Allow"));
     QTest::keyClick(dialog, Qt::Key_Escape);
@@ -4033,22 +4032,24 @@ void AppMcpEditTest::fixPageCountPlural()
     pdf::PDFAppDocumentTab* single = fixture.openReady(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("One_Page.pdf"), 1));
     QVERIFY(single);
 
-    McpEditRecordingTranslator* translator = new McpEditRecordingTranslator(fixture.window);
-    QCoreApplication::installTranslator(translator);
+    McpEditRecordingTranslator translator(nullptr);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+    // Workers can translate too. Unregister before the recording mutex and records are destroyed.
+    auto removeTranslator = qScopeGuard([&translator]() { QCoreApplication::removeTranslator(&translator); });
     std::shared_ptr<pdf::PDFMcpCall> call = fixture.startCall(QStringLiteral("document"), H::json(R"({"action":"get_info"})"));
     pdf::PDFAppMcpConfirmDialog* dialog = fixture.waitDialog();
     QVERIFY(dialog);
-    QVERIFY(translator->contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("%Ln pages"), 3));
-    QVERIFY(translator->contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("1 page"), -1));
-    QVERIFY(!translator->contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("%1 pages"), -1));
+    QVERIFY(translator.contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("%Ln pages"), 3));
+    QVERIFY(translator.contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("1 page"), -1));
+    QVERIFY(!translator.contains(QStringLiteral("pdf::PDFAppMcpConfirmDialog"), QStringLiteral("%1 pages"), -1));
     bool hasPages = false;
     for (QLabel* label : dialog->findChildren<QLabel*>())
     {
         hasPages = hasPages || label->text() == QStringLiteral("3 pages");
     }
     QVERIFY(hasPages);
-    QCoreApplication::removeTranslator(translator);
-    delete translator;
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
+    removeTranslator.dismiss();
     fixture.ui()->answer(dialog->getConfirmationId(), pdf::PDFAppMcpDecision::DeniedUser);
     QVERIFY(H::isError(fixture.waitResult(call)));
 }

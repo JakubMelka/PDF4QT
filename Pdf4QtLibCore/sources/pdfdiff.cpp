@@ -592,11 +592,9 @@ void PDFDiff::performCompare(const std::vector<PDFDiffPageContext>& leftPrepared
     {
         AlgorithmLCS::SequenceItemFlags flags = AlgorithmLCS::collectFlags(range);
 
-        const bool isAdded = flags.testFlag(AlgorithmLCS::Added);
-        const bool isRemoved = flags.testFlag(AlgorithmLCS::Removed);
         const bool isReplaced = flags.testFlag(AlgorithmLCS::Replaced);
 
-        Q_ASSERT(isAdded || isRemoved || isReplaced);
+        Q_ASSERT(flags.testFlag(AlgorithmLCS::Added) || flags.testFlag(AlgorithmLCS::Removed) || isReplaced);
 
         // There are two cases. Some page content was replaced, or either
         // page range was added, or page range was removed.

@@ -44,8 +44,8 @@
 #include <atomic>
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
-#include <Psapi.h>
+#include <windows.h>
+#include <psapi.h>
 #endif
 
 class DocumentToolAudioBookTest : public QObject
@@ -749,7 +749,9 @@ void DocumentToolAudioBookTest::twentyMinutes()
     QVariantMap parameters;
     parameters.insert(QStringLiteral("editedStream"), QVariant::fromValue(pdf::PDFDocumentToolAudioBookStream(pdf::PDFDocumentTextFlow(std::move(items)))));
 
+#ifdef Q_OS_WIN
     const qint64 memoryBefore = FakeEngineState::getMemory();
+#endif
 
     QElapsedTimer timer;
     timer.start();

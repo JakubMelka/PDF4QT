@@ -1,3 +1,4 @@
+# CMakeLists.txt | UnitTests/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -54,13 +55,15 @@ endif()
 # (Core, Network) and is linked also into the tests of the MCP server in the
 # application and into UnitTestsAppMultiInstance.
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    add_library(UnitTestsMcpTestClient OBJECT
-        mcptestclient.cpp
-        mcptestclient.h
-    )
-    target_link_libraries(UnitTestsMcpTestClient PUBLIC Pdf4QtLibMcp Pdf4QtLibCore Qt6::Core Qt6::Network Qt6::Test)
-    set_target_properties(UnitTestsMcpTestClient PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
-    pdf4qt_target_precompile_headers(UnitTestsMcpTestClient MODULES CORE NETWORK TEST)
+    if(TARGET Pdf4QtLibMcp)
+        add_library(UnitTestsMcpTestClient OBJECT
+            mcptestclient.cpp
+            mcptestclient.h
+        )
+        target_link_libraries(UnitTestsMcpTestClient PUBLIC Pdf4QtLibMcp Pdf4QtLibCore Qt6::Core Qt6::Network Qt6::Test)
+        set_target_properties(UnitTestsMcpTestClient PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
+        pdf4qt_target_precompile_headers(UnitTestsMcpTestClient MODULES CORE NETWORK TEST)
+    endif()
 
     add_library(UnitTestsAppDocumentFixture OBJECT
         appasyncdialogs.cpp
@@ -109,14 +112,17 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     set_target_properties(UnitTestsAppToolOwnTabFixture PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
     pdf4qt_target_precompile_headers(UnitTestsAppToolOwnTabFixture REUSE_FROM UnitTestsAppDocumentFixture)
 
-    add_library(UnitTestsAppMcpFixture OBJECT
-        appmcpfixture.cpp
-        appmcpfixture.h
-        testdocumenttool.h
-    )
-    target_link_libraries(UnitTestsAppMcpFixture PUBLIC UnitTestsAppDocumentFixture UnitTestsMcpTestClient Pdf4QtLibMcp Qt6::Network)
-    set_target_properties(UnitTestsAppMcpFixture PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
-    pdf4qt_target_precompile_headers(UnitTestsAppMcpFixture REUSE_FROM UnitTestsAppDocumentFixture)
+    if(TARGET Pdf4QtLibMcp)
+        add_library(UnitTestsAppMcpFixture OBJECT
+            appmcpfixture.cpp
+            appmcpfixture.h
+            testdocumenttool.h
+        )
+        target_link_libraries(UnitTestsAppMcpFixture PUBLIC UnitTestsAppDocumentFixture UnitTestsMcpTestClient Pdf4QtLibMcp Qt6::Network)
+        set_target_properties(UnitTestsAppMcpFixture PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
+        pdf4qt_target_precompile_headers(UnitTestsAppMcpFixture REUSE_FROM UnitTestsAppDocumentFixture)
+        set(PDF4QT_APP_MCP_TEST_LIBRARIES UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibMcp)
+    endif()
 endif()
 
 add_executable(UnitTests
@@ -138,7 +144,7 @@ add_executable(UnitTestsImageScaling
 	tst_imagescalingtest.cpp
 )
 
-target_link_libraries(UnitTestsImageScaling PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsImageScaling PRIVATE Pdf4QtLibCore Pdf4QtImageProcessing Qt6::Core Qt6::Gui Qt6::Test)
 pdf4qt_target_precompile_headers(UnitTestsImageScaling REUSE_FROM UnitTestsPchCore)
 
 set_target_properties(UnitTestsImageScaling PROPERTIES
@@ -1375,7 +1381,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         tst_appstoragetest.cpp
     )
     target_link_libraries(UnitTestsAppStorage PRIVATE Pdf4QtLibApp Qt6::Core Qt6::Test)
-    pdf4qt_target_precompile_headers(UnitTestsAppStorage REUSE_FROM UnitTestsMcpTestClient)
+    if(TARGET UnitTestsMcpTestClient)
+        pdf4qt_target_precompile_headers(UnitTestsAppStorage REUSE_FROM UnitTestsMcpTestClient)
+    endif()
     set_target_properties(UnitTestsAppStorage PROPERTIES
         WIN32_EXECUTABLE OFF
         MACOSX_BUNDLE OFF
@@ -1965,7 +1973,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_export.cpp
         apptoolpageslifetime_optimizeimages.cpp
         apptoolpageslifetime_bitonal.cpp
-        apptoolpageslifetime_audiobook.cpp
+        $<$<BOOL:${PDF4QT_ENABLE_SPEECH}>:apptoolpageslifetime_audiobook.cpp>
         apptoolpageslifetime_encryption.cpp
         apptoolpageslifetime_certificate.cpp
         apptoolpageslifetime_signature.cpp
@@ -2022,7 +2030,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppToolOwnTab
         tst_apptoolowntabtest.cpp
     )
-    target_link_libraries(UnitTestsAppToolOwnTab PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppToolOwnTab PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolOwnTab REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppToolOwnTab PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2070,7 +2078,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppOwnerPassword
         tst_appownerpasswordtest.cpp
     )
-    target_link_libraries(UnitTestsAppOwnerPassword PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::PrintSupport Qt6::Test)
+    target_link_libraries(UnitTestsAppOwnerPassword PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::PrintSupport Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppOwnerPassword REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppOwnerPassword PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2086,7 +2094,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppToolBlank
         tst_apptoolblanktest.cpp
     )
-    target_link_libraries(UnitTestsAppToolBlank PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppToolBlank PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolBlank REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppToolBlank PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2102,7 +2110,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppToolMerge
         tst_apptoolmergetest.cpp
     )
-    target_link_libraries(UnitTestsAppToolMerge PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppToolMerge PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolMerge REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppToolMerge PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2122,7 +2130,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_executable(UnitTests${PDF4QT_PAGES_TEST}
             tst_${PDF4QT_PAGES_TEST_FILE}test.cpp
         )
-        target_link_libraries(UnitTests${PDF4QT_PAGES_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_PAGES_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_PAGES_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_PAGES_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
@@ -2143,7 +2151,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             add_executable(UnitTestsAppTool${PDF4QT_TOOL_TEST}
                 tst_apptool${PDF4QT_TOOL_TEST_FILE}test.cpp
             )
-            target_link_libraries(UnitTestsAppTool${PDF4QT_TOOL_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+            target_link_libraries(UnitTestsAppTool${PDF4QT_TOOL_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
             pdf4qt_target_precompile_headers(UnitTestsAppTool${PDF4QT_TOOL_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
             set_target_properties(UnitTestsAppTool${PDF4QT_TOOL_TEST} PROPERTIES
                 WIN32_EXECUTABLE OFF
@@ -2161,7 +2169,7 @@ endif()
 # The MCP server (step 7). UnitTestsMcp: Pdf4QtLibMcp alone (QCoreApplication,
 # the fake host, the scripted client of both eras - wave 0 and package A; the
 # client is the object library UnitTestsMcpTestClient at the top of the file).
-if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+if(TARGET Pdf4QtLibMcp)
     add_executable(UnitTestsMcp
         tst_mcptest.cpp
         fakemcphost.h
@@ -2189,24 +2197,27 @@ endif()
 # section of edit.md (UnitTestsAppMcpEditPageNumbers: tst_appmcpeditpagenumberstest.cpp); Recognize Text, stage O7,
 # package MCP: the action ocr of the tool convert (UnitTestsAppMcpConvertOcr: tst_appmcpconvertocrtest.cpp)
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    foreach(PDF4QT_MCP_TEST
+    set(PDF4QT_MCP_TESTS
             AppMcp
             AppMcpEdit
             AppAi
             AppMcpContent
             AppMcpLifetime
-            AppXfa
             AppMcpEditCatalog
             AppMcpEditDocs
             AppMcpEditPageNumbers
             AppMcpConvertOcr)
+    if(NOT TARGET Pdf4QtLibMcp)
+        set(PDF4QT_MCP_TESTS "")
+    endif()
+    foreach(PDF4QT_MCP_TEST AppXfa ${PDF4QT_MCP_TESTS})
         string(TOLOWER "${PDF4QT_MCP_TEST}" PDF4QT_MCP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_MCP_TEST}
             tst_${PDF4QT_MCP_TEST_FILE}test.cpp
             testdocumenttool.h
         )
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_MCP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
-        target_link_libraries(UnitTests${PDF4QT_MCP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_MCP_TEST} PRIVATE UnitTestsAppDocumentFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         set_target_properties(UnitTests${PDF4QT_MCP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
             MACOSX_BUNDLE OFF
@@ -2218,6 +2229,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     endforeach()
     # The print of a paged XFA form (the printers of the test)
     target_link_libraries(UnitTestsAppXfa PRIVATE Qt6::PrintSupport)
+endif()
+
+if(TARGET Pdf4QtLibMcp)
     # The tool Edit Content open in the tab of the document of a request (stage E6, P61b)
     target_link_libraries(UnitTestsAppMcpEditCatalog PRIVATE UnitTestsAppToolsFixture UnitTestsAppToolShellFixture)
     # Check 9 of the lifetime victims (lifetimevictimcheck.h), as UnitTestsAppSettingsLifetime
@@ -2238,7 +2252,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         appmcppages_manage.cpp
     )
     pdf4qt_target_precompile_headers(UnitTestsAppMcpPages REUSE_FROM UnitTestsAppDocumentFixture)
-    target_link_libraries(UnitTestsAppMcpPages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppMcpPages PRIVATE UnitTestsAppDocumentFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     set_target_properties(UnitTestsAppMcpPages PROPERTIES
         WIN32_EXECUTABLE OFF
         MACOSX_BUNDLE OFF
@@ -2283,7 +2297,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         tst_appmultiinstancetest.cpp
     )
     pdf4qt_target_precompile_headers(UnitTestsAppMultiInstance REUSE_FROM UnitTestsAppDocumentFixture)
-    target_link_libraries(UnitTestsAppMultiInstance PRIVATE UnitTestsAppDocumentFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppMultiInstance PRIVATE UnitTestsAppDocumentFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    if(TARGET UnitTestsMcpTestClient)
+        target_link_libraries(UnitTestsAppMultiInstance PRIVATE UnitTestsMcpTestClient Pdf4QtLibMcp)
+    endif()
     add_dependencies(UnitTestsAppMultiInstance Pdf4QtApp)
     set_target_properties(UnitTestsAppMultiInstance PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2523,6 +2540,9 @@ set_tests_properties(UnitTestsDocumentTextIndex PROPERTIES ENVIRONMENT "QT_QPA_P
 # list of the images (R4-3); package P1 Optimize Images with Grayscale and the exports, P3 the tool
 # Black & White (its creator stays in UnitTestsBitonalDocument), P4 the text stream and Audio Book
 foreach(PDF4QT_STEP4_CORE_TEST RasterizerPool DocumentImageList DocumentToolOptimizeImages DocumentToolExport DocumentToolBitonal DocumentTextFlow DocumentToolAudioBook)
+    if(PDF4QT_STEP4_CORE_TEST STREQUAL "DocumentToolAudioBook" AND NOT PDF4QT_ENABLE_SPEECH)
+        continue()
+    endif()
     string(TOLOWER "${PDF4QT_STEP4_CORE_TEST}" PDF4QT_STEP4_CORE_TEST_FILE)
     add_executable(UnitTests${PDF4QT_STEP4_CORE_TEST}
         tst_${PDF4QT_STEP4_CORE_TEST_FILE}test.cpp
@@ -2666,10 +2686,12 @@ endif()
 
 # P4: the text of the test documents is drawn by the bundled Inter font (the offscreen platform has none)
 foreach(PDF4QT_STEP4_FONT_TEST DocumentTextFlow DocumentToolAudioBook TablePdfWriter)
-    target_compile_definitions(UnitTests${PDF4QT_STEP4_FONT_TEST} PRIVATE PDF4QT_TEST_FONT_DIRECTORY="${CMAKE_SOURCE_DIR}/Pdf4QtLibFluent/resources/fonts")
+    if(TARGET UnitTests${PDF4QT_STEP4_FONT_TEST})
+        target_compile_definitions(UnitTests${PDF4QT_STEP4_FONT_TEST} PRIVATE PDF4QT_TEST_FONT_DIRECTORY="${CMAKE_SOURCE_DIR}/Pdf4QtLibFluent/resources/fonts")
+    endif()
 endforeach()
 
-if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+if(TARGET Pdf4QtSpeech)
     # Step 4 of phase 2, package P4: the speech synthesis of Pdf4QtSpeech (the engine mock of Qt)
     add_executable(UnitTestsSpeech
         tst_speechtest.cpp
@@ -2684,7 +2706,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     )
     add_test(UnitTestsSpeech "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSpeech")
     set_tests_properties(UnitTestsSpeech PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # Scan to PDF: the service of the scanners with the fake scanner and the core
     # tool; the fake scanner is compiled into both (a test of the application has it from UnitTestsAppDocumentFixture)
     foreach(PDF4QT_SCAN_TEST Scanner DocumentToolScan)
@@ -2803,7 +2827,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppToolUnsavedWorkPages
         tst_apptoolunsavedworkpagestest.cpp
     )
-    target_link_libraries(UnitTestsAppToolUnsavedWorkPages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    target_link_libraries(UnitTestsAppToolUnsavedWorkPages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolUnsavedWorkPages REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppToolUnsavedWorkPages PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -2879,12 +2903,19 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # Step 4 of phase 2 (plan 8, R4-21), the application: the GUI of package P1 (PDF to Images and the
     # written files of the result dialog), P2 (Optimize Images, Grayscale, Extract Images), P3 (Black &
     # White), P4 (Audio Book); the MCP actions of the integration (optimize, convert)
-    foreach(PDF4QT_STEP4_APP_TEST AppToolExport AppToolOptimizeImages AppToolBitonal AppToolAudioBook AppMcpOptimize AppMcpConvert)
+    set(PDF4QT_STEP4_APP_TESTS AppToolExport AppToolOptimizeImages AppToolBitonal)
+    if(TARGET Pdf4QtSpeech)
+        list(APPEND PDF4QT_STEP4_APP_TESTS AppToolAudioBook)
+    endif()
+    if(TARGET Pdf4QtLibMcp)
+        list(APPEND PDF4QT_STEP4_APP_TESTS AppMcpOptimize AppMcpConvert)
+    endif()
+    foreach(PDF4QT_STEP4_APP_TEST IN LISTS PDF4QT_STEP4_APP_TESTS)
         string(TOLOWER "${PDF4QT_STEP4_APP_TEST}" PDF4QT_STEP4_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_STEP4_APP_TEST}
             tst_${PDF4QT_STEP4_APP_TEST_FILE}test.cpp
         )
-        target_link_libraries(UnitTests${PDF4QT_STEP4_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_STEP4_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_STEP4_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_STEP4_APP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
@@ -2906,13 +2937,18 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppCertificateDialogs
         tst_appcertificatedialogstest.cpp
     )
-    add_executable(UnitTestsAppMcpProtect
-        tst_appmcpprotecttest.cpp
-        appmcpstep5.h
-        appmcpstep6.h
-    )
+    if(TARGET Pdf4QtLibMcp)
+        add_executable(UnitTestsAppMcpProtect
+            tst_appmcpprotecttest.cpp
+            appmcpstep5.h
+            appmcpstep6.h
+        )
+    endif()
     foreach(PDF4QT_STEP5_APP_TEST AppToolEncryption AppCertificateDialogs AppMcpProtect)
-        target_link_libraries(UnitTests${PDF4QT_STEP5_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        if(NOT TARGET UnitTests${PDF4QT_STEP5_APP_TEST})
+            continue()
+        endif()
+        target_link_libraries(UnitTests${PDF4QT_STEP5_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_STEP5_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_STEP5_APP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
@@ -2931,7 +2967,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_executable(UnitTests${PDF4QT_STEP6_APP_TEST}
             tst_${PDF4QT_STEP6_APP_TEST_FILE}test.cpp
         )
-        target_link_libraries(UnitTests${PDF4QT_STEP6_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_STEP6_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_STEP6_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_STEP6_APP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
@@ -2954,11 +2990,14 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # of package P2 (Statistics, Object Inspector, Report) and of package P4 (Ink Coverage, Output Preview, Soft
     # Proofing), the MCP actions of review (AppMcpReview, the MCP package); the precompiled header of the root fixture
     foreach(PDF4QT_STEP7_APP_TEST AppToolAnalysis AppToolStatistics AppToolObjectInspector AppToolReport AppToolInkCoverage AppToolOutputPreview AppToolSoftProof AppMcpReview)
+        if(PDF4QT_STEP7_APP_TEST STREQUAL "AppMcpReview" AND NOT TARGET Pdf4QtLibMcp)
+            continue()
+        endif()
         string(TOLOWER "${PDF4QT_STEP7_APP_TEST}" PDF4QT_STEP7_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_STEP7_APP_TEST}
             tst_${PDF4QT_STEP7_APP_TEST_FILE}test.cpp
         )
-        target_link_libraries(UnitTests${PDF4QT_STEP7_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_STEP7_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_STEP7_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_STEP7_APP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF
@@ -2987,7 +3026,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_executable(UnitTests${PDF4QT_STEP7C_APP_TEST}
             tst_${PDF4QT_STEP7C_APP_TEST_FILE}test.cpp
         )
-        target_link_libraries(UnitTests${PDF4QT_STEP7C_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture UnitTestsAppMcpFixture UnitTestsMcpTestClient Pdf4QtLibApp Pdf4QtLibMcp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        target_link_libraries(UnitTests${PDF4QT_STEP7C_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture ${PDF4QT_APP_MCP_TEST_LIBRARIES} Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
         pdf4qt_target_precompile_headers(UnitTests${PDF4QT_STEP7C_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
         set_target_properties(UnitTests${PDF4QT_STEP7C_APP_TEST} PROPERTIES
             WIN32_EXECUTABLE OFF

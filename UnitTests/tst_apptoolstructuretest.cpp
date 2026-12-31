@@ -25,7 +25,9 @@
 // texts of the frames.
 
 #include "apptoolshellfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -203,7 +205,9 @@ private slots:
     void minimalWindow();
     void languageChange();
     void deletedInEachState();
+#ifndef PDF4QT_NO_MCP
     void mcpAction();
+#endif
     void screenshots();
 };
 
@@ -817,6 +821,7 @@ void AppToolStructureTest::deletedInEachState()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolStructureTest::mcpAction()
 {
     // optimize.structure for an assistant - keep is one undo step, the steps
@@ -859,6 +864,7 @@ void AppToolStructureTest::mcpAction()
     QVERIFY(result && result->isError);
     QVERIFY2(result->getFirstText().contains(QStringLiteral("save_copy")), qPrintable(result->getFirstText()));
 }
+#endif
 
 void AppToolStructureTest::screenshots()
 {

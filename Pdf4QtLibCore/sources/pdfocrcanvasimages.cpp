@@ -1,3 +1,4 @@
+// pdfocrcanvasimages.cpp | Pdf4QtLibCore/sources/pdfocrcanvasimages.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -27,6 +28,7 @@
 #include "pdfocrsession.h"
 #include "pdfocrtask.h"
 #include "pdfdocument.h"
+#include "pdfimagescaling.h"
 #include "pdfpage.h"
 
 #include <QtMath>
@@ -278,7 +280,7 @@ void PDFOCRCanvasImagesHelper::fitImage(PDFOCRCanvasImage& answer, const QSize& 
 
     const int width = qBound(1, int(std::floor(size.width() * factor)), maximumSize.width());
     const int height = qBound(1, int(std::floor(size.height() * factor)), maximumSize.height());
-    answer.image = answer.image.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    answer.image = PDFImageScaling::resize(answer.image, QSize(width, height));
     answer.pageToImage = answer.pageToImage * QTransform::fromScale(double(width) / double(size.width()), double(height) / double(size.height()));
 }
 
@@ -565,7 +567,7 @@ PDFOCRCanvasSnippet PDFOCRCanvasSnippets::cut(const PDFOCRCanvasImage& image, co
     const int height = qBound(1, int(std::floor(double(area.height()) * factor)), request.maximumSize.height());
 
     const QImage part = image.image.copy(area);
-    snippet.image = (width == area.width() && height == area.height()) ? part : part.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    snippet.image = PDFImageScaling::resize(part, QSize(width, height));
 
     // The mark: its area in the image, moved to the snippet and scaled with it
     if (!request.markRect.isEmpty())

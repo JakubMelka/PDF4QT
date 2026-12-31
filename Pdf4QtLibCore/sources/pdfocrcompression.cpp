@@ -1,3 +1,4 @@
+// pdfocrcompression.cpp | Pdf4QtLibCore/sources/pdfocrcompression.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -30,6 +31,7 @@
 #include "pdfimagecompressor.h"
 #include "pdfimageconversion.h"
 #include "pdfimageoptimizer.h"
+#include "pdfimagescaling.h"
 #include "pdfprogress.h"
 
 #include <QMutex>
@@ -670,7 +672,7 @@ void PDFOCRImageCompressor::ImageCompressionJob::processImage(const PDFImage& im
 
     // Only for the exceptional path - otherwise the image is stored and removed
     // from the images in progress in one critical section below
-    auto inProgressGuard = qScopeGuard([&]()
+    auto inProgressGuard = qScopeGuard([this, reference]()
     {
         QMutexLocker lock(&m_mutex);
         m_inProgress.erase(reference);
@@ -1244,7 +1246,8 @@ bool PDFOCRImageCompressor::isTextScan(const QImage& image)
     QImage sample = image;
     if (qMax(image.width(), image.height()) > SAMPLE_SIZE)
     {
-        sample = image.scaled(SAMPLE_SIZE, SAMPLE_SIZE, Qt::KeepAspectRatio, Qt::FastTransformation);
+        const QSize targetSize = image.size().scaled(SAMPLE_SIZE, SAMPLE_SIZE, Qt::KeepAspectRatio);
+        sample = PDFImageScaling::resize(image, targetSize.expandedTo(QSize(1, 1)));
     }
     sample = sample.convertToFormat(QImage::Format_RGB32);
 

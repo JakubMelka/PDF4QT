@@ -1220,7 +1220,6 @@ void ContentPathOperationsTest::refusals()
     const Key key = fixture.page();
     const PDFContentContainerPointer before = fixture.session()->getContainer(key);
     const PDFContentNodeReference square = fixture.node(key, Kind::Path, 0);
-    const PDFContentNodeReference other = fixture.node(key, Kind::Path, 1);
     const PDFContentNodeReference clip = fixture.node(key, Kind::Path, 2);
     const PDFContentNodeReference clipped = fixture.node(key, Kind::Path, 3);
     const PDFContentNodeReference clipping = fixture.node(key, Kind::Path, 4);

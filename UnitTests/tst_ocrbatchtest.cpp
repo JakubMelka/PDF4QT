@@ -635,7 +635,11 @@ void OCRBatchTest::catalogRowOfTheBatch()
 
     // It stands right after Recognize Text
     QCOMPARE(PDFDocumentToolCatalog::getToolIndex(u"convert.ocr-batch"), PDFDocumentToolCatalog::getToolIndex(u"convert.ocr") + 1);
+#ifndef PDF4QT_NO_SPEECH
     QCOMPARE(PDFDocumentToolCatalog::getToolCount(), 48);
+#else
+    QCOMPARE(PDFDocumentToolCatalog::getToolCount(), 47);
+#endif
 }
 
 void OCRBatchTest::batchToolIsNoRun()

@@ -43,7 +43,7 @@ Change these only when the size of the file matters. They are the same as in [Op
 | --- | --- | --- |
 | **Algorithm** | How the gray images are compressed: **Auto**, **Flate** and **RunLength** (lossless), **JPEG** (photos), **JPEG 2000** | Auto |
 | **Target DPI** | Images with a higher resolution are reduced to it; 0 keeps the resolution. At most 2400 | 0 |
-| **Resample** | How the pixels of a reduced image are computed | Bicubic |
+| **Resample** | Filter for reducing the image. Choose Automatic, Area, Bicubic or Lanczos. | Automatic |
 | **JPEG quality** | 0 to 100. A lower number makes a smaller file and more visible damage | 85 |
 | **JPEG 2000 rate** | 0 is lossless; a higher rate compresses more | 0 |
 | **PNG predictor** | Makes most images stored by Flate smaller | On |

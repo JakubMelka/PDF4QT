@@ -25,7 +25,9 @@
 // The expected values are the numbers and the texts of the frames.
 
 #include "apptoolshellfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "mergetestpdf.h"
 #include "toolpagekeystester.h"
 
@@ -34,7 +36,9 @@
 #include "pdfappdocumentsidebar.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcphost.h"
+#endif
 #include "pdfappmainwindow.h"
 #include "pdfappmanagepanels.h"
 #include "pdfappundostack.h"
@@ -63,7 +67,9 @@
 #include "pdfdocumenttoolrunner.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfexecutionpolicy.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpcall.h"
+#endif
 #include "pdfsecurityhandler.h"
 #include "pdfthememanager.h"
 #include "pdfthreadannotations.h"
@@ -435,10 +441,13 @@ private slots:
 
     void removeMarksFollowPages();
     void rotatePlanFollowsPages();
+#ifndef PDF4QT_NO_MCP
     void mcpRerunFollowsPages();
+#endif
     void pagesNeedAssemble();
     void marksSurviveWholeFileRewrite();
 
+    void gridPictureWorkerLimit();
     void gridPicturesInParallel();
     void gridPicturesLeaveQueueScrolledAway();
 
@@ -1821,6 +1830,7 @@ void AppToolPagesTest::rotatePlanFollowsPages()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolPagesTest::mcpRerunFollowsPages()
 {
     // pages.md: the document changes while the tool runs - keep runs it again on the new
@@ -1891,6 +1901,7 @@ void AppToolPagesTest::mcpRerunFollowsPages()
     QVERIFY(result->isError);
     QCOMPARE(H::pageNames(document->getDocument().data()), QStringLiteral("3 5"));
 }
+#endif
 
 void AppToolPagesTest::pagesNeedAssemble()
 {
@@ -1917,6 +1928,7 @@ void AppToolPagesTest::pagesNeedAssemble()
         }
     }
 
+#ifndef PDF4QT_NO_MCP
     pdftest::AppMcpFixture fixture;
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
     pdf::PDFAppDocumentTab* tab = fixture.open(H::writeNamedPages(fixture.path(QStringLiteral("locked.pdf")), 3, withoutAssemble));
@@ -1942,6 +1954,7 @@ void AppToolPagesTest::pagesNeedAssemble()
     QVERIFY(result);
     QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
     QCOMPARE(assembleTab->getDocument()->getDocument()->getCatalog()->getPage(0)->getPageRotation(), pdf::PageRotation::Rotate90);
+#endif
 }
 
 void AppToolPagesTest::marksSurviveWholeFileRewrite()
@@ -1995,12 +2008,27 @@ void AppToolPagesTest::marksSurviveWholeFileRewrite()
     QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Remove 3 Pages"));
 }
 
+void AppToolPagesTest::gridPictureWorkerLimit()
+{
+    using Policy = pdf::PDFExecutionPolicy;
+    constexpr auto scope = Policy::Scope::Page;
+    const int previous = Policy::getMaxThreadCount(scope);
+    auto restore = qScopeGuard([previous]() { Policy::setMaxThreadCount(Policy::Scope::Page, previous); });
+    for (int count : { 1, 2, 3, 4, 16 })
+    {
+        Policy::setMaxThreadCount(scope, count);
+        const int expected = Policy::isParallelizing(scope) ? qMin(4, count) : 1;
+        QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), expected);
+    }
+}
+
 void AppToolPagesTest::gridPicturesInParallel()
 {
     // Owner 2026-11-07: the tiles of a page grid are rendered in parallel, each picture shows
     // its page as the view draws it (the color mode of the view included)
     using H = PagesGuiHelper;
-    QVERIFY(pdf::PDFAppThumbnailScheduler::getRenderThreadCount() >= 2);
+    const int expectedWorkers = qMin(2, pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    QVERIFY(pdf::PDFAppThumbnailScheduler::getRenderThreadCount() >= expectedWorkers);
     AppToolShellFixture fixture(QSize(1440, 960));
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeHeavyPages(fixture.path(QStringLiteral("heavy.pdf")), 36, 1000));
     QVERIFY(tab);
@@ -2012,7 +2040,7 @@ void AppToolPagesTest::gridPicturesInParallel()
 
     // More pages at once (the visible tiles are many more than one), never more than the threads
     const pdf::PDFAppThumbnailScheduler* scheduler = grid->getScheduler();
-    QVERIFY(scheduler->getMaximumRenderingCount() >= 2);
+    QVERIFY(scheduler->getMaximumRenderingCount() >= expectedWorkers);
     QVERIFY(scheduler->getMaximumRenderingCount() <= pdf::PDFAppThumbnailScheduler::getRenderThreadCount());
     QVERIFY(scheduler->getMaximumPendingCount() <= pdf::PDFAppThumbnailScheduler::MAXIMUM_PENDING_PAGES);
 
@@ -2326,11 +2354,9 @@ void AppToolPagesTest::gridPicturesOfHostilePages()
 
 void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
 {
-    // The workers of the pictures are tasks of the global thread pool of Qt, which also runs
-    // the reading and the saving of the documents and the runs of the tools (QtConcurrent::run,
-    // PDFDocumentToolRunner). A worker waiting for the next page (WORKER_IDLE_TIMEOUT_MS) gives
-    // its thread to the other tasks (QThreadPool::releaseThread): with a pool as large as the
-    // workers, a task started after the last picture runs at once, not after the idle time
+    // Image workers are isolated from the general Qt pool used for document I/O.
+    QVERIFY(pdf::PDFExecutionPolicy::getThumbnailThreadPool() != QThreadPool::globalInstance());
+    QVERIFY(pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount() <= pdf::PDFAppThumbnailScheduler::MAXIMUM_RENDER_THREADS);
     using H = PagesGuiHelper;
     QThreadPool* pool = QThreadPool::globalInstance();
     const int poolThreadCount = pool->maxThreadCount();
@@ -2342,7 +2368,8 @@ void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
         pool->setMaxThreadCount(poolThreadCount);
         pdf::PDFExecutionPolicy::setMaxThreadCount(pdf::PDFExecutionPolicy::Scope::Page, pageThreadCount);
     });
-    QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), 2);
+    const int expectedWorkers = qMin(2, pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), expectedWorkers);
 
     AppToolShellFixture fixture(QSize(1440, 960));
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeHeavyPages(fixture.path(QStringLiteral("heavy.pdf")), 24, 600));
@@ -2352,9 +2379,9 @@ void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
     QVERIFY(gui);
     pdf::PDFAppToolPageGrid* grid = gui->getGrid();
     QVERIFY(H::waitForVisiblePictures(grid));
-    QCOMPARE(grid->getScheduler()->getMaximumRenderingCount(), 2);
+    QCOMPARE(grid->getScheduler()->getMaximumRenderingCount(), expectedWorkers);
 
-    // Both workers wait for the next page now: the task gets a thread at once
+    // The general pool must still accept work immediately.
     std::shared_ptr<std::atomic_bool> isRun = std::make_shared<std::atomic_bool>(false);
     QElapsedTimer timer;
     timer.start();
