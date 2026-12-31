@@ -266,9 +266,16 @@ private:
     /// Is the point of the present patch above the one that the pixel has from the same patch?
     bool isAbove(qsizetype offset, PDFReal u, PDFReal v) const;
 
+    /// Is the point of the present patch above the one that the pixel has from the same patch, when both only touch the pixel? They are different points of the pixel.
+    bool isAboveTouching(qsizetype offset, const QPointF& point, PDFReal u, PDFReal v) const;
+
     /// Returns the parameter v of the point of the surface in the center of the pixel that is near the parameters computed from a triangle. If there
     /// is none, the parameter v is returned as it is.
     PDFReal getExactV(qsizetype offset, PDFReal u, PDFReal v) const;
+
+    /// Makes one step of the Newton method from the parameters to those of the surface in the point
+    /// \returns the size of the step, it can be not a number
+    PDFReal moveParameters(const QPointF& point, PDFReal& u, PDFReal& v) const;
 
     /// Returns the values of the cubic Bernstein polynomials
     static std::array<PDFReal, 4> getWeights(PDFReal t)
@@ -738,18 +745,68 @@ PDFReal PDFRasterShadingMeshPainter::getExactV(qsizetype offset, PDFReal u, PDFR
     PDFReal exactV = v;
     for (int i = 0; i < STEP_COUNT; ++i)
     {
-        const std::array<PDFReal, 4> weightsU = getWeights(exactU);
-        const std::array<PDFReal, 4> weightsV = getWeights(exactV);
-        const QPointF error = center - getSum(weightsU, weightsV);
-        const QPointF derivativeU = getSum(getWeightDerivatives(exactU), weightsV);
-        const QPointF derivativeV = getSum(weightsU, getWeightDerivatives(exactV));
-        const PDFReal determinant = derivativeU.x() * derivativeV.y() - derivativeU.y() * derivativeV.x();
-        exactU += (error.x() * derivativeV.y() - error.y() * derivativeV.x()) / determinant;
-        exactV += (derivativeU.x() * error.y() - derivativeU.y() * error.x()) / determinant;
+        moveParameters(center, exactU, exactV);
     }
 
     // In a fold it can go to another point, or nowhere
     return std::abs(exactV - v) <= m_sameV ? exactV : v;
+}
+
+PDFReal PDFRasterShadingMeshPainter::moveParameters(const QPointF& point, PDFReal& u, PDFReal& v) const
+{
+    const std::array<PDFReal, 4> weightsU = getWeights(u);
+    const std::array<PDFReal, 4> weightsV = getWeights(v);
+    const QPointF error = point - getSum(weightsU, weightsV);
+    const QPointF derivativeU = getSum(getWeightDerivatives(u), weightsV);
+    const QPointF derivativeV = getSum(weightsU, getWeightDerivatives(v));
+    const PDFReal determinant = derivativeU.x() * derivativeV.y() - derivativeU.y() * derivativeV.x();
+    const PDFReal stepU = (error.x() * derivativeV.y() - error.y() * derivativeV.x()) / determinant;
+    const PDFReal stepV = (derivativeU.x() * error.y() - derivativeU.y() * error.x()) / determinant;
+    u += stepU;
+    v += stepV;
+    return std::hypot(stepU, stepV);
+}
+
+bool PDFRasterShadingMeshPainter::isAboveTouching(qsizetype offset, const QPointF& point, PDFReal u, PDFReal v) const
+{
+    // The parameters of the present triangle in the point, where the other ones are. A pixel is so small that mostly this decides, or shows that it is the same sheet.
+    constexpr PDFReal LINEAR_TOLERANCE = 0.25;
+    const PDFReal storedU = m_pixels.u[offset];
+    const PDFReal storedV = m_pixels.v[offset];
+    const QPointF difference = getSum(getWeights(storedU), getWeights(storedV)) - point;
+    const PDFReal differenceU = u + difference.x() * m_u.x + difference.y() * m_u.y - storedU;
+    const PDFReal differenceV = v + difference.x() * m_v.x + difference.y() * m_v.y - storedV;
+    if (std::abs(differenceV) > LINEAR_TOLERANCE * (std::abs(m_v.x) + std::abs(m_v.y)) + m_sameV)
+    {
+        return differenceV > 0.0;
+    }
+    if (std::abs(differenceU) <= LINEAR_TOLERANCE * (std::abs(m_u.x) + std::abs(m_u.y)))
+    {
+        return isAbove(offset, u, v);
+    }
+
+    // Both sheets of the surface are compared in one point, the parameters go there from the points of the pixel in which they are
+    const auto getMoved = [this, &point](PDFReal startU, PDFReal startV)
+    {
+        constexpr int STEP_COUNT = 6;
+        constexpr PDFReal PRECISION = 1.0e-8;
+        constexpr PDFReal MAXIMUM_CHANGE = 4.0;
+        std::pair<PDFReal, PDFReal> result(startU, startV);
+        const PDFReal firstStep = moveParameters(point, result.first, result.second);
+        PDFReal step = firstStep;
+        for (int i = 1; i < STEP_COUNT && step > PRECISION; ++i)
+        {
+            step = moveParameters(point, result.first, result.second);
+        }
+
+        // Near a fold it can go to the other sheet, or nowhere
+        const bool isMoved = step <= PRECISION && std::hypot(result.first - startU, result.second - startV) <= MAXIMUM_CHANGE * firstStep;
+        return isMoved ? result : std::pair(startU, startV);
+    };
+    const auto [thisU, thisV] = getMoved(u, v);
+    const auto [otherU, otherV] = getMoved(storedU, storedV);
+    constexpr PDFReal ROUNDING = 1.0e-7;
+    return std::abs(thisV - otherV) > ROUNDING ? thisV > otherV : thisU > otherU;
 }
 
 void PDFRasterShadingMeshPainter::setCenter(qsizetype offset, PDFReal u, PDFReal v)
@@ -821,15 +878,14 @@ void PDFRasterShadingMeshPainter::drawPixel(int x, int y, const std::array<Edge,
                 ++count;
             }
         }
-        const PDFReal distanceX = x + sampleX / count - m_origin.x();
-        const PDFReal distanceY = y + sampleY / count - m_origin.y();
-        const PDFReal u = m_u.getValue(distanceX, distanceY);
-        const PDFReal v = m_v.getValue(distanceX, distanceY);
+        const QPointF point(x + sampleX / count, y + sampleY / count);
+        const PDFReal u = m_u.getValue(point.x() - m_origin.x(), point.y() - m_origin.y());
+        const PDFReal v = m_v.getValue(point.x() - m_origin.x(), point.y() - m_origin.y());
 
         // An item that only touches the pixel has another number, every center is above it
         const int touchingItem = PDFRasterShadingMesh::getTouchingItem(m_item);
         const int item = m_pixels.items[offset];
-        if (item == Pixels::NOTHING || (item == touchingItem && isAbove(offset, u, v)))
+        if (item == Pixels::NOTHING || (item == touchingItem && isAboveTouching(offset, point, u, v)))
         {
             setParameters(offset, touchingItem, u, v);
         }

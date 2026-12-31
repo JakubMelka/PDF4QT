@@ -275,6 +275,8 @@ private slots:
     void foldedPatch_data();
     void foldedPatch();
     void symmetricFold();
+    void touchedFold_data();
+    void touchedFold();
     void equalV_data();
     void equalV();
     void innerPoints_data();
@@ -2296,6 +2298,41 @@ void RasterShadingTest::symmetricFold()
         return Color{ 0.5 * (sum - std::sqrt(square)), 0.5 * (sum + std::sqrt(square)), 0.0 };
     }, 0.03, 0.12);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterShadingTest::touchedFold_data()
+{
+    QTest::addColumn<double>("side");
+    QTest::addColumn<double>("skew");
+    for (const double side : { 25.7, 25.6, 25.9 })
+    {
+        for (const double skew : { 0.0, 0.17, 0.5 })
+        {
+            QTest::addRow("side %.1f, skew %.2f", side, skew) << side << skew;
+        }
+    }
+}
+
+void RasterShadingTest::touchedFold()
+{
+    // The sides u = 0 and u = 1 are one line, from which both sheets go to the right. The parameter v of both of them is the same in each point of the line, so the sheet
+    // with the larger u is above (8.7.4.5.7), also in the pixels whose center is not covered. The color is u.
+    QFETCH(double, side);
+    QFETCH(double, skew);
+    constexpr std::array<double, 4> COLUMNS = { 0.0, 220.0, 20.0, 0.0 };
+    constexpr std::array<double, 4> ROWS = { 0.0, 20.0, 120.0, 150.0 };
+    const auto getPoint = [&](int column, int row) { const double x = side + COLUMNS[size_t(column)]; return QPointF(x, 25.0 + ROWS[size_t(row)] + skew * (x - 25.0)); };
+    RasterTestMeshData mesh(-32.0, 1.0 / 128.0);
+    addPatch(mesh, getTensorPoints(getPoint), { { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 }, { 1, 1, 1 } });
+    const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
+    QVERIFY(image.errors.isEmpty());
+    for (int y = 40; y < 170; ++y)
+    {
+        // The area of the pixel to the right of the line
+        const double alpha = image.getAlpha(25, y);
+        QVERIFY2(std::abs(alpha - (26.0 - side)) < 0.05, qPrintable(QString("alpha %1 in the row %2").arg(alpha).arg(y)));
+        QVERIFY2(image.getValue(25, y, 0) > 0.5, qPrintable(QString("u = %1 in the row %2").arg(image.getValue(25, y, 0)).arg(y)));
+    }
 }
 
 void RasterShadingTest::equalV_data()
