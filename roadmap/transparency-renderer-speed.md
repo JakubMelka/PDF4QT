@@ -741,6 +741,16 @@ The other defects belong to the old renderer and are not fixed there. The new on
 
 The work of drawing the clips and shapes is counted (`PDFRasterShape::Workspace::takeWork`, `getDrawnEdgeCount`), but nothing limits it yet. A text clip is one mask with any number of glyphs, each of them is drawn in each tile it touches: 20,000 glyphs of 528 points over each other need 39 s for one tile. It can be canceled at each glyph. The budget of the page has to include this work, decided for the whole page before the drawing, never by a tile. The preparation has to ask for `maximumSize` also inside of the loop over the glyphs: 6 million different glyphs in one text clip take 1.75 GB with a limit of 1 GB.
 
+### Step 9: Small and overlapping cells of tiling patterns
+
+Proposed for the fourth wave on 2026-12-31.
+
+- **Cells much smaller than a pixel** (idea of the owner): the place of such a cell in the pixel cannot be seen, so the cell is drawn once, enlarged, and its mean color and alpha are painted as one color. The mean is of the premultiplied colors and of the alpha, gaps between the cells count as transparent. Today each cell is drawn or repeated at its place: a box of 10 with `/XStep 0.001` needs 16 s for 200 x 200 pixels, and over the limit of the elements the pattern is not painted at all. The enlarged cell also has no lines widened to the minimal width, which would make a dense pattern darker.
+- **Each direction alone:** a hatching can have a step of 0.2 pixel in one direction and of 50 pixels in the other one; then the mean is taken only in the small direction.
+- **The limit is measured**, not guessed: a pixel holds a different part of the cells at each place, so cells between about a quarter of a pixel and a pixel are not a constant color exactly. The difference between the mean and the exact area has to stay under a limit, else the cells are drawn as today.
+- **Not possible** for a cell that depends on its backdrop (a blend mode in the cell, a non-isolated content), its mean would be computed before the blending. Such patterns stay as they are and belong to the budget of the work. Cells that overlap are first painted over each other in one step of the pattern, see the next point.
+- **One step of the pattern as the unit:** the plane is divided by the steps, and each part gets all the cells that reach into it, as one group clipped once. The parts only touch, so their areas are added and no light line is left between the cells at any width of their common strip (today up to an eighth of a pixel, [rendering.md](../arch/rendering.md)). The mean of the first point is then the mean of one such part.
+
 ### Step 9: Color conversions
 
 Decided by the owner on 2026-12-29. On the finished pages of the Ghent suite the new renderer needs two to three times the time of Blend2D with one thread, on the page of the blend modes in ICC based CMYK (GWG 16.4) nine times at 1000 px. The conversion of the tiles from CMYK to RGB was the most expensive part in the first measurements.
