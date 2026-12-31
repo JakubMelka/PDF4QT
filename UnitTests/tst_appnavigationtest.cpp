@@ -1312,7 +1312,11 @@ void AppNavigationTest::routeTableRegistration()
 
     // The default table has every pattern once and all patterns are valid
     const pdf::PDFAppRouteTable defaultTable = pdf::PDFAppRouteTable::createDefault();
+#ifdef PDF4QT_NO_MCP
+    QCOMPARE(defaultTable.getEntries().size(), size_t(23));
+#else
     QCOMPARE(defaultTable.getEntries().size(), size_t(24));
+#endif
 }
 
 void AppNavigationTest::routeDescriptions()

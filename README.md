@@ -127,10 +127,15 @@ make -f Makefile.msys2 JOBS=4
 make -f Makefile.msys2 install
 ```
 
-By default, the makefile builds `PDF4QT.exe` and its translations. It skips OCR, so CMake
-does not look for Tesseract or OpenMP. The app retains its scanner interface without a
-hardware backend. Standard Qt printing stays available. Extra programs, tests, the Windows
+By default, the makefile builds `PDF4QT.exe` and its translations without OCR, hardware
+scanning, speech or the MCP server. It skips Tesseract, OpenMP, Qt TextToSpeech and Qt
+Multimedia discovery. Standard printing and document search remain available. The application
+retains its scanner interface without a hardware backend. Extra programs, tests, the Windows
 printer properties dialog and AsmJit are opt-in.
+
+To switch an existing build to these defaults, run `make -f Makefile.msys2 JOBS=4` again.
+Use `make -f Makefile.msys2 deploy` to stage a fresh runtime in `build/ucrt64/dist`.
+An older install directory can still contain files from previously enabled features.
 
 `packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC, Qt6,
 Clipper2, the image codecs and color management libraries, OpenSSL and SQLite.
@@ -154,6 +159,8 @@ Use the same options for dependency installation, builds and packaging.
 | --- | --- |
 | `OCR=ON` | Adds Tesseract and Leptonica. CMake checks for C++ OpenMP only if the Tesseract target declares it. |
 | `SCANNER=ON` | Probes the Windows SDK for WIA 2.0 transfer interfaces and WRL. Add `CMAKE_ARGS=-DPDF4QT_SCANNER_REQUIRED=ON` to require them. |
+| `SPEECH=ON` | Adds `qt6-speech` and `qt6-multimedia` for Read Aloud, speech settings and Create Audio Book. Includes the speech and multimedia runtime plugins. |
+| `MCP=ON` | Enables the MCP server, the AI page and its commands. Uses the Qt Network module already required by the application. |
 | `EXTRAS=ON` | Builds and packages `PdfTool.exe` alongside the app and enables the gallery, JBIG2 viewer and generators as separate build targets. |
 | `JIT=ON` | Embeds AsmJit in Blend2D to accelerate rendering. |
 | `PRINTER_PROPERTIES=ON` | Enables the Windows driver settings dialog if Qt's private PrintSupport headers are available. |
@@ -175,7 +182,7 @@ make -f Makefile.msys2 verify-deploy
 The `deploy` target stages `PDF4QT.exe`, its libraries, translations and notices in
 `build/ucrt64/dist`. It adds `PdfTool.exe` and OCR data when enabled. It runs the
 selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
-adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
+adds runtime plugins for images, SVG icons, network access and TLS. It follows normal, delay-loaded
 and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
 It includes the OpenSSL legacy provider needed to read older PKCS#12 files. When the Qt OpenSSL
 plugin is installed, deployment checks its DLL imports and those of the provider for a matching
@@ -199,8 +206,10 @@ to the target prefix and the host Qt installation.
 ```bash
 cmake -S . -B build-cross-ucrt64 -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
   -DPDF4QT_UCRT64_ROOT=/opt/msys64/ucrt64 -DQT_HOST_PATH=/opt/qt-host \
-  -DCMAKE_BUILD_TYPE=Release -DPDF4QT_ENABLE_OCR=OFF
-cmake --build build-cross-ucrt64 --target Pdf4QtApp PdfTool
+  -DCMAKE_BUILD_TYPE=Release -DPDF4QT_ENABLE_OCR=OFF -DPDF4QT_ENABLE_SCANNER=OFF \
+  -DPDF4QT_ENABLE_SPEECH=OFF -DPDF4QT_ENABLE_MCP=OFF -DPDF4QT_ENABLE_PRINTER_PROPERTIES=OFF \
+  -DPDF4QT_BUILD_TESTS=OFF -DPDF4QT_BUILD_EXTRAS=OFF
+cmake --build build-cross-ucrt64 --target Pdf4QtApp release_translations
 ```
 
 The toolchain looks up programs on the host and libraries, headers and package configurations in the target prefix.
@@ -267,6 +276,8 @@ directory, after the installation; it needs WiX Toolset 3.14 and Python).
 | `PDF4QT_INSTALL_QT_DEPENDENCIES`       | Any      |Install Qt dependent libraries into installation directory|
 | `VCPKG_OVERLAY_PORTS`                  | Linux    |Set it to prevent crashes with incompatible libpng library|
 | `PDF4QT_ENABLE_OCR`                    | Any      |Build the OCR feature (Tesseract engine), ON by default   |
+| `PDF4QT_ENABLE_SPEECH`                 | Any      |Build speech and Read Aloud, OFF by default on UCRT64     |
+| `PDF4QT_ENABLE_MCP`                    | Any      |Build the MCP server and AI page, OFF by default on UCRT64|
  
 Following important variables should be set or checked before any attempt to compile this project:
 
