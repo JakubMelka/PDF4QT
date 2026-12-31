@@ -240,7 +240,11 @@ void PDFAppThumbnailsModel::setPicture(int pageIndex, const QPixmap& pixmap)
         return;
     }
 
-    QPixmapCache::insert(getKey(pageIndex), pixmap);
+    if (!QPixmapCache::insert(getKey(pageIndex), pixmap))
+    {
+        // A repaint after cache rejection would immediately request the same image.
+        return;
+    }
     const QModelIndex row = index(pageIndex);
     Q_EMIT dataChanged(row, row, { PDFComponentRoles::PixmapRole });
 }
@@ -711,7 +715,8 @@ public:
 
     void operator()()
     {
-        m_job->run(m_job);
+        auto job = std::move(m_job);
+        job->run(job);
     }
 
 private:
@@ -752,7 +757,8 @@ int PDFAppThumbnailScheduler::getRenderThreadCount()
     {
         return 1;
     }
-    return qBound(1, PDFExecutionPolicy::getMaxThreadCount(PDFExecutionPolicy::Scope::Page), MAXIMUM_RENDER_THREADS);
+    const int poolLimit = qMin(MAXIMUM_RENDER_THREADS, PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    return qBound(1, PDFExecutionPolicy::getMaxThreadCount(PDFExecutionPolicy::Scope::Page), poolLimit);
 }
 
 void PDFAppThumbnailScheduler::setProxy(PDFDrawWidgetProxy* proxy)
@@ -916,6 +922,11 @@ void PDFAppThumbnailScheduler::process()
     const QSize pictureSize = m_model->getPictureSize();
     const int pixelSize = qBound(1, int(std::ceil(qMax(pictureSize.width(), pictureSize.height()) * devicePixelRatio)), 4096);
 
+    // Account for completed 32-bit images awaiting delivery while the GUI is
+    // busy. At the largest supported size one thumbnail alone costs 64 MiB.
+    constexpr qint64 resultBudget = 64LL * 1024 * 1024;
+    const int pendingLimit = qBound(1, int(resultBudget / (4LL * pixelSize * pixelSize)), MAXIMUM_PENDING_PAGES);
+
     // The requested pages, which are still visible, stay in the queue; the others are canceled
     // (also a page, which a worker renders now: it stops at its next check)
     std::set<int> keptPages;
@@ -954,7 +965,7 @@ void PDFAppThumbnailScheduler::process()
             continue;
         }
 
-        if (requested == m_requested.end() && int(m_requested.size()) >= MAXIMUM_PENDING_PAGES)
+        if (requested == m_requested.end() && int(m_requested.size()) >= pendingLimit)
         {
             // It waits for the next pass (a result makes room)
             ++it;
@@ -1002,7 +1013,7 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
     PDFThreadAnnotations::forget(job.get());
 
     // A job of an older document or of older settings
-    if (job != m_job)
+    if (job != m_job || PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
@@ -1029,7 +1040,7 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
 
         // The model repaints the row (its views only); a retired scheduler starts no more jobs
         m_model->setPicture(page.pageIndex, QPixmap::fromImage(std::move(page.image)));
-        if (!self || PDFDeferredDeletion::isRetired(this))
+        if (!self || PDFDeferredDeletion::isRetired(this) || job != m_job)
         {
             return;
         }

@@ -2015,7 +2015,8 @@ void AppToolPagesTest::gridPicturesInParallel()
     // Owner 2026-11-07: the tiles of a page grid are rendered in parallel, each picture shows
     // its page as the view draws it (the color mode of the view included)
     using H = PagesGuiHelper;
-    QVERIFY(pdf::PDFAppThumbnailScheduler::getRenderThreadCount() >= 2);
+    const int expectedWorkers = qMin(2, pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    QVERIFY(pdf::PDFAppThumbnailScheduler::getRenderThreadCount() >= expectedWorkers);
     AppToolShellFixture fixture(QSize(1440, 960));
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeHeavyPages(fixture.path(QStringLiteral("heavy.pdf")), 36, 1000));
     QVERIFY(tab);
@@ -2027,7 +2028,7 @@ void AppToolPagesTest::gridPicturesInParallel()
 
     // More pages at once (the visible tiles are many more than one), never more than the threads
     const pdf::PDFAppThumbnailScheduler* scheduler = grid->getScheduler();
-    QVERIFY(scheduler->getMaximumRenderingCount() >= 2);
+    QVERIFY(scheduler->getMaximumRenderingCount() >= expectedWorkers);
     QVERIFY(scheduler->getMaximumRenderingCount() <= pdf::PDFAppThumbnailScheduler::getRenderThreadCount());
     QVERIFY(scheduler->getMaximumPendingCount() <= pdf::PDFAppThumbnailScheduler::MAXIMUM_PENDING_PAGES);
 
@@ -2355,7 +2356,8 @@ void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
         pool->setMaxThreadCount(poolThreadCount);
         pdf::PDFExecutionPolicy::setMaxThreadCount(pdf::PDFExecutionPolicy::Scope::Page, pageThreadCount);
     });
-    QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), 2);
+    const int expectedWorkers = qMin(2, pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount());
+    QCOMPARE(pdf::PDFAppThumbnailScheduler::getRenderThreadCount(), expectedWorkers);
 
     AppToolShellFixture fixture(QSize(1440, 960));
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeHeavyPages(fixture.path(QStringLiteral("heavy.pdf")), 24, 600));
@@ -2365,7 +2367,7 @@ void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
     QVERIFY(gui);
     pdf::PDFAppToolPageGrid* grid = gui->getGrid();
     QVERIFY(H::waitForVisiblePictures(grid));
-    QCOMPARE(grid->getScheduler()->getMaximumRenderingCount(), 2);
+    QCOMPARE(grid->getScheduler()->getMaximumRenderingCount(), expectedWorkers);
 
     // The general pool must still accept work immediately.
     std::shared_ptr<std::atomic_bool> isRun = std::make_shared<std::atomic_bool>(false);
