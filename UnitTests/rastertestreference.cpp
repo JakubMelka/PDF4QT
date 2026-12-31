@@ -938,6 +938,11 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeAreas(cons
             value = sum.alpha > 0.0 ? value / sum.alpha : 0.0;
         }
     }
+
+    // Areas with a narrow common strip can be more than the pixel
+    const double divisor = std::max(sum.shape, 1.0);
+    sum.shape /= divisor;
+    sum.alpha /= divisor;
     return sum;
 }
 

@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <optional>
 
 namespace pdf
@@ -525,6 +526,22 @@ void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, 
     {
         const size_t component = size_t(std::countr_zero(remaining));
         addPlane(target.colors[component], source.colors[component]);
+    }
+}
+
+void PDFTileRenderer::limitPlanes(GroupPlanes& planes, const QRect& pixels) const
+{
+    const Region region = getRegion(pixels, planes.area);
+    float* divisor = getRow(RowMix);
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        m_kernel.clamp(divisor, (planes.shape ? planes.shape : planes.alpha) + offset, 1.0f, std::numeric_limits<float>::max(), region.count);
+        for (Mask remaining = planes.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            m_kernel.unpremultiplyBy(planes.colors[size_t(std::countr_zero(remaining))] + offset, divisor, region.count);
+        }
+        m_kernel.unpremultiplyBy(planes.alpha + offset, divisor, region.count);
     }
 }
 
