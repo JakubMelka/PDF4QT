@@ -650,6 +650,8 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         [](const Data& d, int i) { return double(d.mask[0][i]) * d.constant[0] + double(d.mask[1][i]) * d.constant[1]; });
     add("unpremultiply", [](const Table& t, Data& d) { t.unpremultiply(d.target[0].data(), d.backdrop[1].data(), d.alpha.data(), d.count); },
         [](const Data& d, int i) { return d.alpha[i] > 0.0f ? double(d.backdrop[1][i]) / d.alpha[i] : 0.0; });
+    add("unpremultiplyBy", [](const Table& t, Data& d) { t.unpremultiplyBy(d.target[0].data(), d.alpha.data(), d.count); },
+        [](const Data& d, int i) { return d.alpha[i] > 0.0f ? double(d.backdrop[0][i]) / d.alpha[i] : 0.0; });
 
     // Blend modes
     static const char* const PLANE_NAMES[] = { "Additive", "Tint" };
@@ -1045,7 +1047,7 @@ void GraphicsKernelTest::closeValuesAreFinite()
         TestData data(256, TestValues::Close, seed);
         for (const TestKernel& kernel : kernels)
         {
-            const bool isColor = kernel.name.starts_with("blend") || kernel.name == "unpremultiply";
+            const bool isColor = kernel.name.starts_with("blend") || kernel.name.starts_with("unpremultiply");
             data.resetTargets();
             kernel.run(*table, data);
             for (int i = 0; i < data.count; ++i)
@@ -1335,6 +1337,25 @@ void GraphicsKernelTest::smallDivisors()
     table->fill(backdrop.data(), -0.1f, 16);
     table->unpremultiply(result.data(), backdrop.data(), alpha.data(), 16);
     QVERIFY(result[15] == 0.0f);
+
+    // A row divided in its place has the same bits, on both sides of the limits too
+    std::mt19937 generator(7);
+    const TestRow<float> divisors(256);
+    const TestRow<float> values(256);
+    const TestTarget<float> divided(256);
+    const TestTarget<float> dividedInPlace(256);
+    for (int repetition = 0; repetition < 100; ++repetition)
+    {
+        for (int i = 0; i < 256; ++i)
+        {
+            divisors[i] = std::ldexp(float(generator() >> 8), -24 - int(generator() % 24));
+            values[i] = divisors[i] * (float(generator() >> 8) / 8388608.0f - 0.5f);
+            dividedInPlace[i] = values[i];
+        }
+        table->unpremultiply(divided.data(), values.data(), divisors.data(), 256);
+        table->unpremultiplyBy(dividedInPlace.data(), divisors.data(), 256);
+        QCOMPARE(std::memcmp(divided.data(), dividedInPlace.data(), 256 * sizeof(float)), 0);
+    }
 }
 
 void GraphicsKernelTest::unions_data()
@@ -2004,17 +2025,21 @@ void GraphicsKernelTest::brokenRules_data()
 
 void GraphicsKernelTest::brokenRules()
 {
-#if defined(NDEBUG)
-    QSKIP("The rules are checked only by the debug build of the library");
-#else
+    // The scalar set checks the rules in every build, the chosen one in a debug build
     QFETCH(QString, rule);
     QFETCH(bool, isBroken);
 
-    QObject parent;
-    QProcess* process = runItself(&parent, "--break-rule=" + rule, QString());
-    QCOMPARE(process->exitStatus() != QProcess::NormalExit || process->exitCode() != 0, isBroken);
-    QCOMPARE(process->readAllStandardError().contains("Pdf4QtGraphicsKernel: "), isBroken);
+    QStringList sets = { "scalar" };
+#if !defined(NDEBUG)
+    sets << QString();
 #endif
+    for (const QString& set : sets)
+    {
+        QObject parent;
+        QProcess* process = runItself(&parent, "--break-rule=" + rule, set);
+        QCOMPARE(process->exitStatus() != QProcess::NormalExit || process->exitCode() != 0, isBroken);
+        QCOMPARE(process->readAllStandardError().contains("Pdf4QtGraphicsKernel: "), isBroken);
+    }
 }
 
 void GraphicsKernelTest::memory()

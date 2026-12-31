@@ -646,6 +646,7 @@ add_library(UnitTestsRasterTestBase OBJECT
     rastertestpages.h
     rastertestreference.cpp
     rastertestreference.h
+    rastertestrow.h
     rastertestscene.cpp
     rastertestscene.h
     rastertesttree.cpp

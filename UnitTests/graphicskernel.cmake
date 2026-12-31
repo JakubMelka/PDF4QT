@@ -53,6 +53,13 @@ if(TARGET Pdf4QtLibCore)
         QT_EXCLUDE_FROM_TRANSLATION ON
     )
     add_test(NAME UnitTestsGraphicsKernelAccess COMMAND UnitTestsGraphicsKernelAccess)
+
+    # The tests of the renderer once more with the scalar kernels, which check the rules of the rows (pdfgraphicskernel.h) in every
+    # build: a kernel called with a written row that overlaps another one, or with a row that is not aligned, ends the program
+    foreach(PDF4QT_SCALAR_TEST IN ITEMS Compositor DecodedImage DefaultColorSpaces RasterClip RasterColor RasterCoverage RasterImage RasterPattern RasterShading RasterSink RasterSoftMask TileRenderer)
+        add_test(NAME UnitTests${PDF4QT_SCALAR_TEST}ScalarKernels COMMAND UnitTests${PDF4QT_SCALAR_TEST})
+        set_tests_properties(UnitTests${PDF4QT_SCALAR_TEST}ScalarKernels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PDF4QT_GRAPHICS_KERNEL=scalar")
+    endforeach()
 endif()
 
 # The gate of the machine code of the library (packed instructions, no mixing of the instruction sets, no link-time

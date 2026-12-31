@@ -26,6 +26,7 @@
 #include <QtTest>
 
 #include "rastertestpages.h"
+#include "rastertestrow.h"
 
 #include "pdfcatalog.h"
 #include "pdfcms.h"
@@ -531,12 +532,12 @@ private:
     static constexpr int SOURCE_ROWS = 64;
 
     /// Returns the shape and the colors of the rows of a source in RGB
-    static std::vector<float> getSourceRows(const Page& page, int sourceIndex, const QPointF& offset, const QPoint& corner)
+    static RasterTestRow getSourceRows(const Page& page, int sourceIndex, const QPointF& offset, const QPoint& corner)
     {
         constexpr size_t PIXEL_COUNT = size_t(SOURCE_ROWS) * size_t(SOURCE_ROWS);
         pdf::PDFRasterFloatSink sink(*page.drawList);
         pdf::PDFTileRenderer renderer(*page.drawList, sink);
-        std::vector<float> values(4 * PIXEL_COUNT);
+        RasterTestRow values(4 * PIXEL_COUNT);
         std::array<float*, pdf::PDFRasterComponents::MAXIMUM> colors = { values.data() + PIXEL_COUNT, values.data() + 2 * PIXEL_COUNT, values.data() + 3 * PIXEL_COUNT };
         pdf::PDFRasterSource::Rows rows;
         rows.shape = values.data();
@@ -2068,7 +2069,7 @@ void RasterShadingTest::itemsOfMoreTiles()
         addTriangle(corner.x(), corner.y(), 10, { 1, 0, 0 });
     }
     const Page page(writeMesh("/ShadingType 4 /ColorSpace /DeviceRGB", mesh, 3), QSize(200, 200), 64);
-    const std::vector<float> values = getSourceRows(page, 0, QPointF(), QPoint(96, 96));
+    const RasterTestRow values = getSourceRows(page, 0, QPointF(), QPoint(96, 96));
 
     // The planes have the complements of the components
     const auto getRed = [&values](int x, int y) { return 1.0f - values[size_t(SOURCE_ROWS * SOURCE_ROWS + (y - 96) * SOURCE_ROWS + x - 96)]; };
@@ -2094,7 +2095,7 @@ void RasterShadingTest::movedOverTile()
         mesh.addPoint(isRight ? point : QPointF(point.y(), 200.0 - point.x())).addColor({ 1.0, 0.0, 0.0 });
     }
     const Page page(writeMesh("/ShadingType 5 /VerticesPerRow 2 /ColorSpace /DeviceRGB", mesh, 3, false), QSize(200, 200), 64);
-    const std::vector<float> values = getSourceRows(page, 0, offset, isRight ? QPoint(64, 128) : QPoint(0, 64));
+    const RasterTestRow values = getSourceRows(page, 0, offset, isRight ? QPoint(64, 128) : QPoint(0, 64));
 
     // 63.9 + 0.25 = 64.15 in the first column, or in the first row
     const size_t pixel = isRight ? 64 * 30 : 30;
@@ -2978,9 +2979,9 @@ void RasterShadingTest::movedSource()
         QVERIFY(page.drawList->getSource(0).isMovable());
 
         constexpr int COUNT = SOURCE_ROWS;
-        const std::vector<float> values = getSourceRows(page, 0, offset, QPoint(64, 64));
-        const std::vector<float> expected = getSourceRows(moved, 0, QPointF(), QPoint(64, 64));
-        const std::vector<float> original = getSourceRows(page, 0, QPointF(), QPoint(64, 64));
+        const RasterTestRow values = getSourceRows(page, 0, offset, QPoint(64, 64));
+        const RasterTestRow expected = getSourceRows(moved, 0, QPointF(), QPoint(64, 64));
+        const RasterTestRow original = getSourceRows(page, 0, QPointF(), QPoint(64, 64));
         int differenceCount = 0;
         bool isMoved = false;
         for (size_t i = 0; i < values.size(); ++i)
@@ -3030,7 +3031,7 @@ void RasterShadingTest::memoryOfSources()
         pdf::PDFTileRenderer renderer(*page.drawList, sink);
         pdf::PDFGraphicsKernelMemory& memory = renderer.getMemory();
         constexpr size_t COUNT = 256;
-        std::vector<float> planes((3 + 1) * COUNT * COUNT);
+        RasterTestRow planes((3 + 1) * COUNT * COUNT);
         std::array<float*, pdf::PDFRasterComponents::MAXIMUM> colors = { planes.data(), planes.data() + COUNT * COUNT, planes.data() + 2 * COUNT * COUNT };
         pdf::PDFRasterSource::Rows rows;
         rows.shape = source.hasShape() ? planes.data() + 3 * COUNT * COUNT : nullptr;

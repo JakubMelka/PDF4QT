@@ -30,7 +30,7 @@
 // every instruction set and the linker would keep one copy for all of them. The gate is
 // UnitTests/graphics_kernel_code.py.
 //
-// Rules of all functions of the table, checked by the debug builds:
+// Rules of all functions of the table, checked by the debug builds and by the scalar set of every build:
 //
 // - Every row starts at a multiple of 64 bytes, the number of the pixels is a multiple of 16
 //   (PDFGraphicsKernelMemory). Exceptions are named at the function.
@@ -208,6 +208,10 @@ struct PDFGraphicsKernelTable
     /// unpremultiply(overConstant(c', alpha, -m), alpha).
     void (*unpremultiply)(float* target, const float* source, const float* alpha, int count);
 
+    /// target = target / max(alpha, 0.000001) limited to 0 ... 1, the bits of \p unpremultiply. A coverage cut by the box of its cell to its
+    /// share of the box.
+    void (*unpremultiplyBy)(float* target, const float* alpha, int count);
+
     using BlendFunction = void (*)(float* result, const float* backdrop, const float* backdropAlpha, const float* source, int count);
     using BlendConstantFunction = void (*)(float* result, const float* backdrop, const float* backdropAlpha, float source, int count);
 
@@ -364,8 +368,17 @@ private:
     /// Built sets, which this processor has, a bit (1 << set) for each
     static unsigned int getSupportedSets();
 
-    /// A broken rule of a kernel in a debug build: writes the message and ends the program
-    [[noreturn]] static void reportBrokenRule(const char* message);
+    /// Rules of the rows, \sa reportBrokenRule
+    enum class Rule
+    {
+        PixelCount,
+        Alignment,
+        Overlap
+    };
+
+    /// A broken rule of a kernel, where the rules are checked: writes a message and ends the program. The message is not a parameter,
+    /// because the object of a set may not have the text (\sa UnitTests/graphics_kernel_code.py).
+    [[noreturn]] static void reportBrokenRule(Rule rule);
 
     // Defined in pdfgraphicskernel_impl.cpp, each in the object of its set
     static const PDFGraphicsKernelTable* getTableScalar();

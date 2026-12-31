@@ -306,7 +306,7 @@ PDFRasterInkSink::PDFRasterInkSink(const PDFRasterDrawList& drawList, PDFColorSp
     m_intent(drawList.getPageIntent()),
     m_size(drawList.getSize()),
     m_tileSize(drawList.getTileSize()),
-    m_columns((m_size.width() + m_tileSize - 1) / m_tileSize),
+    m_columns(drawList.isValid() ? (m_size.width() + m_tileSize - 1) / m_tileSize : 0),
     m_tiles(size_t(drawList.getTileCount()))
 {
 
