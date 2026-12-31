@@ -32,6 +32,8 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --out DIR        results, copies of the sources and programs (default <tree>/mutation)
     --jobs N         workers, each has one process at a time (default 8), of the lowest priority
     --sample N       only N mutations of each source, chosen by --seed (default 1)
+    --share N        only one of N mutations, which are not in mutation_known.txt, and at least one of each function. The keys and --seed
+                     choose them, not the results, so it is the same share in each run
     --base COMMIT    only the lines changed since the commit
     --lines A-B      only these lines of the source (one source without its header)
     --functions A,B  only the member functions with these names (one source without its header); --functions=-A all but this one
@@ -790,6 +792,12 @@ class Source:
             fingerprint = get_hash(token.text for token in self.tokens[first:last + 1])
             self.units[first] = Unit(first, scope, name, frozenset(self.text_of(other) for other in range(first, last + 1) if self.tokens[other].kind == 'name' and self.text_of(other + 1) != '::'), fingerprint)
         return self.units[first]
+
+    def get_function_name(self, begin):
+        """The name with its class and place, or nothing for a declaration out of the functions"""
+        index = bisect.bisect_right(self.token_begins, begin) - 1
+        first = next((first for first, brace in self.functions if first <= index <= self.partner.get(brace, brace)), None)
+        return '{}:{}'.format(self.get_unit(begin).name, first) if first is not None else ''
 
     def get_switched(self, mutation):
         """(first token, brace, is a function): the function with the mutation, or the value of a variable or of a member; None = a compile time
@@ -2489,6 +2497,20 @@ def needs_run(record, function, tests, is_known, repeated):
     return record['result'] == 'quick' or record.get('function') != function or not is_known and is_old(record, function, tests)
 
 
+def get_share(items, share, seed):
+    """The keys of one of so many of the items (key, name of the function or nothing), at least one of each function"""
+    numbers = {key: int(hashlib.sha256('{}:{}'.format(seed, key).encode()).hexdigest()[:12], 16) for key, _ in items}
+    chosen = {key for key, number in numbers.items() if number % share == 0}
+    functions = collections.defaultdict(list)
+    for key, function in items:
+        if function:
+            functions[function].append(key)
+    for keys in functions.values():
+        if not chosen.intersection(keys):
+            chosen.add(min(keys, key=lambda key: (numbers[key] // share, key)))
+    return chosen
+
+
 def read_known(path):
     known = {}
     if os.path.isfile(path):
@@ -2907,6 +2929,15 @@ def self_test(tree):
     check('grouped', needs_run(get_record('survived', group=3), 'f', 't', False, ['grouped']), True)
     check('not grouped', needs_run(get_record('survived'), 'f', 't', False, ['grouped']), False)
 
+    # A share does not depend on the order, the keys of a larger one contain it, and each function has a mutation
+    items = [('{:012x}'.format(37 * index), 'f{}'.format(index // 100) if index < 1000 else 'g{}'.format(index) if index < 1003 else '') for index in range(4000)]
+    share = get_share(items, 4, 5)
+    check('a share', 850 < len(share) < 1150, True)
+    check('the order', get_share(items[::-1], 4, 5), share)
+    check('a part of a share', get_share(items, 8, 5) - {key for key, function in items if function.startswith('g')} <= share, True)
+    check('another seed', get_share(items, 4, 6) == share, False)
+    check('each function', {function for key, function in items if key in share} >= {function for _, function in items if function}, True)
+
     source = Source('test.cpp', None, SELF_TEST_SOURCE)
     mutations = source.get_mutations()
     by_text = {(source.get_unit(mutation.begin).name, source.describe(mutation)): mutation for mutation in mutations}
@@ -2959,6 +2990,7 @@ def main():
     parser.add_argument('--out')
     parser.add_argument('--jobs', type=int, default=8)
     parser.add_argument('--sample', type=int)
+    parser.add_argument('--share', type=int)
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--base')
     parser.add_argument('--lines')
@@ -3031,6 +3063,12 @@ def main():
                 lines = get_function_lines(source, names) if source is run.sources[0] else ()
                 mutations = [mutation for mutation in mutations if mutation.line not in left_out and (mutation.line in lines or not names)]
             selected += mutations
+        if arguments.share:
+            texts = {source.name: source for source in run.sources}
+            left = [mutation for mutation in selected if mutation.key not in known]
+            chosen = get_share([(mutation.key, texts[mutation.file].get_function_name(mutation.begin)) for mutation in left], arguments.share, arguments.seed)
+            print('{}: a share of 1/{} with the seed {}: {} of {} places, {} judged before are left out'.format(name, arguments.share, arguments.seed, len(chosen), len(left), len(selected) - len(left)))
+            selected = [mutation for mutation in left if mutation.key in chosen]
         # A part of a random order is a sample, and the tests learn from all places of the source
         random.Random('{}{}'.format(arguments.seed, stem)).shuffle(selected)
         if arguments.sample:
