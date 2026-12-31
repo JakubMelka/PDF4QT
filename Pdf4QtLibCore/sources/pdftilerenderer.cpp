@@ -25,6 +25,7 @@
 #include "pdfgraphicskernelaccess.h"
 #include "pdfgraphicskernelmemory.h"
 #include "pdfoperationcontrol.h"
+#include "pdfrasterimage.h"
 #include "pdfrastersink.h"
 #include "pdfdbgheap.h"
 
@@ -911,7 +912,9 @@ bool PDFTileRenderer::getCoverage(int shape, const Region& region, float*& data)
     plane.data = data + region.offset;
     plane.rowLength = m_rowLength;
     plane.area = region.area;
-    const PDFRasterFill fill = m_drawList.getShape(shape).getCoverage(plane, m_offset, *m_workspace);
+    const PDFRasterImageArea* imageArea = m_drawList.getImageArea(shape);
+    const PDFRasterFill fill = imageArea ? PDFRasterShape::createRectangle(PDFRasterImageFactory::getPaintedArea(*imageArea, m_offset), region.area).getCoverage(plane, *m_workspace)
+                                         : m_drawList.getShape(shape).getCoverage(plane, m_offset, *m_workspace);
     if (fill == PDFRasterFill::Empty)
     {
         return false;
@@ -920,8 +923,9 @@ bool PDFTileRenderer::getCoverage(int shape, const Region& region, float*& data)
     {
         data = nullptr;
     }
-    else
+    else if (!imageArea || imageArea->cell)
     {
+        // An image in a turned box is not cut by it. It has whole pixels, so it has all of their parts inside of the box.
         divideByBox(data, region);
     }
     return true;

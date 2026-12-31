@@ -260,7 +260,7 @@ void PDFImageAxis::updateFilter(PDFImageFilter& filter, int first) const
             constexpr double MINIMUM_LENGTH = 1e-9;
             if (m_mode == Mode::Nearest || right - left < MINIMUM_LENGTH)
             {
-                start[i] = int(std::clamp(std::floor(middle), 0.0, lastSample));
+                start[i] = int(std::clamp(std::floor(middle + SIDE_TOLERANCE), 0.0, lastSample));
             }
             else
             {

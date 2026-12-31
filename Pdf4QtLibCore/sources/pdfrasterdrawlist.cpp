@@ -268,6 +268,9 @@ private:
 
     /// Area of the clip, if it is a rectangle parallel to the axes
     const std::optional<QRectF>& getClipBox(int clip);
+
+    /// Adds an image, or joined images, of a nested list. Its sides are rounded in the drawing, so it can be moved.
+    void addMovedImage(const PDFRasterItem& item, PDFRasterImageArea&& area, int clip, const Strips& strips, const Context& context, Nodes& nodes);
     void addGroup(const PDFRasterItem& item, const Context& context, Nodes& nodes);
     Nodes createChildren(const PDFRasterGroup& group, const Context& context);
 
@@ -1178,8 +1181,14 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, const Context
 
     // The area of the image is a shape as any other, only its sides are rounded
     int clip = createNode(item, context).clips[0];
-    const std::optional<QRectF> cellBox = m_list.m_clips->getBox();
-    PDFRasterShape shape = PDFRasterImageFactory::createShape(item.matrix * m_settings.toDevice, m_page, *m_list.m_clips, clip, cellBox);
+    const QTransform toDevice = item.matrix * m_settings.toDevice;
+    if (const std::optional<QRectF> box = m_boxClip != 0 ? PDFRasterImageFactory::getParallelBox(toDevice) : std::nullopt)
+    {
+        const std::optional<QRectF> clipBox = clip != 0 ? m_list.m_clips->getRectangle(clip) : std::nullopt;
+        addMovedImage(item, PDFRasterImageFactory::createArea(clipBox ? box->intersected(*clipBox) : *box), clipBox ? 0 : clip, Strips(), context, nodes);
+        return;
+    }
+    PDFRasterShape shape = PDFRasterImageFactory::createShape(toDevice, m_page, *m_list.m_clips, clip);
     addImage(item, std::move(shape), clip, Strips(), context, nodes);
 }
 
@@ -1205,6 +1214,20 @@ void PDFRasterDrawListBuilder::addImage(const PDFRasterItem& item, PDFRasterShap
     node.isCover = shape.isRectangle();
     addPart(addShape(std::move(shape)), -1, node);
     addObject(std::move(node), context, nodes);
+}
+
+void PDFRasterDrawListBuilder::addMovedImage(const PDFRasterItem& item, PDFRasterImageArea&& area, int clip, const Strips& strips, const Context& context, Nodes& nodes)
+{
+    // All the pixels that the image can touch at any place are those touched by its exact area
+    area.cell = m_list.m_clips->getBox();
+    const PDFRasterShape touched = PDFRasterShape::createRectangle(area.box, m_page);
+    const size_t shapeCount = m_list.m_shapes.size();
+    addImage(item, PDFRasterShape::createRectangle(QRectF(touched.getBounds() & m_visible), m_page), clip, strips, context, nodes);
+    if (m_list.m_shapes.size() > shapeCount)
+    {
+        area.shape = int(shapeCount);
+        m_list.m_imageAreas.push_back(std::move(area));
+    }
 }
 
 const std::optional<QRectF>& PDFRasterDrawListBuilder::getClipBox(int clip)
@@ -1249,7 +1272,7 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
             break;
         }
         const int clip = createNode(*item, context).clips[0];
-        const std::optional<QRectF> clipBox = clip != 0 ? getClipBox(clip) : std::nullopt;
+        const std::optional<QRectF> clipBox = clip == 0 ? std::nullopt : m_boxClip != 0 ? m_list.m_clips->getRectangle(clip) : getClipBox(clip);
         const int remainingClip = clipBox ? 0 : clip;
         if (!strips.empty() && (remainingClip != commonClip || !PDFRasterImageStrips::isEqual(*strips.front().item, *item, m_scene, m_settings)))
         {
@@ -1265,10 +1288,11 @@ size_t PDFRasterDrawListBuilder::addStrips(const std::vector<int>& items, size_t
         commonClip = remainingClip;
     }
 
-    // Those that fill a rectangle. The next ones are only a part of a band, they begin another object.
+    // Those that fill a rectangle. The next ones are only a part of a band, they begin another object. In a cell it has to be the same at each place.
+    const bool isMoved = m_boxClip != 0;
     strips.resize(neighbors.getCompleteCount(), PDFRasterSourceFactory::Strip());
     end = begin + strips.size();
-    if (strips.size() < 2 || std::none_of(strips.cbegin(), strips.cend(), [&cellBox](const PDFRasterSourceFactory::Strip& strip) { return PDFRasterImageStrips::isThin(strip.area, cellBox); }))
+    if (strips.size() < 2 || std::none_of(strips.cbegin(), strips.cend(), [isMoved](const PDFRasterSourceFactory::Strip& strip) { return isMoved ? PDFRasterImageStrips::isThinSomewhere(strip.area) : PDFRasterImageStrips::isThin(strip.area); }))
     {
         // Every pixel belongs to one of them by the rounding of the sides. They are not searched again.
         checkedEnd = end;
@@ -1287,11 +1311,16 @@ void PDFRasterDrawListBuilder::addJoined(const Strips& strips, int clip, const C
     {
         strip.alpha = isAlphaEqual ? 1.0 : strip.alpha;
     }
-    const QRectF box = PDFRasterImageStrips::getRoundedBox(strips, m_list.m_clips->getBox());
-    PDFRasterShape shape = PDFRasterImageFactory::createExactShape(QTransform(box.width(), 0.0, 0.0, box.height(), box.left(), box.top()), m_page);
-    clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip;
     PDFRasterItem item = *strips.front().item;
     item.state.fillAlpha = isAlphaEqual ? item.state.fillAlpha : 1.0;
+    PDFRasterImageArea area = PDFRasterImageStrips::createArea(strips);
+    if (m_boxClip != 0)
+    {
+        addMovedImage(item, std::move(area), clip, joined, context, nodes);
+        return;
+    }
+    PDFRasterShape shape = PDFRasterShape::createRectangle(PDFRasterImageFactory::getPaintedArea(area, QPointF()), m_page);
+    clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip;
     addImage(item, std::move(shape), clip, joined, context, nodes);
 }
 
@@ -2018,6 +2047,12 @@ PDFRasterDrawList::PDFRasterDrawList(const PDFRasterScene& scene, const PDFRaste
 }
 
 PDFRasterDrawList::~PDFRasterDrawList() = default;
+
+const PDFRasterImageArea* PDFRasterDrawList::getImageArea(int shape) const
+{
+    const auto it = std::lower_bound(m_imageAreas.cbegin(), m_imageAreas.cend(), shape, [](const PDFRasterImageArea& area, int value) { return area.shape < value; });
+    return it != m_imageAreas.cend() && it->shape == shape ? &*it : nullptr;
+}
 
 QRect PDFRasterDrawList::getTileRect(int tile) const
 {

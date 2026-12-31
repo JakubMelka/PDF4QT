@@ -50,6 +50,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -161,6 +162,10 @@ private slots:
     void imagesInTouchingCells_data();
     void imagesInTouchingCells();
     void stripsOverBox();
+    void movedImages_data();
+    void movedImages();
+    void manyImages();
+    void imagesInNestedCells();
     void textClipInTouchingCells();
     void complexClipsInTouchingCells();
     void boxInPixel_data();
@@ -243,6 +248,17 @@ private:
         item.fill = pdf::PDFRasterPaint();
         item.fill.type = pdf::PDFRasterPaint::Type::Shading;
         item.fill.pattern = 0;
+    }
+
+    /// An image in DeviceGray or DeviceRGB with 8 bits
+    static pdf::PDFDecodedImagePointer createImage(int width, int height, const QByteArray& samples, bool isInterpolated = false);
+
+    /// Changes the stencil mask of a tree to the image
+    static void setImage(pdf::PDFRasterScene& scene, pdf::PDFRasterItem& item, pdf::PDFDecodedImagePointer image)
+    {
+        item.type = pdf::PDFRasterItem::Type::Image;
+        item.fill = pdf::PDFRasterPaint();
+        scene.images[size_t(item.image)] = std::move(image);
     }
 
     static bool isSame(const std::vector<float>& first, const std::vector<float>& second)
@@ -854,6 +870,134 @@ void RasterPatternTest::imagesInTouchingCells()
                                                                 QTransform::fromScale(0.07, 0.09), QTransform::fromScale(7.3, -5.9) }, 1.0);
 }
 
+pdf::PDFDecodedImagePointer RasterPatternTest::createImage(int width, int height, const QByteArray& samples, bool isInterpolated)
+{
+    pdf::PDFDictionaryBuilder dictionary;
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(width));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(height));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(8));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Interpolate"), pdf::PDFObject::createBool(isInterpolated));
+    const bool isGray = samples.size() == qsizetype(width) * height;
+    const pdf::PDFStream stream(std::move(dictionary), QByteArray(samples));
+    const pdf::PDFDocument document;
+    pdf::PDFRenderErrorReporterDummy reporter;
+    return std::make_shared<const pdf::PDFDecodedImage>(pdf::PDFImage::createImage(&document, &stream, RasterTestTree::createSpace(isGray ? Model::Gray : Model::RGB), false, pdf::RenderingIntent::Perceptual, &reporter));
+}
+
+void RasterPatternTest::movedImages_data()
+{
+    QTest::addColumn<QList<QRectF>>("rects");
+    QTest::addColumn<QSize>("samples");
+    QTest::addColumn<bool>("isInterpolated");
+    QTest::addColumn<bool>("isClipped");
+
+    const QRectF whole(0, 0, 13, 11);
+    const QRectF inner(2.3, 1.4, 8.1, 7.7);
+    QList<QRectF> rowStrips;
+    QList<QRectF> columnStrips;
+    for (int i = 0; i < 22; ++i)
+    {
+        rowStrips << QRectF(0, 0.5 * i, 13, 0.5);
+        columnStrips << QRectF(1 + 0.4 * i, 1, 0.4, 9);
+    }
+    QTest::newRow("enlarged") << QList<QRectF>{ inner } << QSize(3, 2) << false << false;
+    QTest::newRow("enlarged and interpolated") << QList<QRectF>{ inner } << QSize(3, 4) << true << false;
+    QTest::newRow("reduced") << QList<QRectF>{ inner } << QSize(41, 37) << false << false;
+    QTest::newRow("over the whole cell") << QList<QRectF>{ whole } << QSize(5, 40) << false << false;
+    QTest::newRow("with a clip") << QList<QRectF>{ whole } << QSize(5, 4) << false << true;
+    QTest::newRow("two halves") << QList<QRectF>{ QRectF(0, 0, 6.4, 11), QRectF(6.4, 0, 6.6, 11) } << QSize(2, 2) << false << false;
+    QTest::newRow("thin") << QList<QRectF>{ QRectF(3, 1, 0.6, 9) } << QSize(2, 7) << false << false;
+    QTest::newRow("strips in rows") << rowStrips << QSize(6, 2) << false << false;
+    QTest::newRow("strips in columns") << columnStrips << QSize(1, 5) << false << false;
+}
+
+void RasterPatternTest::movedImages()
+{
+    QFETCH(QList<QRectF>, rects);
+    QFETCH(QSize, samples);
+    QFETCH(bool, isInterpolated);
+    QFETCH(bool, isClipped);
+
+    // A cell with images is prepared once and drawn moved. With an invisible object that cannot be moved it is prepared for each place, and the picture is
+    // the same: the sides of the images are rounded and their samples are chosen at the place of the drawing.
+    std::vector<Node> nodes;
+    for (const QRectF& rect : rects)
+    {
+        Node node = Node::fill(rect, red()).asImage().withAlpha(0.8);
+        nodes.push_back(isClipped ? node.withClip(QRectF(1.3, 2.2, 9.6, 6.1)) : node);
+    }
+    nodes.push_back(Node::fill(QRectF(1, 1, 2, 2), red()).withAlpha(0.0));
+    const QSize size(70, 45);
+    for (const QSizeF& steps : { QSizeF(13.0, 11.0), QSizeF(13.5, 11.25), QSizeF(14.137, 11.713) })
+    {
+        const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 13, 11), steps.width(), steps.height(), nodes));
+        pdf::PDFRasterScene scene = tree.createScene();
+        const int cell = scene.tilings.front().cell;
+        std::mt19937 generator(7);
+        for (int i = 0; i < int(rects.size()); ++i)
+        {
+            QByteArray data;
+            for (int j = 0; j < 3 * samples.width() * samples.height(); ++j)
+            {
+                data.push_back(char(generator() % 256));
+            }
+            setImage(scene, getItem(scene, cell, i), createImage(samples.width(), samples.height(), data, isInterpolated));
+        }
+        setSource(getItem(scene, cell, int(rects.size())));
+        for (const QTransform& matrix : { QTransform::fromTranslate(0.3, 0.7), QTransform::fromScale(0.37, 0.43), QTransform(-1.1, 0.0, 0.0, 0.9, 0.25, 0.5), QTransform(0.0, 1.2, -0.8, 0.0, 0.1, 0.2), QTransform().rotate(31.0) })
+        {
+            scene.tilings.front().matrix = matrix;
+            std::vector<RasterTestTree::Image> images;
+            for (const bool isMovable : { false, true, true })
+            {
+                RasterPatternTestFactory factory;
+                factory.isMovable = isMovable;
+                Settings settings = tree.createSettings();
+                settings.sourceFactory = &factory;
+                settings.shortcuts.setFlag(Settings::RepeatCells, images.size() == 1);
+                images.push_back(drawScene(scene, settings));
+                QVERIFY(std::any_of(factory.tilingSources.cbegin(), factory.tilingSources.cend(), [isMovable](const auto& source) { return source && source->getMemorySize(64) > 0 && source->isMovable() == isMovable; }));
+            }
+            for (size_t i = 1; i < images.size(); ++i)
+            {
+                const QString failure = compareImages(images[i], images.front(), size.width(), 2e-5);
+                QVERIFY2(failure.isEmpty(), qPrintable(QString("Steps %1 %2, m11 %3, picture %4: %5").arg(steps.width()).arg(steps.height()).arg(matrix.m11()).arg(i).arg(failure)));
+            }
+        }
+    }
+}
+
+void RasterPatternTest::manyImages()
+{
+    // Over a hundred thousand cells of 2.3 pixels. Each has two images without a line between them.
+    const QSize size(900, 800);
+    const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, { Node::fill(QRectF(0, 0, 6, 10), red()).asImage(), Node::fill(QRectF(6, 0, 4, 10), red()).asImage() }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    scene.tilings.front().matrix = QTransform(0.231, 0.0, 0.0, 0.227, 0.1, 0.2);
+    const int cell = scene.tilings.front().cell;
+    setImage(scene, getItem(scene, cell, 0), createImage(1, 1, QByteArray::fromHex("33")));
+    setImage(scene, getItem(scene, cell, 1), createImage(1, 1, QByteArray::fromHex("CC")));
+    const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+    QVERIFY2(image.errors.isEmpty(), qPrintable(image.errors.isEmpty() ? QString() : image.errors.front().message));
+    double sum = 0.0;
+    for (int i = 0; i < size.width() * size.height(); ++i)
+    {
+        QVERIFY2(std::abs(getValue(image, size.width(), i % size.width(), i / size.width(), 3) - 1.0) < 3e-5, qPrintable(QString("Pixel (%1, %2): %3").arg(i % size.width()).arg(i / size.width()).arg(getValue(image, size.width(), i % size.width(), i / size.width(), 3))));
+        sum += getValue(image, size.width(), i % size.width(), i / size.width(), 0);
+    }
+    // The mean of the colors by the areas: 0.6 of 0.2 and 0.4 of 0.8. The rounding of the sides is right in the mean over all places.
+    QVERIFY2(std::abs(sum / (double(size.width()) * size.height()) - 0.44) < 0.002, qPrintable(QString::number(sum / (double(size.width()) * size.height()))));
+}
+
+void RasterPatternTest::imagesInNestedCells()
+{
+    // Cells of 10 units with a pattern of cells of 3.3 units with two images. Both patterns fill everything, so nothing is visible between the cells.
+    const QSize size(200, 200);
+    const Tiling inner = createTiling(QRectF(0, 0, 3.3, 3.3), 3.3, 3.3, { Node::fill(QRectF(0, 0, 1.8, 3.3), red()).asImage(), Node::fill(QRectF(1.8, 0, 1.5, 3.3), blue()).asImage() });
+    const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, { Node::fill(QRectF(0, 0, 10, 10), red()).withTiling(inner) }));
+    checkAlpha(tree.createScene(), tree.createSettings(), { QTransform(), QTransform::fromTranslate(0.3, 0.4), QTransform::fromScale(0.73, 0.61) }, 1.0);
+}
+
 void RasterPatternTest::stripsOverBox()
 {
     // Gray images of the height 0.25 are joined to one. The two above the box are black: they are in the same pixels as the first ones in the box, but
@@ -866,24 +1010,10 @@ void RasterPatternTest::stripsOverBox()
     }
     const RasterTestTree tree = createTree(QSize(40, 30), createTiling(box, 10, 10, nodes));
     pdf::PDFRasterScene scene = tree.createScene();
-    const pdf::PDFColorSpacePointer gray = RasterTestTree::createSpace(Model::Gray);
-    const auto createImage = [&gray](const QByteArray& sample)
-    {
-        pdf::PDFDictionaryBuilder dictionary;
-        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(1));
-        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(1));
-        dictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(8));
-        const pdf::PDFStream stream(std::move(dictionary), QByteArray::fromHex(sample));
-        const pdf::PDFDocument document;
-        pdf::PDFRenderErrorReporterDummy reporter;
-        return std::make_shared<const pdf::PDFDecodedImage>(pdf::PDFImage::createImage(&document, &stream, gray, false, pdf::RenderingIntent::Perceptual, &reporter));
-    };
     for (size_t i = 0; i < nodes.size(); ++i)
     {
         pdf::PDFRasterItem& item = getItem(scene, scene.tilings.front().cell, int(i));
-        item.type = pdf::PDFRasterItem::Type::Image;
-        item.fill = pdf::PDFRasterPaint();
-        scene.images[size_t(item.image)] = createImage(i < 2 || i >= 42 ? "00" : "CC");
+        setImage(scene, item, createImage(1, 1, QByteArray::fromHex(i < 2 || i >= 42 ? "00" : "CC")));
     }
     for (const QPointF& origin : { QPointF(0.5, 0.5), QPointF(0.0, 0.3), QPointF(0.7, 0.0) })
     {

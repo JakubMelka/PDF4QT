@@ -264,6 +264,21 @@ struct PDFRasterDrawPart
     QRect bounds;
 };
 
+/// Area of an image, or of images joined to one object, in a nested list with a bounding box: its sides are rounded for each place where the list is
+/// drawn (PDFRasterImageFactory::getPaintedArea), so the picture is the same as if the cell was prepared for this place.
+struct PDFRasterImageArea
+{
+    int shape = -1;                 ///< PDFRasterDrawPart::fill, the shape has only the pixels that can be touched
+    QRectF box;                     ///< Exact area
+    std::optional<QRectF> cell;     ///< Bounding box of the cell, if it is parallel to the axes
+
+    // The sides of the joined images: if the rounding would hide a whole image, the side of the box is exact
+    double firstRight = 0.0;        ///< The smallest right side
+    double lastLeft = 0.0;          ///< The largest left side
+    double firstBottom = 0.0;
+    double lastTop = 0.0;
+};
+
 /// One element of a group: an object or another group
 struct PDFRasterDrawElement
 {
@@ -473,6 +488,9 @@ public:
     const PDFRasterDrawElement& getElement(int index) const { return m_elements[index]; }
     const PDFRasterDrawPart& getPart(int index) const { return m_parts[index]; }
     const PDFRasterShape& getShape(int index) const { return m_shapes[index]; }
+
+    /// Is the shape the area of an image that is rounded at the place of the drawing? Else nullptr.
+    const PDFRasterImageArea* getImageArea(int shape) const;
     const PDFRasterClips& getClips() const { return *m_clips; }
     const float* getColor(int index) const { return m_colors.data() + index; }
     const PDFRasterSource& getSource(int index) const { return *m_sources[index]; }
@@ -553,6 +571,7 @@ private:
     std::vector<PDFRasterDrawElement> m_elements;
     std::vector<PDFRasterDrawPart> m_parts;
     std::vector<PDFRasterShape> m_shapes;
+    std::vector<PDFRasterImageArea> m_imageAreas;       ///< Sorted by their shape
     std::vector<float> m_colors;
     std::vector<std::shared_ptr<const PDFRasterSource>> m_sources;
     std::vector<std::shared_ptr<const PDFRasterMask>> m_masks;
