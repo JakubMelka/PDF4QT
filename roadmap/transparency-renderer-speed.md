@@ -80,8 +80,8 @@ The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On t
 - The old renderer does the work of "new with inks": it is 16 to 53 times slower. Only three RGB pages are slower with the inks than in the old one (two shadings over the page, 2000 small images), because their pixels go to CMYK and back.
 - A page drawn again is 2.3 to 13 times slower than in Blend2D, which has the colors converted in advance. Nearly all of the difference is the color management.
 - Foreign renderers, the time divided by ours at 1000 / 4096 px: PDFium 0.24 to 0.66 / 0.36 to 0.65, MuPDF 0.34 to 0.65 / 1.2 to 1.7 (this build has no ICC profiles), Poppler 1.4 to 2.8 / 2.5 to 3.1, Ghostscript 1.1 to 2.3 / 1.3 to 2.5. Three of them ran in WSL.
-- **Correctness**, 66 own pages with 372 areas, expected colors computed from the clauses of ISO 32000-2: new 372 right, Ghostscript 351, the old renderer 343, MuPDF 322 and 30 imprecise, Poppler 318, PDFium 303, the normal view 162. PDFium does not simulate the overprint, MuPDF has no ICC profiles.
-- **Ghent suite**, 61 pages, pages with a cross found by a program: new with inks 0, Poppler 4, the old renderer 8, MuPDF and Ghostscript 11, PDFium 27, the normal view 28.
+- **Correctness**, 66 own pages with 372 areas, expected colors computed from the clauses of ISO 32000-2: new 372 right, Ghostscript 351, the old renderer 343, MuPDF 322 and 30 imprecise, Poppler 318, PDFium 303, the normal view 162. PDFium does not simulate the overprint, MuPDF has no ICC profiles. Most differences of Ghostscript in soft masks come from its own weights of the luminosity, which 11.5.3 leaves to the implementation, so they are not defects.
+- **Ghent suite**, 61 pages, pages with a cross found by a program: new with inks 0, Poppler 4, the old renderer 8, MuPDF and Ghostscript 11, PDFium 27, the normal view 28. The fields come from our own picture, which was judged by eye before, and 12 pages have no field to judge, so the zero says that nothing got worse. The foreign programs ran without their options for output intents.
 
 ### Wrong results, reproduced
 
@@ -751,6 +751,9 @@ Decided by the owner on 2026-12-29. On the finished pages of the Ghent suite the
 - **Images, measured on 2026-12-30** (60 images of the CalPoly corpus and of real documents, one thread, a busy computer, so only a guide), milliseconds for a megapixel: decoding of JPEG 1 to 5, of Flate 4 to 14, of JPEG 2000 about 90; the conversion of the whole image for the normal view 155 to 230, for gray and DeviceRGB too. So the colors cost 40 to 150 times the decoding of a JPEG. The tile renderer converts only the drawn pixels, but RGB with an ICC profile still needs 13 to 176 for a drawn megapixel.
 - **Exact and still faster**: an image of 8 bits with one component has 256 colors at most, all of them can be computed once by Little CMS, without any interpolation. For an RGB profile with curves and a matrix each curve has 256 inputs, the rest is a matrix and the output curve, which a kernel can compute. It has to give the results of Little CMS, see the last point.
 - **DeviceCMYK without a profile:** the formula of 10.4.2.5 in a kernel, without a call of the color management. The result is the same as today.
+- **Inks of an RGB page**: with the picture of the inks its pixels go from RGB to CMYK and back, which makes two pages with shadings 2.5 times slower than in the old renderer. The way there and back is left out where no ink needs it.
+- **Pages with text** spend half of their time in the sink with the search of equal colors, not with their conversion: a fast way for tiles with few colors.
+- **PostScript functions of tints** (DeviceN, GWG 8.1) are a large part of the conversion there, 14 times slower than Blend2D.
 - **Runs of equal pixels** and equal colors of a tile are converted once (partly done), several tiles in several threads.
 - A faster way is accepted only with the same result as the present one. A difference by the rounding of a float is allowed only if no 8-bit and 16-bit output changes.
 
