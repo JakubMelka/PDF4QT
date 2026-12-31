@@ -46,6 +46,27 @@
 namespace blcompat
 {
 
+#if BL_VERSION >= BL_MAKE_VERSION(0, 22, 0)
+constexpr auto readOnly = BL_DATA_ACCESS_MODE_RO;
+constexpr auto readWrite = BL_DATA_ACCESS_MODE_RW;
+#else
+constexpr auto readOnly = BL_DATA_ACCESS_READ;
+constexpr auto readWrite = BL_DATA_ACCESS_RW;
+#endif
+
+template <typename T>
+auto arrayView(const T& array)
+{
+    if constexpr (requires { array.span(); })
+    {
+        return array.span();
+    }
+    else
+    {
+        return array.view();
+    }
+}
+
 template <typename T, typename... Args>
 decltype(auto) assign_stops(T& obj, Args&&... args)
 {
@@ -687,7 +708,15 @@ PDFBLPaintEngine::PDFBLPaintEngine(QImage& qtOffscreenBuffer, bool isMultithread
 
 bool PDFBLPaintEngine::begin(QPaintDevice*)
 {
-    if (isActive())
+    if (isActive() || m_qtOffscreenBuffer.format() != QImage::Format_ARGB32_Premultiplied)
+    {
+        return false;
+    }
+
+    // Detach before borrowing the storage. A failed allocation must never
+    // leave a paint context referring to an empty or shared buffer.
+    uchar* pixels = m_qtOffscreenBuffer.bits();
+    if (!pixels)
     {
         return false;
     }
@@ -700,15 +729,15 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
     if (m_isMultithreaded)
     {
         info.flags = BL_CONTEXT_CREATE_FLAG_FALLBACK_TO_SYNC;
-        blcompat::thread_count(info) = QThread::idealThreadCount();
+        blcompat::thread_count(info) = qMax(1, QThread::idealThreadCount());
     }
 
-    blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_RENDERING_QUALITY, BL_RENDERING_QUALITY_MAX_VALUE);
-
-    blcompat::create_from_data(*m_blOffscreenBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(), BL_FORMAT_PRGB32, m_qtOffscreenBuffer.bits(), m_qtOffscreenBuffer.bytesPerLine());
-    if (m_blContext->begin(m_blOffscreenBuffer.value(), info) == BL_SUCCESS)
+    if (blcompat::create_from_data(*m_blOffscreenBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(),
+                                   BL_FORMAT_PRGB32, pixels, m_qtOffscreenBuffer.bytesPerLine(), blcompat::readWrite) == BL_SUCCESS &&
+        m_blContext->begin(m_blOffscreenBuffer.value(), info) == BL_SUCCESS &&
+        blcompat::clear_all(*m_blContext) == BL_SUCCESS)
     {
-        blcompat::clear_all(*m_blContext);
+        blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_RENDERING_QUALITY, BL_RENDERING_QUALITY_MAX_VALUE);
 
         // Jakub Melka: the device pixel ratio is deliberately not applied here. The paint
         // device reports it to the painter (see PDFBLPaintDevice::metric), so the painter
@@ -736,10 +765,10 @@ bool PDFBLPaintEngine::end()
         return false;
     }
 
-    m_blContext->end();
+    const bool success = m_blContext->end() == BL_SUCCESS;
     m_blContext.reset();
     m_blOffscreenBuffer.reset();
-    return true;
+    return success;
 }
 
 void PDFBLPaintEngine::updateFont(QFont newFont)
@@ -858,7 +887,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blRects.view());
+        blcompat::fill_rect_array(*m_blContext, blcompat::arrayView(blRects));
     }
 
     if (isStrokeActive())
@@ -874,7 +903,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blRects.view());
+            blcompat::stroke_rect_array(*m_blContext, blcompat::arrayView(blRects));
         }
     }
 }
@@ -916,7 +945,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blRects.view());
+        blcompat::fill_rect_array(*m_blContext, blcompat::arrayView(blRects));
     }
 
     if (isStrokeActive())
@@ -932,7 +961,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blRects.view());
+            blcompat::stroke_rect_array(*m_blContext, blcompat::arrayView(blRects));
         }
     }
 }
@@ -1666,7 +1695,7 @@ bool PDFBLPaintEngine::createSharedBLImage(BLImage& blImage, const QImage& image
     uchar* pixels = const_cast<uchar*>(heldImage->constBits());
 
     if (blcompat::create_from_data(blImage, heldImage->width(), heldImage->height(), BL_FORMAT_PRGB32, pixels, heldImage->bytesPerLine(),
-                                   BL_DATA_ACCESS_READ, &PDFBLPaintEngine::destroySharedBLImage, heldImage) != BL_SUCCESS)
+                                   blcompat::readOnly, &PDFBLPaintEngine::destroySharedBLImage, heldImage) != BL_SUCCESS)
     {
         // Blend2D calls the destroy function only for an image, which has been created
         delete heldImage;

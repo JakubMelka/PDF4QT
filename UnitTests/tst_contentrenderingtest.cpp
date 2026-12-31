@@ -47,6 +47,7 @@
 #include <QCryptographicHash>
 #include <QImage>
 #include <QPainter>
+#include <QPaintEngine>
 
 #include <array>
 #include <atomic>
@@ -112,6 +113,7 @@ class ContentRenderingTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void blendTargetStorage();
     void parallelImageErrors();
     void cmykImageWithoutProfile();
     void placedImage_data();
@@ -253,6 +255,25 @@ QColor ContentRenderingTest::getPageColor(const QImage& image, QPointF point)
 bool ContentRenderingTest::isColor(const QColor& color, const QColor& expected, int tolerance)
 {
     return qAbs(color.red() - expected.red()) <= tolerance && qAbs(color.green() - expected.green()) <= tolerance && qAbs(color.blue() - expected.blue()) <= tolerance;
+}
+
+void ContentRenderingTest::blendTargetStorage()
+{
+    QImage target;
+    pdf::PDFBLPaintDevice device(target, false);
+    QVERIFY(!device.paintEngine()->begin(&device));
+    target = QImage(8, 8, QImage::Format_Grayscale8);
+    QVERIFY(!device.paintEngine()->begin(&device));
+
+    target = QImage(8, 8, QImage::Format_ARGB32_Premultiplied);
+    target.fill(Qt::red);
+    const QImage previous = target;
+    QPainter painter;
+    QVERIFY(painter.begin(&device));
+    painter.fillRect(target.rect(), Qt::blue);
+    QVERIFY(painter.end());
+    QCOMPARE(previous.pixelColor(0, 0), QColor(Qt::red));
+    QCOMPARE(target.pixelColor(0, 0), QColor(Qt::blue));
 }
 
 void ContentRenderingTest::parallelImageErrors()

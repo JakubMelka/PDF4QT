@@ -990,35 +990,38 @@ void PDFDrawWidget::paintEvent(QPaintEvent* event)
         case RendererEngine::Blend2D_MultiThread:
         case RendererEngine::Blend2D_SingleThread:
         {
-            QRect rect = this->rect();
-
-            qreal devicePixelRatio = devicePixelRatioF();
-            m_blend2DframeBuffer.setDevicePixelRatio(devicePixelRatio);
-
-            qreal dpmX = logicalDpiX() / 0.0254;
-            qreal dpmY = logicalDpiY() / 0.0254;
-            m_blend2DframeBuffer.setDotsPerMeterX(qCeil(dpmX));
-            m_blend2DframeBuffer.setDotsPerMeterY(qCeil(dpmY));
-
-            QSize requiredSize = rect.size() * devicePixelRatio;
+            const qreal ratio = devicePixelRatioF();
+            const QSize requiredSize = size() * ratio;
             if (m_blend2DframeBuffer.size() != requiredSize)
             {
+                // Release the previous full-size buffer before allocating its replacement.
+                m_blend2DframeBuffer = QImage();
                 m_blend2DframeBuffer = QImage(requiredSize, QImage::Format_ARGB32_Premultiplied);
             }
 
-            const bool multithreaded = rendererEngine == RendererEngine::Blend2D_MultiThread;
-            PDFBLPaintDevice blPaintDevice(m_blend2DframeBuffer, multithreaded);
-            QPainter blPainter;
-
-            if (blPainter.begin(&blPaintDevice))
+            if (!m_blend2DframeBuffer.isNull())
             {
-                getPDFWidget()->getDrawWidgetProxy()->draw(&blPainter, rect);
-                blPainter.end();
+                // Resizing replaces the image, including its DPI and pixel ratio.
+                m_blend2DframeBuffer.setDevicePixelRatio(ratio);
+                m_blend2DframeBuffer.setDotsPerMeterX(qCeil(logicalDpiX() / 0.0254));
+                m_blend2DframeBuffer.setDotsPerMeterY(qCeil(logicalDpiY() / 0.0254));
+
+                const bool multithreaded = rendererEngine == RendererEngine::Blend2D_MultiThread;
+                PDFBLPaintDevice device(m_blend2DframeBuffer, multithreaded);
+                QPainter painter;
+                if (painter.begin(&device))
+                {
+                    getPDFWidget()->getDrawWidgetProxy()->draw(&painter, rect());
+                    if (painter.end())
+                    {
+                        QPainter(this).drawImage(QPoint(0, 0), m_blend2DframeBuffer);
+                        break;
+                    }
+                }
             }
 
-            QPainter painter(this);
-            painter.drawImage(QPoint(0, 0), m_blend2DframeBuffer);
-            break;
+            // Never display a stale or uninitialized frame after a backend failure.
+            [[fallthrough]];
         }
 
         case RendererEngine::QPainter:
