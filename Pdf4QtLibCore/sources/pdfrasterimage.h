@@ -32,9 +32,11 @@
 #include <QTransform>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace pdf
 {
@@ -90,7 +92,8 @@ public:
     /// \param targets Planes of the values
     /// \param weights Plane of the weights of a weighted image; nullptr = they are not used, which is right only for the nearest samples
     /// \param memory Memory with at least getMemorySize free bytes
-    void getPixels(const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    /// \param offset The image is moved by this vector (PDFRasterSource::Rows::offset)
+    void getPixels(const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory, const QPointF& offset = QPointF()) const;
 
     /// Working memory for a tile in bytes
     qint64 getMemorySize(int tileSize) const;
@@ -121,17 +124,86 @@ private:
     static void initializeCells(Axis& axis, double extent, int sampleCount, int planeScale);
     static Range getCellRange(const Axis& axis, const QRect& area);
     static qint64 getMaximumCellCount(const Axis& axis, int tileSize);
-    PDFImageAxis createPixelAxis(const Axis& axis, double extent, int planeScale) const;
+    static PDFImageAxis createPixelAxis(const Axis& axis, double extent, int planeScale);
     static PDFImageAxis createCellAxis(const Axis& axis, double extent);
 
-    void getRowPixels(const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
-    void getColumnPixels(const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
-    void getOtherPixels(const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    /// The axis of the moved image
+    static Axis getMoved(const Axis& axis, const QPointF& offset);
+
+    void getRowPixels(const Axis& axisX, const Axis& axisY, const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    void getColumnPixels(const Axis& axisX, const Axis& axisY, const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
+    void getOtherPixels(const Axis& axisX, const Axis& axisY, const QRect& area, int count, float* const* targets, float* weights, PDFGraphicsKernelMemory& memory) const;
 
     Direction m_direction;
     Axis m_x;       ///< Columns of the image
     Axis m_y;       ///< Rows of the image
     PDFDecodedImagePlanePointer m_plane;
+};
+
+/// Conversion of the colors of images. An image of a space with one component (a profile of gray, CalGray, a Separation) has after its reduction only the
+/// 65,536 values of PDFDecodedImagePlane::finishRow, and the color management needs a hundred times more time for a color than the rest of the drawing for a
+/// pixel. So the tints of each value are computed only once, when a pixel needs them, and kept for all the tiles, threads and images with the same
+/// conversion. They are the same numbers as without it. It is prepared by one thread before the drawing.
+class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageColors
+{
+public:
+    /// \param space Space of the samples
+    /// \param group Group with the image
+    /// \param mode Conversion of the image
+    /// \param offset The color of a value is offset + value * factor. Used only for a space with one component.
+    /// \param factor Factor
+    explicit PDFRasterImageColors(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
+
+    /// The common object of the equal conversions
+    static std::shared_ptr<PDFRasterImageColors> create(PDFRasterPreparation& preparation, const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
+
+    /// Has it the same results as this one?
+    bool isEqual(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor) const;
+
+    const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
+
+    /// Pixels to be drawn by the conversion
+    void addPixels(double count) { m_pixelCount += count; }
+
+    /// Creates the table for the tints, if it is useful for the pixels added until now and if there is memory for it
+    void createTable(PDFRasterPreparation& preparation);
+
+    bool hasTable() const { return m_table != nullptr; }
+
+    /// Converts values by the table
+    /// \param values Numbers i / 65535 as PDFDecodedImagePlane::finishRow gives them, before the offset and the factor
+    /// \param planes As in PDFRasterObjectColorConversion::convert
+    /// \param count Number of the values, a multiple of 16
+    /// \param memory Memory with at least getMemorySize free bytes
+    void convert(const float* values, float* const* planes, int count, PDFGraphicsKernelMemory& memory) const;
+
+    /// Working memory of \p convert, or of the conversion without the table
+    qint64 getMemorySize(int count) const;
+
+private:
+    static constexpr int VALUE_COUNT = 65536;
+
+    /// Fewer pixels are faster without the table, which has to be cleared. They are those of four tiles.
+    static constexpr double MINIMUM_PIXEL_COUNT = 65536.0;
+
+    /// Can be the tints kept?
+    bool isPossible() const { return m_conversion.getSourceCount() == 1 && m_conversion.isPainted() && !m_conversion.isDirect(); }
+
+    /// Computes the tints of the values
+    void computeValues(const int* values, int count, PDFGraphicsKernelMemory& memory) const;
+
+    PDFColorSpacePointer m_space;
+    PDFRasterGroupColorsPointer m_group;
+    PDFRasterConversionMode m_mode;
+    PDFRasterObjectColorConversion m_conversion;
+    float m_offset = 0.0f;
+    float m_factor = 1.0f;
+    double m_pixelCount = 0.0;
+    std::vector<int> m_planes;                  ///< The painted planes
+
+    /// The bits of the tints of each value for all the planes, increased by one; 0 = not computed yet. The first plane is written as the last one. More threads
+    /// can compute the same value at once, they write the same numbers.
+    std::unique_ptr<std::atomic<quint32>[]> m_table;
 };
 
 /// Images beside each other, for example the strips of a scan, painted one after another. Areas thinner than a pixel cannot be painted one by one:
@@ -155,17 +227,18 @@ public:
     size_t getCompleteCount() const { return std::max(m_rows.completeCount, m_columns.completeCount); }
 
     /// Has the area no middle of a pixel in some direction?
-    /// \param cellBox As in PDFRasterImageFactory::createShape
-    static bool isThin(const QRectF& area, const std::optional<QRectF>& cellBox = std::nullopt);
+    static bool isThin(const QRectF& area);
+
+    /// Is it so at some place, when the area is moved? That does not depend on the place.
+    static bool isThinSomewhere(const QRectF& area);
 
     /// Can the images be one object? Only the masks, the alpha and the intent can be different, the clip is not compared.
     static bool isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings);
 
-    /// The box of all the areas with rounded sides, as that of one image. A side is exact, if the rounding would hide a whole area.
+    /// The area of all of them. Its rounded sides are those of one image. A side is exact, if the rounding would hide a whole area.
     /// Known limit: only a part of an area at the side can be hidden. A line of 0.4 px at a photograph, 0.3 px of it in the pixel that is not painted,
     /// has only the other 0.1 px.
-    /// \param cellBox As in PDFRasterImageFactory::createShape
-    static QRectF getRoundedBox(const std::vector<PDFRasterSourceFactory::Strip>& strips, const std::optional<QRectF>& cellBox = std::nullopt);
+    static PDFRasterImageArea createArea(const std::vector<PDFRasterSourceFactory::Strip>& strips);
 
 private:
     using Sides = std::pair<double, double>;
@@ -213,9 +286,14 @@ public:
     /// \param page The whole picture
     /// \param clips Clips
     /// \param clip Clip of the image; 0, if it is a part of the shape already
-    /// \param cellBox Bounding box of the cell of a pattern with the image, if it is parallel to the axes. In a pixel at its side the middle of the
-    ///        part inside of the box decides. The shape covers the whole pixel then: the box cuts it exactly later and the rest belongs to the next cell.
-    static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip, const std::optional<QRectF>& cellBox = std::nullopt);
+    static PDFRasterShape createShape(const QTransform& toDevice, const QRect& page, const PDFRasterClips& clips, int& clip);
+
+    /// The area of one image parallel to the axes, which is rounded at the place of the drawing
+    static PDFRasterImageArea createArea(const QRectF& box);
+
+    /// The painted part of the area moved by the vector: with rounded sides, cut by the box of the cell. In a pixel at the side of the cell the middle of its
+    /// part inside of the box decides, and the rest of the pixel belongs to the next cell.
+    static QRectF getPaintedArea(const PDFRasterImageArea& area, const QPointF& offset);
 
     /// The area of an image parallel to the axes, else nothing
     static std::optional<QRectF> getParallelBox(const QTransform& toDevice);

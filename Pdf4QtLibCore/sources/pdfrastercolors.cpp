@@ -100,6 +100,28 @@ std::vector<PDFColorComponent> PDFRasterColorSpaceHelper::convertToNextSpace(con
     }
 }
 
+/// Keeps the errors of a conversion, each of them once
+class PDFRasterColorErrorCollector : public PDFRenderErrorReporter
+{
+public:
+    virtual void reportRenderError(RenderErrorType type, QString message) override { reportRenderErrorOnce(type, message); }
+    virtual void reportRenderErrorOnce(RenderErrorType type, QString message) override;
+
+    const QStringList& getErrors() const { return m_errors; }
+
+private:
+    QStringList m_errors;
+};
+
+void PDFRasterColorErrorCollector::reportRenderErrorOnce(RenderErrorType type, QString message)
+{
+    Q_UNUSED(type);
+    if (!m_errors.contains(message))
+    {
+        m_errors.push_back(message);
+    }
+}
+
 /// The different colors of the pixels, so each one is converted once
 class PDFRasterColorIndex
 {
@@ -491,6 +513,17 @@ void PDFRasterObjectColorConversion::setConversion(PDFColorSpacePointer space)
     input.fill(0.5f);
     std::array<PDFColorComponent, PDFRasterComponents::MAXIMUM_PROCESS> output = { };
     m_isDisplayColor = !PDFRasterColorConversion::convertColors(m_space.data(), m_target.data(), m_group->cms.data(), m_mode, PDFColorBuffer(input.data(), m_space->getColorComponentCount()), PDFColorBuffer(output.data(), size_t(targetCount)));
+    if (m_isDisplayColor)
+    {
+        PDFRasterColorErrorCollector collector;
+        PDFColor color;
+        for (size_t i = 0; i < m_space->getColorComponentCount(); ++i)
+        {
+            color.push_back(input[i]);
+        }
+        m_space->getColor(color, m_group->cms.data(), m_mode.intent, &collector);
+        m_errors = collector.getErrors();
+    }
 }
 
 void PDFRasterObjectColorConversion::limitColors(PDFColorBuffer colors) const
@@ -608,7 +641,7 @@ void PDFRasterObjectColorConversion::convert(const float* colors, float* const* 
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    if (m_steps.empty() && !m_sources.empty() && m_isUnitRange)
+    if (isDirect())
     {
         // Each plane is a component of the color, or its complement
         std::array<float*, PDFColor::MAXIMUM_SIZE> components = { };

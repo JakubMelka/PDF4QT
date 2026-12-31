@@ -44,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 namespace pdf
@@ -51,10 +52,19 @@ namespace pdf
 
 class PDFGraphicsKernelMemory;
 class PDFOperationControl;
+class PDFRasterImageColors;
 class PDFTileRenderer;
 struct PDFShadingMeshData;
 struct PDFRasterDrawListSettings;
 struct PDFRasterPreparation;
+
+/// How many times a rectangle of a list is painted on the page. Only the speed can depend on it, never a color.
+struct PDFRasterDrawing
+{
+    QRect area;             ///< Pixels of the list
+    double count = 1.0;     ///< In the cell of a pattern the mean of its pixels. It is estimated.
+    bool isMoved = false;   ///< Is the list drawn moved, by a vector that is not a whole number of pixels?
+};
 
 /// Colors of an object that is not painted by one color: an image, a shading, a tiling pattern. It is immutable, more threads
 /// use it at once; everything of one tile is in the memory of the renderer, which is passed to it.
@@ -137,6 +147,13 @@ public:
     /// All objects are known. The source can prepare data that make its drawing faster, the colors must not depend on the drawn part of the page.
     virtual void finishObjects(PDFRasterPreparation& preparation) const { Q_UNUSED(preparation); }
 
+    /// Tells the source the pixels that are really painted by it: those of one object, in the cell of a pattern with all its visible places. It is called only
+    /// when the whole list of the page is known, or before a cell is drawn in the preparation; then \p finishDrawings is called. Both can be repeated.
+    virtual void addDrawing(const PDFRasterDrawing& drawing) const { Q_UNUSED(drawing); }
+
+    /// The drawings of the list are known. The source can prepare data that make its drawing faster, but the bits of the colors must be the same without them.
+    virtual void finishDrawings(PDFRasterPreparation& preparation) const { Q_UNUSED(preparation); }
+
     /// Fills the rows. The values have to depend only on the pixel, not on the area.
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const = 0;
 };
@@ -164,6 +181,9 @@ public:
 
     /// Working memory of \p getValues in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
+
+    /// The pixels of the mask that are really painted (PDFRasterDrawList::addDrawing)
+    virtual void addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const { Q_UNUSED(drawing); Q_UNUSED(preparation); }
 
     /// Computes the mask of the pixels of the plane. It is called once for a tile. The values have to depend only on the pixel.
     /// \param offset The mask is moved by it, it is zero if isMovable is false (PDFRasterSource::Rows::offset)
@@ -262,6 +282,21 @@ struct PDFRasterDrawPart
     int fill = -1;              ///< PDFRasterDrawList::getShape, -1 = none
     int stroke = -1;
     QRect bounds;
+};
+
+/// Area of an image, or of images joined to one object, in a nested list with a bounding box: its sides are rounded for each place where the list is
+/// drawn (PDFRasterImageFactory::getPaintedArea), so the picture is the same as if the cell was prepared for this place.
+struct PDFRasterImageArea
+{
+    int shape = -1;                 ///< PDFRasterDrawPart::fill, the shape has only the pixels that can be touched
+    QRectF box;                     ///< Exact area
+    std::optional<QRectF> cell;     ///< Bounding box of the cell, if it is parallel to the axes
+
+    // The sides of the joined images: if the rounding would hide a whole image, the side of the box is exact
+    double firstRight = 0.0;        ///< The smallest right side
+    double lastLeft = 0.0;          ///< The largest left side
+    double firstBottom = 0.0;
+    double lastTop = 0.0;
 };
 
 /// One element of a group: an object or another group
@@ -473,6 +508,9 @@ public:
     const PDFRasterDrawElement& getElement(int index) const { return m_elements[index]; }
     const PDFRasterDrawPart& getPart(int index) const { return m_parts[index]; }
     const PDFRasterShape& getShape(int index) const { return m_shapes[index]; }
+
+    /// Is the shape the area of an image that is rounded at the place of the drawing? Else nullptr.
+    const PDFRasterImageArea* getImageArea(int shape) const;
     const PDFRasterClips& getClips() const { return *m_clips; }
     const float* getColor(int index) const { return m_colors.data() + index; }
     const PDFRasterSource& getSource(int index) const { return *m_sources[index]; }
@@ -516,6 +554,10 @@ public:
     /// The part of it limited by PDFRasterDrawListSettings::maximumWork
     qint64 getLimitedWork() const { return m_limitedWork; }
 
+    /// Tells the sources of the list and of the lists nested in it what is really painted (PDFRasterSource::addDrawing). The list of a page does it itself. One
+    /// thread can call it, before the drawing.
+    void addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const;
+
     /// Memory of PDFTileRenderer for the drawing of the list inside of another one
     qint64 getNestedMemorySize() const;
 
@@ -553,6 +595,7 @@ private:
     std::vector<PDFRasterDrawElement> m_elements;
     std::vector<PDFRasterDrawPart> m_parts;
     std::vector<PDFRasterShape> m_shapes;
+    std::vector<PDFRasterImageArea> m_imageAreas;       ///< Sorted by their shape
     std::vector<float> m_colors;
     std::vector<std::shared_ptr<const PDFRasterSource>> m_sources;
     std::vector<std::shared_ptr<const PDFRasterMask>> m_masks;
@@ -630,6 +673,19 @@ struct PDFRasterPreparation
 
     /// The read data of the meshes by PDFType4567Shading::getDataKey, common for all the matrices and lists
     std::map<QByteArray, std::shared_ptr<const PDFShadingMeshData>> meshes;
+
+    /// The conversions of the colors of images, common for all the images and lists (PDFRasterImageColors::create). The key has the pointers of the space
+    /// and of the group, so the entry keeps them.
+    struct ImageColors
+    {
+        PDFColorSpacePointer space;
+        PDFRasterGroupColorsPointer group;
+        std::shared_ptr<PDFRasterImageColors> colors;
+    };
+    std::map<std::tuple<const void*, const void*, PDFRasterConversionMode, float, float>, ImageColors> imageColors;
+
+    /// The first of the different ones. Each image reads its space from the document, so equal spaces are different objects.
+    std::vector<std::shared_ptr<PDFRasterImageColors>> differentImageColors;
 };
 
 }   // namespace pdf

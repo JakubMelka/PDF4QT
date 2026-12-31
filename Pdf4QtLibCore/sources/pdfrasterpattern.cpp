@@ -87,6 +87,9 @@ public:
     /// Estimated number of the cells in the area, from the area where the corner of such a cell can be
     double getCellCount(const QSizeF& area) const;
 
+    /// Mean number of the cells for one pixel
+    double getCellDensity() const { return 1.0 / std::abs(getCross(m_column.vector, m_row.vector)); }
+
     /// Calls the function (column, row, pixels of the cell in the area) for all the cells that can touch the pixels, always in the same order. It ends
     /// when the function returns false.
     /// \param offset The lattice is moved by this vector
@@ -339,6 +342,8 @@ public:
     virtual qint64 getWork(const QRect& bounds) const override;
     virtual qint64 getLimitedWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
+    virtual void addDrawing(const PDFRasterDrawing& drawing) const override;
+    virtual void finishDrawings(PDFRasterPreparation& preparation) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
 private:
@@ -391,7 +396,10 @@ private:
 
     /// Finds what the prepared cells have in common, and leaves out the empty ones
     void summarizeCells();
-    void createPeriod(const PDFRasterDrawListSettings& settings);
+    void createPeriod(const PDFRasterDrawListSettings& settings, PDFRasterPreparation& preparation);
+
+    /// Counts the pixels of the cells drawn in the area
+    void addCells(const PDFRasterDrawing& drawing) const;
 
     void drawRows(const Rows& rows, PDFTileRenderer& renderer) const;
     void copyRows(const Rows& rows) const;
@@ -414,6 +422,9 @@ private:
     std::array<std::vector<float>, PDFRasterComponents::MAXIMUM> m_periodColors;
     std::vector<float> m_periodShape;
     std::vector<float> m_periodAlpha;
+
+    mutable QRect m_drawnArea;                  ///< What is drawn of the cells, in the pixels of their lists
+    mutable double m_drawnPixelCount = 0.0;     ///< The same pixels in all their places
 };
 
 PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Request& request, const PDFRasterTiling& tiling) :
@@ -487,7 +498,7 @@ PDFRasterTilingSource::PDFRasterTilingSource(const PDFRasterSourceFactory::Reque
         }
         else
         {
-            createPeriod(settings);
+            createPeriod(settings, *request.nesting.preparation);
         }
     }
 }
@@ -616,8 +627,73 @@ qint64 PDFRasterTilingSource::getMemorySize(int tileSize) const
     return (groupCount + backdropCount) * (std::popcount(m_components) + 2) * planeSize + m_cellMemorySize;
 }
 
-void PDFRasterTilingSource::createPeriod(const PDFRasterDrawListSettings& settings)
+void PDFRasterTilingSource::addDrawing(const PDFRasterDrawing& drawing) const
 {
+    // The period has been drawn already, see getRows
+    if (m_period.width == 0 || drawing.isMoved)
+    {
+        addCells(drawing);
+    }
+}
+
+void PDFRasterTilingSource::addCells(const PDFRasterDrawing& drawing) const
+{
+    if (m_cells.empty() || drawing.area.isEmpty())
+    {
+        return;
+    }
+    const auto addArea = [this, &drawing](const QRect& area, double count)
+    {
+        m_drawnArea |= area;
+        m_drawnPixelCount += drawing.count * count * area.width() * area.height();
+    };
+    if (!m_isMoved)
+    {
+        // Each cell is at its place
+        addArea(drawing.area, 1.0);
+        return;
+    }
+
+    // A few cells can be mostly cut away, or much smaller than the steps between them. Many of them have the mean number of repetitions.
+    constexpr double MAXIMUM_VISITED_COUNT = 16.0;
+    const QRect cellArea(QPoint(0, 0), m_cells.front().drawList->getSize());
+    if (m_lattice.getCellCount(drawing.area.size()) > MAXIMUM_VISITED_COUNT)
+    {
+        addArea(cellArea, m_lattice.getCellDensity() * drawing.area.width() * drawing.area.height());
+        return;
+    }
+    m_lattice.forEachCell(drawing.area, QPointF(), [&](qint64 column, qint64 row, const QRect& pixels)
+    {
+        const QRect area = QRectF(pixels).translated(-m_lattice.getOffset(column, row) - m_origin).toAlignedRect().intersected(cellArea);
+        if (!area.isEmpty())
+        {
+            addArea(area, 1.0);
+        }
+        return true;
+    });
+}
+
+void PDFRasterTilingSource::finishDrawings(PDFRasterPreparation& preparation) const
+{
+    if (m_drawnArea.isEmpty())
+    {
+        return;
+    }
+    PDFRasterDrawing drawing;
+    drawing.area = std::exchange(m_drawnArea, QRect());
+    drawing.count = std::exchange(m_drawnPixelCount, 0.0) / (double(drawing.area.width()) * drawing.area.height());
+    drawing.isMoved = m_isMoved;
+    for (const Cell& cell : m_cells)
+    {
+        cell.drawList->addDrawing(drawing, preparation);
+    }
+}
+
+void PDFRasterTilingSource::createPeriod(const PDFRasterDrawListSettings& settings, PDFRasterPreparation& preparation)
+{
+    addCells(PDFRasterDrawing{ QRect(0, 0, m_period.width, m_period.height) });
+    finishDrawings(preparation);
+
     // The rows are drawn as for a tile, always at the same place
     const int tileSize = settings.tileSize;
     const size_t planeSize = size_t(tileSize) * size_t(tileSize);

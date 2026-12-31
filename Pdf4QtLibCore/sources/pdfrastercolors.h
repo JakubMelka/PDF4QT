@@ -28,6 +28,7 @@
 #include "pdfcolorspaces.h"
 
 #include <QByteArray>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
@@ -203,8 +204,15 @@ public:
     ///        is converted, so the color is as if it were given directly in DeviceCMYK (the implicit conversion of 8.6.5.7).
     Mask getZeroComponents(const PDFColorComponent* color, bool isDefaultCmyk = false) const;
 
+    /// Errors of the color management, which does not convert the space; the colors go through the RGB color of the normal view then. A source of
+    /// colors reports them; those of a color set by an operator are reported by the recording of the scene.
+    const QStringList& getErrors() const { return m_errors; }
+
     /// Components of a color of the space
     int getSourceCount() const { return m_sourceCount; }
+
+    /// Is a tint only a component of the color or its complement? Then nothing is computed for a color.
+    bool isDirect() const { return m_steps.empty() && !m_sources.empty() && m_isUnitRange; }
 
     /// Tints of one color, 0 in the planes that are not painted
     Tints getTints(const PDFColorComponent* color) const;
@@ -255,6 +263,7 @@ private:
     std::vector<std::pair<float, float>> m_ranges;  ///< Of the components of m_space
     bool m_isUnitRange = true;                  ///< All ranges are 0 to 1
     bool m_isDisplayColor = false;              ///< The color management does not know the space: through the RGB color of the normal view
+    QStringList m_errors;
 
     std::vector<int> m_targets;                 ///< Painted planes
     std::vector<int> m_sources;                 ///< For each painted plane the component of the last space, -1 = zero; empty = by the color management

@@ -82,6 +82,10 @@
 #include <optional>
 #include <thread>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -126,7 +130,7 @@ class RasterBenchmarkMemory
 {
 public:
     RasterBenchmarkMemory() :
-        m_begin(getUsedMemory()),
+        m_begin(getMemoryAtBegin()),
         m_peak(m_begin),
         m_thread([this]() { run(); })
     {
@@ -172,6 +176,16 @@ public:
     }
 
 private:
+    /// The allocator of glibc keeps released memory, and a new block taken from it does not make the process larger. So the
+    /// free memory is returned to the system first, otherwise the peak would depend on what was drawn before.
+    static qint64 getMemoryAtBegin()
+    {
+#if defined(__GLIBC__)
+        malloc_trim(0);
+#endif
+        return getUsedMemory();
+    }
+
     void run()
     {
         while (!m_isStopped)
@@ -712,6 +726,27 @@ public:
                 const int size = 30 + i % 20;
                 page.add("q 11 0 0 11 " + RasterTestPage::numbers({ 10.0 + 14.3 * (i % 40), 20.0 + 16.1 * (i / 40) }) + " cm " + addImage(page, size, size, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(size, size, 3)) + " Do Q");
             }
+        });
+        // An image cannot be painted by a constant color, and its sides are rounded for each place
+        const auto addImageCells = [imageDivisor](RasterTestPage& page, const QByteArray& image, const QByteArray& color)
+        {
+            page.setGroup("/CS /DeviceRGB");
+            const double step = std::sqrt(WIDTH * HEIGHT / 100000.0) * imageDivisor;
+            const QByteArray pattern = page.addTilingPattern(color + " q " + RasterTestPage::numbers({ 0.8 * step, 0.0, 0.0, 0.8 * step, 0.1 * step, 0.1 * step }) + " cm " + image + " Do Q", QRectF(0, 0, step, step), step, step);
+            page.add("/Pattern cs " + pattern + " scn " + RasterTestPage::rect(QRectF(0, 0, WIDTH, HEIGHT)) + "f");
+        };
+        add("100000 small cells of an image", 1, [addImage, createPhotograph, addImageCells](RasterTestPage& page)
+        {
+            addImageCells(page, addImage(page, 4, 4, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(4, 4, 3)), QByteArray());
+        });
+        add("100000 small cells of a photograph", 1, [addImage, createPhotograph, addImageCells, imageDivisor](RasterTestPage& page)
+        {
+            const int size = 600 / imageDivisor;
+            addImageCells(page, addImage(page, size, size, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(size, size, 3)), QByteArray());
+        });
+        add("100000 small cells of a stencil", 1, [addImage, addImageCells](RasterTestPage& page)
+        {
+            addImageCells(page, addImage(page, 8, 8, "/ImageMask true /BitsPerComponent 1", QByteArray::fromHex("183c7eff7e3c1800")), "0.8 0.2 0.1 rg");
         });
         add("6 shadings in DeviceN", 1, [](RasterTestPage& page)
         {

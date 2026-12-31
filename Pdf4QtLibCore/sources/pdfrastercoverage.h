@@ -147,6 +147,9 @@ public:
     /// \param cache Outlines of the glyphs, or nullptr. It is used only for the shapes, which are not widened.
     static PDFRasterShape createFill(const PDFRasterGeometry& geometry, const QTransform& toDevice, const QRect& page, bool isWidened, PDFRasterOutlineCache* cache = nullptr);
 
+    /// A rectangle in the device, never widened
+    static PDFRasterShape createRectangle(const QRectF& box, const QRect& page);
+
     /// Outline of a stroke with its dashes, by the rules of PDFDeviceGeometry
     static PDFRasterShape createStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& toDevice, const QRect& page);
 
@@ -319,7 +322,10 @@ public:
     int getBoxClip() const { return m_boxClip; }
 
     /// The box itself, not cut by the page. Nothing, if there is none, or it is not parallel to the axes.
-    std::optional<QRectF> getBox() const;
+    std::optional<QRectF> getBox() const { return m_boxClip != 0 ? getRectangle(m_boxClip) : std::nullopt; }
+
+    /// The clip with all its parents, if it is one rectangle parallel to the axes, not cut by the page
+    std::optional<QRectF> getRectangle(int clip) const;
 
     const PDFRasterClipBudgetPointer& getBudget() const { return m_budget; }
 

@@ -1671,6 +1671,10 @@ std::shared_ptr<const PDFRasterSource> PDFRasterShadingSourceBuilder::create()
         // It is painted, the function can fail only for some inputs
         m_request.reportError(RenderErrorType::Error, PDFTranslationContext::tr("The function of a shading has an error."));
     }
+    for (const QString& error : colors->getConversion().getErrors())
+    {
+        m_request.reportError(RenderErrorType::Error, error);
+    }
     if (!colors->getConversion().isPainted())
     {
         return std::make_shared<PDFRasterEmptyShadingSource>();

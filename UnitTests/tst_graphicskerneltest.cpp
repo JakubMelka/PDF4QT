@@ -148,8 +148,7 @@ struct TestData
     std::array<float, 3> constant = { };            ///< Cs of the variants with one color
 
     // Others
-    std::array<TestRow<float>, 2> doubleRow;        ///< 2 * count pixels
-    TestRow<unsigned char> bytes;                   ///< STRIDE * count - (STRIDE - 1) values, the last one is read
+    TestRow<unsigned char> bytes;
     TestRow<unsigned short> shorts;
     TestRow<float> image;
     TestRow<int> column;
@@ -165,7 +164,6 @@ struct TestData
 
     std::array<TestTarget<float>, 3> target;        ///< Starts as the backdrop
     TestTarget<int> targetIntegers;                 ///< Starts as the column
-    TestTarget<unsigned char> targetBytes;
     TestTarget<unsigned short> targetShorts;        ///< 4 * count
     TestTarget<unsigned int> targetPixels;
     TestTarget<float> targetInterleaved;            ///< componentCount * count
@@ -179,7 +177,6 @@ struct TestData
         std::for_each(target.begin(), target.end(), function);
         std::for_each(targetComponents.begin(), targetComponents.end(), function);
         function(targetIntegers);
-        function(targetBytes);
         function(targetShorts);
         function(targetPixels);
         function(targetInterleaved);
@@ -193,8 +190,8 @@ struct TestData
 TestData::TestData(int count, TestValues values, unsigned int seed) :
     count(count),
     alpha(count),
-    bytes(count ? STRIDE * (count - 1) + 1 : 0),
-    shorts(count ? STRIDE * (count - 1) + 1 : 0),
+    bytes(count),
+    shorts(count),
     image(IMAGE_WIDTH * IMAGE_HEIGHT),
     column(count),
     row(count),
@@ -207,7 +204,6 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
     componentCount(1 + static_cast<int>(seed % MAXIMUM_COMPONENTS)),
     interleaved(componentCount * count),
     targetIntegers(count),
-    targetBytes(count),
     targetShorts(4 * count),
     targetPixels(count),
     targetInterleaved(componentCount * count)
@@ -280,14 +276,6 @@ TestData::TestData(int count, TestValues values, unsigned int seed) :
         pixel[i] = static_cast<int>(generator() % static_cast<unsigned int>(count));
     }
 
-    for (TestRow<float>& current : doubleRow)
-    {
-        current = TestRow<float>(2 * count);
-        for (int i = 0; i < 2 * count; ++i)
-        {
-            current[i] = getValue(i % 5);
-        }
-    }
     for (size_t i = 0; i < bytes.size(); ++i)
     {
         bytes[i] = static_cast<unsigned char>(generator());
@@ -711,14 +699,8 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
     }
 
     // Conversions
-    add("convertFromUInt8", [](const Table& t, Data& d) { t.convertFromUInt8(d.target[0].data(), d.bytes.data(), 1.0f / 255.0f, 0.0f, d.count); },
-        [](const Data& d, int i) { return d.bytes[i] / 255.0; });
     add("convertFromUInt16", [](const Table& t, Data& d) { t.convertFromUInt16(d.target[0].data(), d.shorts.data(), -1.0f / 65535.0f, 1.0f, d.count); },
         [](const Data& d, int i) { return 1.0 - d.shorts[i] / 65535.0; });
-    add("extractFromUInt8", [](const Table& t, Data& d) { t.extractFromUInt8(d.target[0].data(), d.bytes.data(), Data::STRIDE, 1.0f / 255.0f, 0.0f, d.count); },
-        [](const Data& d, int i) { return d.bytes[i * Data::STRIDE] / 255.0; });
-    add("extractFromUInt16", [](const Table& t, Data& d) { t.extractFromUInt16(d.target[0].data(), d.shorts.data(), Data::STRIDE, -1.0f / 65535.0f, 1.0f, d.count); },
-        [](const Data& d, int i) { return 1.0 - d.shorts[i * Data::STRIDE] / 65535.0; });
 
     kernels.push_back({ "interleave", [](const Table& t, Data& d)
         {
@@ -758,9 +740,6 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         } });
 
     const auto toInteger = [](double value, double maximum) { return std::floor(std::clamp(value, 0.0, 1.0) * maximum + 0.5); };
-    kernels.push_back({ "convertToUInt8", [](const Table& t, Data& d) { t.convertToUInt8(d.targetBytes.data(), d.source[0].data(), d.count); },
-        [toInteger](const Data& d, int i) -> Result { return { toInteger(d.source[0][i], 255.0), 0.0, 0.0, 0.0 }; },
-        [](const Data& d, int i) -> Result { return { double(d.targetBytes[i]), 0.0, 0.0, 0.0 }; }, 0.0 });
     kernels.push_back({ "convertToUInt16", [](const Table& t, Data& d) { t.convertToUInt16(d.targetShorts.data(), d.source[0].data(), d.count); },
         [toInteger](const Data& d, int i) -> Result { return { toInteger(d.source[0][i], 65535.0), 0.0, 0.0, 0.0 }; },
         [](const Data& d, int i) -> Result { return { double(d.targetShorts[i]), 0.0, 0.0, 0.0 }; }, 0.0 });
@@ -776,8 +755,6 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         [](const Data& d, int i) -> Result { return { double(d.targetShorts[4 * i]), double(d.targetShorts[4 * i + 1]), double(d.targetShorts[4 * i + 2]), double(d.targetShorts[4 * i + 3]) }; }, 0.0 });
 
     // Images
-    add("reduceHalf", [](const Table& t, Data& d) { t.reduceHalf(d.target[0].data(), d.doubleRow[0].data(), d.doubleRow[1].data(), d.count); },
-        [](const Data& d, int i) { return (double(d.doubleRow[0][2 * i]) + d.doubleRow[0][2 * i + 1] + d.doubleRow[1][2 * i] + d.doubleRow[1][2 * i + 1]) / 4.0; });
     kernels.push_back({ "imagePositions", [](const Table& t, Data& d) { t.imagePositions(d.targetIntegers.data(), d.target[0].data(), -3.0 + d.constant[0], 0.3, 5, Data::IMAGE_WIDTH - 1, Data::IMAGE_WIDTH - 2, d.count); },
         [](const Data& d, int i) -> Result
         {
@@ -830,6 +807,35 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             }
             return d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(innerCount + 1) + d.mask[3][i] * getPixel(innerCount + 2);
         });
+    kernels.push_back({ "reducePixels", [](const Table& t, Data& d)
+        {
+            // Three or four components, the pixels begin in the first row of the image
+            std::array<float*, Data::MAXIMUM_COMPONENTS> targets = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.end(), targets.begin(), [](const TestTarget<float>& target) { return target.data(); });
+            t.reducePixels(targets.data(), 3 + d.componentCount % 2, d.image.data(), d.column.data(), d.row.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.mask[3].data(), d.count);
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            const int stride = 3 + d.componentCount % 2;
+            for (int k = 0; k < stride; ++k)
+            {
+                const auto getPixel = [&d, i, k, stride](int j) { return double(d.image[d.column[i] + k + j * stride]); };
+                double sum = 0.0;
+                for (int j = 1; j <= d.row[i]; ++j)
+                {
+                    sum += getPixel(j);
+                }
+                result[size_t(k)] = d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(d.row[i] + 1) + d.mask[3][i] * getPixel(d.row[i] + 2);
+            }
+            return result;
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.begin() + 3 + d.componentCount % 2, result.begin(), [i](const TestTarget<float>& target) { return target[i]; });
+            return result;
+        } });
     add("mixColumns", [](const Table& t, Data& d) { t.mixColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.index.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.count); },
         [](const Data& d, int i)
         {
@@ -838,17 +844,11 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
         });
 
     // Colors
-    static constexpr float COEFFICIENTS[] = { 0.5f, -1.25f, 2.0f, 0.75f, -0.25f, 0.125f };
+    static constexpr float COEFFICIENTS[] = { 0.5f, -1.25f, 2.0f, 0.75f, -0.25f };
     add("combine3", [](const Table& t, Data& d) { t.combine3(d.target[0].data(), d.source[0].data(), d.source[1].data(), d.source[2].data(), COEFFICIENTS, d.count); },
         [](const Data& d, int i) { return 0.5 * d.source[0][i] - 1.25 * d.source[1][i] + 2.0 * d.source[2][i] + 0.75; });
     add("combine4", [](const Table& t, Data& d) { t.combine4(d.target[0].data(), d.source[0].data(), d.source[1].data(), d.source[2].data(), d.mask[0].data(), COEFFICIENTS, d.count); },
         [](const Data& d, int i) { return 0.5 * d.source[0][i] - 1.25 * d.source[1][i] + 2.0 * d.source[2][i] + 0.75 * d.mask[0][i] - 0.25; });
-    add("combine", [](const Table& t, Data& d)
-        {
-            const float* const sources[] = { d.source[0].data(), d.source[1].data(), d.source[2].data(), d.mask[0].data(), d.mask[1].data() };
-            t.combine(d.target[0].data(), sources, 5, COEFFICIENTS, d.count);
-        },
-        [](const Data& d, int i) { return 0.5 * d.source[0][i] - 1.25 * d.source[1][i] + 2.0 * d.source[2][i] + 0.75 * d.mask[0][i] - 0.25 * d.mask[1][i] + 0.125; });
     add("interpolate", [](const Table& t, Data& d)
         {
             // The last position is the value before the last one
@@ -1542,23 +1542,6 @@ void GraphicsKernelTest::recipes()
                 QVERIFY(std::abs(third[i] - d.source[0][i]) <= 2.0e-5);
             }
         }
-
-        // The mean of four pixels weighted by their alpha
-        {
-            const TestRow<float>& alpha = d.doubleRow[0];
-            const TestRow<float>& color = d.doubleRow[1];
-            const TestRow<float> premultiplied(2 * COUNT);
-            table->multiply(premultiplied.data(), color.data(), alpha.data(), 2 * COUNT);
-            table->reduceHalf(first.data(), premultiplied.data(), premultiplied.data(), COUNT);
-            table->reduceHalf(second.data(), alpha.data(), alpha.data(), COUNT);
-            table->unpremultiply(third.data(), first.data(), second.data(), COUNT);
-            for (int i = 0; i < COUNT; ++i)
-            {
-                const double weight = double(alpha[2 * i]) + alpha[2 * i + 1];
-                const double sum = double(alpha[2 * i]) * color[2 * i] + double(alpha[2 * i + 1]) * color[2 * i + 1];
-                QVERIFY(isClose(third[i], weight > 0.0 ? sum / weight : 0.0));
-            }
-        }
     }
 }
 
@@ -1571,21 +1554,7 @@ void GraphicsKernelTest::conversions()
 {
     const PDFGraphicsKernelTable* table = getTestedTable();
 
-    // Every value of 8 and 16 bits comes back, the largest one is exactly 1
-    {
-        const TestRow<unsigned char> source(256);
-        const TestRow<float> values(256);
-        const TestRow<unsigned char> target(256);
-        for (int i = 0; i < 256; ++i)
-        {
-            source[i] = static_cast<unsigned char>(i);
-        }
-        table->convertFromUInt8(values.data(), source.data(), 1.0f / 255.0f, 0.0f, 256);
-        table->convertToUInt8(target.data(), values.data(), 256);
-        QCOMPARE(std::memcmp(source.data(), target.data(), 256), 0);
-        QVERIFY(values[0] == 0.0f);
-        QVERIFY(values[255] == 1.0f);
-    }
+    // Every value of 16 bits comes back, the largest one is exactly 1
     {
         const TestRow<unsigned short> source(65536);
         const TestRow<float> values(65536);
@@ -1602,19 +1571,16 @@ void GraphicsKernelTest::conversions()
 
     // Rounding on both sides of a half, limits: a value over 1 must not start from 0 again
     const TestRow<float> source(256);
-    const TestRow<unsigned char> bytes(256);
     const TestRow<unsigned short> shorts(256);
     const TestRow<unsigned int> pixels(256);
     for (int i = 0; i < 255; ++i)
     {
         source[i] = float((i + (i % 2 ? 0.51 : 0.49)) / 255.0);
     }
-    table->convertToUInt8(bytes.data(), source.data(), 256);
     table->packArgb32(pixels.data(), source.data(), source.data(), source.data(), source.data(), 256);
     for (int i = 0; i < 255; ++i)
     {
         const unsigned int expected = i + i % 2;
-        QCOMPARE(static_cast<unsigned int>(bytes[i]), expected);
         QCOMPARE(pixels[i], expected * 0x01010101u);
     }
 
@@ -1625,12 +1591,10 @@ void GraphicsKernelTest::conversions()
     {
         source[i] = limits[i % 8];
     }
-    table->convertToUInt8(bytes.data(), source.data(), 256);
     table->convertToUInt16(shorts.data(), source.data(), 256);
     table->packArgb32(pixels.data(), source.data(), source.data(), source.data(), source.data(), 256);
     for (int i = 0; i < 256; ++i)
     {
-        QCOMPARE(int(bytes[i]), expectedLimits[i % 8] * 255);
         QCOMPARE(int(shorts[i]), expectedLimits[i % 8] * 65535);
         QCOMPARE(pixels[i], expectedLimits[i % 8] ? 0xFFFFFFFFu : 0u);
     }
@@ -1648,15 +1612,15 @@ void GraphicsKernelTest::notANumber()
     const TestRow<float> source(64);
     const TestTarget<float> target(64);
     const TestTarget<int> index(64);
-    const TestTarget<unsigned char> bytes(64);
+    const TestTarget<unsigned int> pixels(64);
     const TestTarget<unsigned short> shorts(64);
     table->fill(source.data(), std::numeric_limits<float>::quiet_NaN(), 64);
 
-    table->convertToUInt8(bytes.data(), source.data(), 64);
+    table->packArgb32(pixels.data(), source.data(), source.data(), source.data(), source.data(), 64);
     table->convertToUInt16(shorts.data(), source.data(), 64);
     for (int i = 0; i < 64; ++i)
     {
-        QCOMPARE(int(bytes[i]), 0);
+        QCOMPARE(pixels[i], 0u);
         QCOMPARE(int(shorts[i]), 0);
     }
 
@@ -2033,7 +1997,6 @@ void GraphicsKernelTest::brokenRules_data()
     QTest::newRow("alignment") << QString("alignment") << true;
     QTest::newRow("count") << QString("count") << true;
     QTest::newRow("overlap") << QString("overlap") << true;
-    QTest::newRow("overlap behind the first half of a source of reduceHalf") << QString("reduceHalf") << true;
     QTest::newRow("overlap behind the first quarter of the target of packRgba64") << QString("packRgba64") << true;
     QTest::newRow("overlap of a coverage with its differences") << QString("runningCoverage") << true;
     QTest::newRow("overlap in the interleaved pixels") << QString("interleave") << true;
@@ -2199,11 +2162,7 @@ int main(int argc, char* argv[])
         memory.allocate(4096);
         const PDFGraphicsKernelTable& table = PDFGraphicsKernel::get();
         const int count = rule == "count" ? 17 : 32;
-        if (rule == "reduceHalf")
-        {
-            table.reduceHalf(rows.data() + 16, rows.data(), rows.data() + 64, 16);
-        }
-        else if (rule == "packRgba64")
+        if (rule == "packRgba64")
         {
             // The target has 128 bytes, a source starts in its second half
             unsigned short* target = memory.takeShorts(1024);

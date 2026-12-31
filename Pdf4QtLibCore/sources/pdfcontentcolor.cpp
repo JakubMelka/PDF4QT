@@ -233,8 +233,8 @@ public:
         return std::nullopt;
     }
 
-    /// The numbers of the /Range array of a dictionary, as many as \p count (no value, when the array is not there
-    /// or not of numbers)
+    /// The numbers of the /Range array of a dictionary, as many as \p count (no value, when the array is not there, not of
+    /// numbers, or has a minimum over the maximum: PDFAbstractColorSpace::readRanges)
     static std::optional<std::vector<PDFReal>> getRange(const PDFDocument* document, const PDFDictionary* dictionary, size_t count)
     {
         if (!dictionary || !dictionary->hasKey("Range"))
@@ -253,6 +253,10 @@ public:
         {
             const std::optional<PDFReal> number = getNumber(document->getObject(rangeObject.getArray()->getItem(i)));
             if (!number || !std::isfinite(*number))
+            {
+                return std::nullopt;
+            }
+            if (i % 2 == 1 && result.back() > *number)
             {
                 return std::nullopt;
             }
@@ -423,10 +427,6 @@ public:
             {
                 // ISO 32000-2, 8.6.5.4: L* 0 ... 100; a*, b* by /Range [amin amax bmin bmax], default -100 ... 100
                 const std::vector<PDFReal> range = getRange(document, parameters, 4).value_or(std::vector<PDFReal>{ -100.0, 100.0, -100.0, 100.0 });
-                if (range[0] > range[1] || range[2] > range[3])
-                {
-                    return false;
-                }
                 space->components = { createComponent(PDFContentColorSpaces::tr("L*"), 0.0, 0.0, 100.0),
                                       createComponent(PDFContentColorSpaces::tr("a*"), 0.0, range[0], range[1]),
                                       createComponent(PDFContentColorSpaces::tr("b*"), 0.0, range[2], range[3]) };
@@ -440,7 +440,7 @@ public:
 
             case Family::ICCBased:
             {
-                // ISO 32000-2, 8.6.5.5: /N components, each by /Range (default 0 ... 1); the alternate space, else by /N
+                // ISO 32000-2, 8.6.5.5: /N components, each by /Range, else by the space of the profile; the alternate space, else by /N
                 const PDFICCBasedColorSpace* icc = dynamic_cast<const PDFICCBasedColorSpace*>(oldSpace);
                 if (!icc)
                 {
@@ -449,15 +449,8 @@ public:
 
                 const size_t count = icc->getColorComponentCount();
                 space->baseFamily = getFamily(icc->getAlternateColorSpace());
-                std::vector<PDFReal> range;
-                const std::optional<std::vector<PDFReal>> readRange = getRange(document, parameters, 2 * count);
-                for (size_t i = 0; i < count; ++i)
-                {
-                    range.push_back(readRange ? (*readRange)[2 * i] : 0.0);
-                    range.push_back(readRange ? (*readRange)[2 * i + 1] : 1.0);
-                }
-
-                const std::vector<QString> names = getComponentNames(space->baseFamily, count);
+                const std::vector<PDFReal> range(icc->getRange().cbegin(), icc->getRange().cbegin() + 2 * count);
+                const std::vector<QString> names = icc->isLab() ? std::vector<QString>{ PDFContentColorSpaces::tr("L*"), PDFContentColorSpaces::tr("a*"), PDFContentColorSpaces::tr("b*") } : getComponentNames(space->baseFamily, count);
                 for (size_t i = 0; i < count; ++i)
                 {
                     if (range[2 * i] > range[2 * i + 1])
@@ -465,6 +458,7 @@ public:
                         return false;
                     }
                     space->components.push_back(createComponent(names[i], 0.0, range[2 * i], range[2 * i + 1]));
+                    space->components.back().isPercent = space->components.back().isPercent && !icc->isLab();
                 }
 
                 // The data color space of the profile: the bytes 16 - 19 of its header (isBlendSpace)

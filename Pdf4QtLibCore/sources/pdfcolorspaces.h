@@ -86,11 +86,12 @@ static constexpr const char* CAL_WHITE_POINT = "WhitePoint";
 static constexpr const char* CAL_BLACK_POINT = "BlackPoint";
 static constexpr const char* CAL_GAMMA = "Gamma";
 static constexpr const char* CAL_MATRIX = "Matrix";
-static constexpr const char* CAL_RANGE = "Range";
+
+/// Ranges of the components of the spaces Lab and ICCBased
+static constexpr const char* COLOR_COMPONENT_RANGE = "Range";
 
 static constexpr const char* ICCBASED_ALTERNATE = "Alternate";
 static constexpr const char* ICCBASED_N = "N";
-static constexpr const char* ICCBASED_RANGE = "Range";
 
 enum class BlackPointCompensationMode
 {
@@ -460,10 +461,11 @@ public:
     /// Returns color space identification
     virtual ColorSpace getColorSpace() const = 0;
 
-    /// Returns true, if two color spaces are equal
+    /// Returns true, if two color spaces are equal: each color means the same in both of them. All what a color depends on is compared, also the
+    /// functions of the tints. The same object is found at once. The spaces /Pattern are equal only, if they are the same object.
     virtual bool equals(const PDFAbstractColorSpace* other) const;
 
-    /// Returns true, if this color space can be used for blending
+    /// Returns true, if this color space can be used for blending (an ICCBased space of L*a*b* cannot, ISO 32000-2, 11.6.6)
     bool isBlendColorSpace() const;
 
     /// Returns default color for the color space
@@ -691,6 +693,14 @@ protected:
                                                                  const QByteArray& name,
                                                                  int recursion,
                                                                  std::set<QByteArray>& usedNames);
+
+    /// Reads the ranges of the components (the entry Range). An array of another size, or with a minimum over the maximum, or with a number that is not
+    /// finite, is not valid, the ranges stay as they are then.
+    /// \param document Document
+    /// \param dictionary Dictionary with the entry
+    /// \param ranges The minimum and the maximum of each component
+    /// \param count Count of the numbers
+    static void readRanges(const PDFDocument* document, const PDFDictionary* dictionary, PDFColorComponent* ranges, size_t count);
 
     /// Converts XYZ value to the standard RGB value (linear). No gamma correction is applied.
     /// Default transformation matrix is applied.
@@ -939,12 +949,29 @@ public:
                                                          int recursion,
                                                          std::set<QByteArray>& usedNames);
 
+    /// Ranges of the components of the colors that the profile describes (ISO 32000-2, Table 68), used without a valid /Range
+    /// \param iccProfileData Data of the profile
+    /// \param componentCount Number of the components of the color space
+    static Ranges getProfileRanges(const QByteArray& iccProfileData, size_t componentCount);
+
+    /// Are the colors in L*a*b*? The other spaces of a profile have the components from 0 to 1.
+    bool isLab() const { return isLabProfile(m_iccProfileData, getColorComponentCount()); }
+
     const Ranges& getRange() const;
     const QByteArray& getIccProfileData() const;
     const QByteArray& getIccProfileDataChecksum() const;
     const PDFAbstractColorSpace* getAlternateColorSpace() const;
 
 private:
+    /// Is it a profile of a space with this number of components, which the color management can use? It is decided by its header only.
+    bool isProfileKnown() const;
+
+    static bool isLabProfile(const QByteArray& iccProfileData, size_t componentCount);
+
+    /// The space used when the color management does not convert the profile. The values of L*a*b* mean nothing in another space, so the space
+    /// Lab with the white point of the profiles (D50) is used in place of it.
+    static PDFColorSpacePointer getUsableAlternateColorSpace(PDFColorSpacePointer alternateColorSpace, const Ranges& range, const QByteArray& iccProfileData);
+
     PDFColorSpacePointer m_alternateColorSpace;
     Ranges m_range;
     QByteArray m_iccProfileData;

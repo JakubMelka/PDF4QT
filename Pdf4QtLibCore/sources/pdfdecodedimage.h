@@ -33,6 +33,7 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace pdf
@@ -82,6 +83,10 @@ public:
 
     /// Samples in a pixel, from which the mean is computed. An image, whose samples have the size of the pixels, stays sharp at every position.
     static constexpr double MINIMUM_REDUCTION = 1.0 + 1e-6;
+
+    /// The middle of a pixel nearer to the side of two samples than this one is at the side, it belongs to the next one. The cells of a pattern are at
+    /// rounded places, and such pixels must not be different in them.
+    static constexpr double SIDE_TOLERANCE = 2e-6;
 
     /// The mean for a reduction, else the nearest sample or the interpolation
     static Mode getMode(double step, bool isSmooth);
@@ -163,7 +168,8 @@ public:
         int weightRow = -1;                 ///< Row of the samples, to which the weights belong
         const int* weightIndices = nullptr; ///< Of each pixel in the weights
         float* weights = nullptr;
-        float* factors = nullptr;           ///< The weight for each number of the samples
+        float* factors = nullptr;           ///< The weight for each number of the samples, only if they are not equal
+        std::optional<float> equalWeight;   ///< 0 or 1, if all the used samples of the row have it: large parts of masks are transparent or opaque
     };
 
     /// Prepares the columns for the pixels of a row

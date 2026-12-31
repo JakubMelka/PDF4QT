@@ -64,6 +64,25 @@ Measured once, while the machine was also compiling, so only the ratios matter. 
 
 The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On the 76 of 177 pages of the Ghent suite that the new renderer draws completely, it needs (median) 3.7 times the time of Blend2D for the test pages and 2.1 times for the text pages at 1000 px, 2.1 and 1.9 times at 4096 px, and about as much as `QPainter`. The worst page is GWG 16.4 (blend modes in ICC based CMYK), 9.7 times at 1000 px.
 
+**After the third wave** (2026-12-31, one thread, 185 pages, the longer side has 1000 or 4096 px). The time in milliseconds is the geometric mean of the recording or compiling with the first drawing; the peak of the memory in MiB contains the finished picture. The old renderer had 10 seconds for a page and did not finish 14 of them, they are not in its means. Images with one component, small images in patterns and Lab profiles were changed after this measurement.
+
+| Pages | Old | New | New with inks | QPainter | Blend2D | Peak old | Peak new | Peak Blend2D |
+|---|---|---|---|---|---|---|---|---|
+| 35 synthetic, 1000 px | 1000 | 19 | 68 | 41 | 38 | 261 | 6 | 16 |
+| 61 of the Ghent suite, 1000 px | 888 | 18 | 27 | 21 | 13 | 148 | 10 | 7 |
+| 48 real, 1000 px | 961 | 6.1 | 19 | 9.9 | 7.6 | 156 | 8 | 8 |
+| 41 with photographs, 1000 px | 1900 | 65 | 76 | 48 | 36 | 420 | 18 | 14 |
+| 35 synthetic, 4096 px | - | 123 | 500 | 122 | 123 | - | 50 | 71 |
+| 61 of the Ghent suite, 4096 px | - | 74 | 139 | 54 | 32 | - | 47 | 44 |
+| 48 real, 4096 px | - | 32 | 129 | 36 | 25 | - | 54 | 54 |
+| 41 with photographs, 4096 px | - | 233 | 317 | 110 | 72 | - | 70 | 67 |
+
+- The old renderer does the work of "new with inks": it is 16 to 53 times slower. Only three RGB pages are slower with the inks than in the old one (two shadings over the page, 2000 small images), because their pixels go to CMYK and back.
+- A page drawn again is 2.3 to 13 times slower than in Blend2D, which has the colors converted in advance. Nearly all of the difference is the color management.
+- Foreign renderers, the time divided by ours at 1000 / 4096 px: PDFium 0.24 to 0.66 / 0.36 to 0.65, MuPDF 0.34 to 0.65 / 1.2 to 1.7 (this build has no ICC profiles), Poppler 1.4 to 2.8 / 2.5 to 3.1, Ghostscript 1.1 to 2.3 / 1.3 to 2.5. Three of them ran in WSL. **Ours is here the drawing without the inks**, because the others painted to RGB too. Against "new with inks" the RGB drawing of Ghostscript is faster in six of the eight rows (0.3 to 0.94 of our time) and slower only on the photographs (1.05 and 1.8), but it is the setting with 11 wrong Ghent pages. The time of Ghostscript with a separation device and the output intent, which is the fair opponent of our inks, was not measured yet.
+- **Correctness**, 66 own pages with 372 areas, expected colors computed from the clauses of ISO 32000-2: new 372 right, Ghostscript 352, the old renderer 343, MuPDF 322 and 30 imprecise, Poppler 318, PDFium 303, the normal view 162. PDFium does not simulate the overprint, MuPDF has no ICC profiles. Of the 20 others of Ghostscript 9 come from its own weights of the luminosity, which 11.5.3 leaves to the implementation, 7 are knockout groups (AIS is ignored; a non-isolated group painted with an alpha), 4 are a page where it crashes.
+- **Ghent suite**, 61 pages, pages with a cross: new with inks 0, Ghostscript 1 (layers of 15.2, not the transparency), Poppler 3, MuPDF 7 (six because of the missing ICC profiles), the old renderer 8, PDFium 26, the normal view 28. Ghostscript has to run with a separation device and the output intent of the document; with an RGB device it had 11, which was a fault of the settings. The fields come from our own picture, which was judged by eye before, and 12 pages have no field to judge, so our zero says that nothing got worse.
+
 ### Wrong results, reproduced
 
 | # | Defect | Expected | Drawn today | Where |
@@ -693,7 +712,7 @@ Each step ends with passing tests. The old renderer stays in use until step 10.
 | 6 | Implicit groups: text, `B`, tiling patterns; soft masks | Pages without images and shadings are complete |
 | 7 | Images with all their masks, shadings | All content is drawn |
 | 8 | Color spaces of groups, spot inks, overprint, sinks | *Output Preview* and *Ink Coverage* can be compared |
-| 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles, [color conversions](#step-9-color-conversions) | The final speed and memory |
+| 9 | Threads, parts of a page, budget, cancellation, classes of pages and tiles, [color conversions](#step-9-color-conversions), [a transform in blocks for Little CMS](#step-9-a-transform-in-blocks-for-little-cms) | The final speed and memory |
 | 10 | Switch *Output Preview*, *Ink Coverage*, *Edit Content* and PdfTool `ink-coverage`, with the [corrections of the two print tools](#step-10-corrections-of-output-preview-and-ink-coverage), and [*Soft Proofing*](#step-10-switch-and-corrections-of-soft-proofing); remove `PDFTransparencyRenderer`; update [arch/](../arch/README.md), the list of modules in [CLAUDE.md](../CLAUDE.md) and [NOTES.txt](../NOTES.txt) | One renderer for the tools |
 | 11 | Test of pages and two passes: first export and thumbnails, then the page view and printing | Correct transparency everywhere, simple pages as fast as today |
 
@@ -732,10 +751,27 @@ Decided by the owner on 2026-12-29. On the finished pages of the Ghent suite the
 - **Images, measured on 2026-12-30** (60 images of the CalPoly corpus and of real documents, one thread, a busy computer, so only a guide), milliseconds for a megapixel: decoding of JPEG 1 to 5, of Flate 4 to 14, of JPEG 2000 about 90; the conversion of the whole image for the normal view 155 to 230, for gray and DeviceRGB too. So the colors cost 40 to 150 times the decoding of a JPEG. The tile renderer converts only the drawn pixels, but RGB with an ICC profile still needs 13 to 176 for a drawn megapixel.
 - **Exact and still faster**: an image of 8 bits with one component has 256 colors at most, all of them can be computed once by Little CMS, without any interpolation. For an RGB profile with curves and a matrix each curve has 256 inputs, the rest is a matrix and the output curve, which a kernel can compute. It has to give the results of Little CMS, see the last point.
 - **DeviceCMYK without a profile:** the formula of 10.4.2.5 in a kernel, without a call of the color management. The result is the same as today.
+- **Inks of an RGB page**: with the picture of the inks its pixels go from RGB to CMYK and back, which makes two pages with shadings 2.5 times slower than in the old renderer. The way there and back is left out where no ink needs it.
+- **Pages with text** spend half of their time in the sink with the search of equal colors, not with their conversion: a fast way for tiles with few colors.
+- **PostScript functions of tints** (DeviceN, GWG 8.1) are a large part of the conversion there, 14 times slower than Blend2D.
 - **Runs of equal pixels** and equal colors of a tile are converted once (partly done), several tiles in several threads.
 - A faster way is accepted only with the same result as the present one. A difference by the rounding of a float is allowed only if no 8-bit and 16-bit output changes.
 
 **`PDFColor` without an allocation** (owner 2026-12-29), as a task of its own before the other parts of step 6, because the parts after it work with colors of many inks: one class with the number of the components and a `std::array` of 32 values in place of `PDFFlatArray<float, 4>`, which allocates memory for more than four. One class and not two for few and many components: the current color of the graphic state can be both, so every function would need both. It keeps the methods of today, so its users do not change. Values over the number are zero. A color space with more than 32 components is refused before a color of it is created, also in the content editor. Measure before and after: the recording and the compiling of a page, spaces with 1, 3, 4 and 8 components, and the memory of a scene with 100,000 objects (`PDFRasterPaint` grows, so equal paints may have to be shared).
+
+### Step 9: A transform in blocks for Little CMS
+
+Approved by the owner on 2026-12-31 as **the first task of the fourth wave**. By VTune, the color management takes 40 to 93 % of the drawing of pages with ICC profiles, because Little CMS computes each color alone. One thread, one color: CMYK to sRGB 215 ns (151 without the output curve), RGB with gamma 2.2 to sRGB 148 ns (82), gray to sRGB 122 ns. Without the power function alone it would be only 1.4 to 1.8 times faster, so the whole way of a color has to be computed in blocks.
+
+- **Place:** an extension of Little CMS by its public plugin interface (a factory of transforms, `lcms2_plugin.h`), registered in an own context, never globally. It gets the finished pipeline of the profiles and decides, whether it knows all its parts. What it does not know is computed by Little CMS as today. So all users of the color management gain, also the normal view and the export.
+- **Own implementation**: the interface is used, no code is taken from Little CMS or from its extensions.
+- **Parts of the pipeline:** curves, matrices with offsets, the conversions of XYZ and L*a*b*, tables of 3 and 4 dimensions, limits of the ranges. Neighboring matrices are joined, curves that do nothing are left out, and equal curves are computed together.
+- **Kernels:** the loops belong to `Pdf4QtGraphicsKernel` and follow its rules: planes of floats, no intrinsics, one source for all instruction sets, the proof that they are vectorized.
+- **Power function:** the number is divided to its exponent and mantissa; the power of the exponent comes from a small table, the power of the mantissa from a polynomial (minimax, designed from Chebyshev points). No rational function, because a division costs much more than a multiplication. The coefficients of the frequent curves are prepared in the source with the script that makes them: sRGB in both directions, gamma 1.8 and 2.2, L* in both directions. For another exponent they are computed when the profile is loaded. A curve given by a table stays a table with the linear interpolation, which the profile prescribes.
+- **Accuracy:** this is no exception from the rule of exact colors: `pow` is an approximation too, only the size of the error matters. A curve has one input, so its error is checked for **all** floats of its range (about a thousand millions), at most a few units of the last place. Colors of a whole transform must not differ from Little CMS in 8 bits, in 16 bits at most by the rounding of values on a border; each such difference is explained.
+- **Proof:** the same transform with the extension and without it: many profiles (matrix, tables, versions 2 and 4, gray, RGB, CMYK, L*a*b*, made in the tests), all intents, the black point compensation, limits, values out of range and not finite, all colors of a coarse grid and random ones, all instruction sets, more threads.
+- **Estimate, not measured:** RGB with a matrix profile 5 to 10 ns for a color (15 to 30 times faster), CMYK by a table 25 to 45 ns (5 to 8 times), where the reading of the large table from the memory limits it. **First a prototype** of both ways shows the real gain. **A gain of 1.5 times is worth the work** (owner 2026-12-31): the rest is left out only when the prototype is below it. The two ways are judged separately, so a small gain of CMYK does not stop RGB. When the whole blocks bring less than expected, the power function alone (1.4 to 1.8 times) is the smaller variant. For a page where the color management takes 90 % of the time, 1.5 times faster colors mean a page 1.4 times faster, for 40 % it is 1.15 times.
+- **After it** measure again: images and pages with profiles, the finished tiles from CMYK to RGB, and whether keeping the converted colors between the tiles is still worth it.
 
 ### Step 10: Corrections of Output Preview and Ink Coverage
 

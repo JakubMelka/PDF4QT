@@ -265,6 +265,13 @@ QByteArray RasterTestProfiles::createWideRgb()
     return saveAndClose(createWideRgbProfile());
 }
 
+QByteArray RasterTestProfiles::createLab()
+{
+    cmsHPROFILE profile = cmsCreateLab2Profile(nullptr);
+    cmsSetDeviceClass(profile, cmsSigColorSpaceClass);
+    return saveAndClose(profile);
+}
+
 QByteArray RasterTestProfiles::createCmyk(bool isVersion4, bool isWide)
 {
     cmsHPROFILE rgbProfile = isWide ? createWideRgbProfile() : RasterTestProfilesHelper::createLinearSrgbProfile(1.0);

@@ -764,6 +764,8 @@ void ContentColorTest::resolveLab()
             { "LR", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) },
                                                                                                                      { "Range", Documents::createIntegerArrayObject({ -128, 127, -128, 127 }) } }) }) },
             { "LD", Documents::createArrayObject({ PDFObject::createName("Lab"), whitePoint() }) },
+            { "LW", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) },
+                                                                                                                     { "Range", Documents::createIntegerArrayObject({ -20, 20, 127, -128 }) } }) }) },
             { "LP", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) },
                                                                                                                      { "Range", Documents::createIntegerArrayObject({ 10, 20, -30, -5 }) } }) }) } }));
         return resources;
@@ -784,11 +786,16 @@ void ContentColorTest::resolveLab()
     }
     QCOMPARE(ranged.object.isArray(), true);
 
-    const PDFContentColorSpace defaulted = fixture.space(key, "LD");
-    QCOMPARE(defaulted.components[1].minimum, -100.0);
-    QCOMPARE(defaulted.components[1].maximum, 100.0);
-    QCOMPARE(defaulted.components[2].minimum, -100.0);
-    QCOMPARE(defaulted.components[2].maximum, 100.0);
+    // Without a range, and with one that is not valid: a maximum is before its minimum
+    for (const char* name : { "LD", "LW" })
+    {
+        const PDFContentColorSpace defaulted = fixture.space(key, name);
+        QCOMPARE(defaulted.getComponentCount(), size_t(3));
+        QCOMPARE(defaulted.components[1].minimum, -100.0);
+        QCOMPARE(defaulted.components[1].maximum, 100.0);
+        QCOMPARE(defaulted.components[2].minimum, -100.0);
+        QCOMPARE(defaulted.components[2].maximum, 100.0);
+    }
 
     // A range without 0: the initial a* is 10 (0 clamped into 10 ... 20), b* is -5 (0 clamped into -30 ... -5)
     const PDFContentColor initial = PDFContentColor::createInitial(fixture.space(key, "LP"));
@@ -804,7 +811,11 @@ void ContentColorTest::resolveIccRange()
         PDFDictionaryBuilder resources;
         resources.addEntry(PDFInplaceOrMemoryString("ColorSpace"), Documents::createDictionaryObject({
             { "I1", addIcc(builder, 3, "ranged", { 0, 1, -1, 1, 0, 2 }) },
-            { "I2", addIcc(builder, 3, "shifted", { 0.5, 1, 0, 1, 0, 1 }) } }));
+            { "I2", addIcc(builder, 3, "shifted", { 0.5, 1, 0, 1, 0, 1 }) },
+            { "I3", addIcc(builder, 3, "Lab", { }, "Lab ") },
+            { "I4", addIcc(builder, 3, "Lab with a part", { 0, 1, -20, 20, 5, 30 }, "Lab ") },
+            { "I5", addIcc(builder, 3, "Lab with a wrong range", { 0, 1 }, "Lab ") },
+            { "I6", addIcc(builder, 3, "Lab with a wrong order", { 100, 0, 127, -128, 127, -128 }, "Lab ") } }));
         return resources;
     }));
     const Key key = fixture.page();
@@ -827,6 +838,30 @@ void ContentColorTest::resolveIccRange()
 
     const PDFContentColorSpace second = fixture.space(key, "I2");
     QCOMPARE(PDFContentColor::createInitial(second).components, std::vector<PDFReal>({ 0.5, 0.0, 0.0 }));
+
+    // The ranges of L*a*b* (Table 68) without a valid /Range; the components are never percents
+    struct Case
+    {
+        QByteArray name;
+        std::vector<PDFReal> ranges;
+        std::vector<PDFReal> initial;
+    };
+    const std::vector<Case> cases = { { "I3", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } }, { "I4", { 0, 1, -20, 20, 5, 30 }, { 0, 0, 5 } }, { "I5", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } },
+                                      { "I6", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } } };
+    const std::vector<QString> names = { "L*", "a*", "b*" };
+    for (const Case& testCase : cases)
+    {
+        const PDFContentColorSpace space = fixture.space(key, testCase.name);
+        QCOMPARE(space.getComponentCount(), size_t(3));
+        QCOMPARE(PDFContentColor::createInitial(space).components, testCase.initial);
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            QCOMPARE(space.components[i].name, names[i]);
+            QCOMPARE(space.components[i].minimum, testCase.ranges[2 * i]);
+            QCOMPARE(space.components[i].maximum, testCase.ranges[2 * i + 1]);
+            QVERIFY(!space.components[i].isPercent);
+        }
+    }
 }
 
 void ContentColorTest::resolveIccLabel()
