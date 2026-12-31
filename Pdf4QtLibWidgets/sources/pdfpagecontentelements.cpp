@@ -1619,14 +1619,14 @@ void PDFPageContentElementManipulator::update(const std::set<PDFInteger>& ids, S
         m_selection.clear();
     }
 
-    // Is id valid?
     if (!ids.empty())
     {
         if (modes.testFlag(Select))
         {
             for (auto id : ids)
             {
-                if (!isSelected(id))
+                // Restored selections may outlive their elements. Operations clone every selected element.
+                if (!isSelected(id) && m_scene->getElementById(id))
                 {
                     modified = true;
                     m_selection.push_back(id);

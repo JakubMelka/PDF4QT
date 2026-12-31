@@ -449,8 +449,14 @@ void PageContentEditorToolsTest::removedElementsLeaveSelection()
     fixture.scene.performOperation(int(pdf::PDFPageContentElementManipulator::Operation::AlignLeft));
     QCOMPARE(fixture.scene.getElementById(ids.back())->getBoundingBox(), rectangle);
 
+    // A saved selection may still contain a removed rectangle. Arrange only the one still in the scene.
+    fixture.scene.setSelectedElementIds({ ids.front(), ids.back() });
+    fixture.scene.performOperation(int(pdf::PDFPageContentElementManipulator::Operation::AlignLeft));
+    QCOMPARE(fixture.scene.getElementById(ids.back())->getBoundingBox(), rectangle);
+
     // Nothing is selected without an element: the key Delete is not taken from the shortcuts of the application
     fixture.scene.removeElementsById({ ids.back() });
+    fixture.scene.setSelectedElementIds({ ids.front() });
     QVERIFY(fixture.scene.isEmpty());
     QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_Delete, Qt::NoModifier);
     key.ignore();
