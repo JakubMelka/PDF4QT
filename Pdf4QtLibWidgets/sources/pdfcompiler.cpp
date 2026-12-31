@@ -83,7 +83,11 @@ void PDFAsynchronousPageCompilerWorkerThread::run()
         }
         else
         {
-            refinement = QDeadlineTimer(160);
+            // At 50 repeated arrow keys/s the next photo enters the
+            // viewport after roughly 200 ms. Leave a margin for input
+            // jitter so refinement cannot repeatedly stall both slots.
+            constexpr int refinementDelayMs = 350;
+            refinement = QDeadlineTimer(refinementDelayMs);
         }
 
         locker.unlock();
