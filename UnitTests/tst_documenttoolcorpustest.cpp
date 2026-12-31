@@ -2580,6 +2580,7 @@ private:
         extractImages.filesCheck = &ToolCorpusHelper::checkExtractedImages;
         rows.push_back(extractImages);
 
+#ifndef PDF4QT_NO_SPEECH
         // Create Audio Book with the fake speech (never the voices of the system): a WAV file
         const auto createAudioBook = []() -> std::shared_ptr<const pdf::PDFDocumentTool>
         {
@@ -2595,6 +2596,7 @@ private:
             context->temporaryFolder = QDir::tempPath();
         };
         rows.push_back(audio);
+#endif
 
         // Redact Content (P3 of step 6): a new verified document of the pages, its own result check
         const auto createRedact = []() -> std::shared_ptr<const pdf::PDFDocumentTool>

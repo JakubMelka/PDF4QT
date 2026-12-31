@@ -33,7 +33,9 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
+#endif
 #include "pdfappscanworkspace.h"
 #include "pdfappundostack.h"
 #include "pdfapptoolgui_scan.h"
@@ -195,7 +197,9 @@ void AppToolScanTest::toolIsRegistered()
     ScanFixture fixture;
     QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
+#ifndef PDF4QT_NO_MCP
     QVERIFY(pdf::PDFAppMcpCatalogTools::isExcluded(toolId()));
+#endif
     QCOMPARE(fixture.scanner->getSearchCount(), 0);
 }
 

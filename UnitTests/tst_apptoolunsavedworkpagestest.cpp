@@ -27,7 +27,9 @@
 // test holds, never by a time.
 
 #include "appasyncdialogs.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "apptoolowntabfixture.h"
 #include "testunsavedwork.h"
 
@@ -46,7 +48,9 @@
 #include "pdfapproute.h"
 #include "pdfappsessionend.h"
 #include "pdfapptooldrawingpart.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfapptoolgui_audiobook.h"
+#endif
 #include "pdfapptoolgui_insert.h"
 #include "pdfapptoolgui_manage.h"
 #include "pdfapptoolgui_measure.h"
@@ -62,7 +66,9 @@
 #include "pdfapptooltab.h"
 #include "pdfcomponentpanels.h"
 #include "pdfdocumentbuilder.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfdocumenttool_audiobook.h"
+#endif
 #include "pdfdocumenttool_manage.h"
 #include "pdfdocumenttool_measure.h"
 #include "pdfdocumenttool_preparescans.h"
@@ -93,6 +99,7 @@ using Outcome = pdf::PDFAppSessionEnd::Outcome;
 using ShellState = pdf::PDFDocumentToolShell::State;
 using pdftest::AppDocumentSamples;
 
+#ifndef PDF4QT_NO_SPEECH
 /// The engine of Create Audio Book of the tests: 16 bit mono, 20 bytes per character. While it is held, it does not see
 /// the cancellation (an engine of the system between two texts).
 class WorkSynthesizer : public pdf::PDFSpeechSynthesizer
@@ -127,6 +134,7 @@ public:
     }
     virtual std::unique_ptr<pdf::PDFSpeechSynthesizer> createSynthesizer(QString*) const override { return std::make_unique<WorkSynthesizer>(); }
 };
+#endif
 
 /// One open tool with the names of its question
 class WorkTool
@@ -172,7 +180,9 @@ class WorkFixture : public pdftest::AppToolOwnTabFixture
 public:
     WorkFixture()
     {
+#ifndef PDF4QT_NO_SPEECH
         context->setSpeechSynthesizerFactory(std::make_shared<WorkSynthesizerFactory>());
+#endif
     }
 
     /// Pages with a text each
@@ -336,6 +346,7 @@ public:
                 return gui && gui->getSession()->hasChanges() ? QString::number(gui->getSession()->getPageSettings(0).deskewAngle) : QString();
             };
         }
+#ifndef PDF4QT_NO_SPEECH
         else if (name == QLatin1String("audiobook"))
         {
             tool.toolId = QStringLiteral("convert.audiobook");
@@ -360,6 +371,7 @@ public:
                 return count > 0 ? gui->getItemModel()->getEditor().getText(count - 1) : QString();
             };
         }
+#endif
         else if (name == QLatin1String("insert"))
         {
             tool.toolId = QStringLiteral("pages.insert");
@@ -524,7 +536,11 @@ public:
     /// The tools, whose work a leave during a run would lose
     static QStringList names()
     {
+#ifndef PDF4QT_NO_SPEECH
         return { QStringLiteral("manage"), QStringLiteral("assembly"), QStringLiteral("prepare"), QStringLiteral("audiobook"), QStringLiteral("insert"), QStringLiteral("signbyhand") };
+#else
+        return { QStringLiteral("manage"), QStringLiteral("assembly"), QStringLiteral("prepare"), QStringLiteral("insert"), QStringLiteral("signbyhand") };
+#endif
     }
 
     static void addRows(const QStringList& names)
@@ -558,8 +574,12 @@ private slots:
     void lockWhileRunning();
     void saveAllIsNoAnswer_data();
     void saveAllIsNoAnswer();
+#ifndef PDF4QT_NO_MCP
     void assistantWhileRunning();
+#endif
+#ifndef PDF4QT_NO_SPEECH
     void keepWhileWorkerComputes();
+#endif
     void assemblySavedByAnswer();
     void assemblyAtSessionEnd();
     void assemblySaveDialogIsOpen();
@@ -604,12 +624,16 @@ void AppToolUnsavedWorkPagesTest::initTestCase()
 
 void AppToolUnsavedWorkPagesTest::cleanup()
 {
+#ifndef PDF4QT_NO_SPEECH
     WorkSynthesizer::s_isHeld.store(false);
     WorkSynthesizer::s_released.release(16);
+#endif
     QTRY_VERIFY(!QApplication::activeModalWidget());
     QTRY_COMPARE_WITH_TIMEOUT(QThreadPool::globalInstance()->activeThreadCount(), 0, 60000);
+#ifndef PDF4QT_NO_SPEECH
     WorkSynthesizer::s_released.tryAcquire(WorkSynthesizer::s_released.available());
     WorkSynthesizer::s_started.tryAcquire(WorkSynthesizer::s_started.available());
+#endif
 }
 
 // ------------------------------------------------------------------ the tool runs
@@ -823,7 +847,11 @@ void AppToolUnsavedWorkPagesTest::lockWhileRunning()
 
 void AppToolUnsavedWorkPagesTest::saveAllIsNoAnswer_data()
 {
+#ifndef PDF4QT_NO_SPEECH
     WorkTools::addRows({ QStringLiteral("manage"), QStringLiteral("prepare"), QStringLiteral("audiobook"), QStringLiteral("signbyhand"), QStringLiteral("rotate"), QStringLiteral("split") });
+#else
+    WorkTools::addRows({ QStringLiteral("manage"), QStringLiteral("prepare"), QStringLiteral("signbyhand"), QStringLiteral("rotate"), QStringLiteral("split") });
+#endif
 }
 
 void AppToolUnsavedWorkPagesTest::saveAllIsNoAnswer()
@@ -847,6 +875,7 @@ void AppToolUnsavedWorkPagesTest::saveAllIsNoAnswer()
     QVERIFY(WorkFixture::answerSessionList(pdf::PDFAppDocumentChoice::Cancel));
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolUnsavedWorkPagesTest::assistantWhileRunning()
 {
     // An assistant never ends a run over the work of the user
@@ -877,7 +906,9 @@ void AppToolUnsavedWorkPagesTest::assistantWhileRunning()
         QCOMPARE(tool.shell->getState(), ShellState::Running);
     }
 }
+#endif
 
+#ifndef PDF4QT_NO_SPEECH
 void AppToolUnsavedWorkPagesTest::keepWhileWorkerComputes()
 {
     // The engine of the speech does not see the cancellation yet: the question comes at once, the user goes on editing and
@@ -903,6 +934,7 @@ void AppToolUnsavedWorkPagesTest::keepWhileWorkerComputes()
     WorkFixture::settle();
     QVERIFY(tool.keep());
 }
+#endif
 
 void AppToolUnsavedWorkPagesTest::assemblySavedByAnswer()
 {
@@ -999,7 +1031,11 @@ void AppToolUnsavedWorkPagesTest::fileChangedByOtherProgram_data()
 {
     QTest::addColumn<QString>("name");
     QTest::addColumn<bool>("isPasswordNeeded");
+#ifndef PDF4QT_NO_SPEECH
     for (const char* name : { "manage", "prepare", "audiobook", "insert", "signbyhand", "measure", "rotate", "split", "signature" })
+#else
+    for (const char* name : { "manage", "prepare", "insert", "signbyhand", "measure", "rotate", "split", "signature" })
+#endif
     {
         QTest::addRow("%s", name) << QString::fromLatin1(name) << false;
         QTest::addRow("%s, password", name) << QString::fromLatin1(name) << true;
@@ -1219,7 +1255,11 @@ void AppToolUnsavedWorkPagesTest::measureExportWaits()
 
 void AppToolUnsavedWorkPagesTest::noWorkNoNewQuestion_data()
 {
+#ifndef PDF4QT_NO_SPEECH
     WorkTools::addRows({ QStringLiteral("assembly"), QStringLiteral("audiobook") });
+#else
+    WorkTools::addRows({ QStringLiteral("assembly") });
+#endif
 }
 
 void AppToolUnsavedWorkPagesTest::noWorkNoNewQuestion()
@@ -1433,7 +1473,11 @@ void AppToolUnsavedWorkPagesTest::dotOfTab_data()
 {
     QTest::addColumn<QString>("name");
     QTest::addColumn<bool>("isDot");
+#ifndef PDF4QT_NO_SPEECH
     for (const char* name : { "manage", "prepare", "audiobook", "signbyhand", "redact", "rotate", "split", "signature" })
+#else
+    for (const char* name : { "manage", "prepare", "signbyhand", "redact", "rotate", "split", "signature" })
+#endif
     {
         QTest::newRow(name) << QString::fromLatin1(name) << true;
     }

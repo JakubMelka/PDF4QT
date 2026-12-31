@@ -719,7 +719,9 @@ void AppShortcutsTest::documentKeysRunListedActions()
     AppDocumentFixture fixture;
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture, AppDocumentSamples::annotations(fixture.folder()));
     QVERIFY(tab);
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(H::setShortcut(fixture, C::readAloud(), QStringLiteral("Ctrl+Alt+J")));
+#endif
     tab->getView()->getAnnotationController()->selectAnnotations({ H::findAnnotation(tab, 0, QStringLiteral("square")) });
     AppDocumentFixture::settle();
 
@@ -771,7 +773,11 @@ void AppShortcutsTest::documentKeysRunListedActions()
     // 66 keys of the 65 default rows (Annotation properties has two) and Read aloud without the six above; gray are Save,
     // Undo, Redo, Find next, Find previous, Rendering issues, Paste, Paste at original position and the four moves of the outline; Up and Down move the
     // annotation, so Next line and Previous line are not listed
+#ifndef PDF4QT_NO_SPEECH
     QCOMPARE(workingKeys, 66 + 1 - 6 - 8 - 2 - 4);
+#else
+    QCOMPARE(workingKeys, 66 - 6 - 8 - 2 - 4);
+#endif
     QCOMPARE(H::getReason(list, C::nextLine()), QStringLiteral("not listed"));
     QCOMPARE(H::getReason(list, C::previousLine()), QStringLiteral("not listed"));
     for (const Qt::Key key : { Qt::Key_Down, Qt::Key_Up })
@@ -1020,9 +1026,9 @@ void AppShortcutsTest::activeToolKeys()
     QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->getUndoStack()->canUndo(), H::timeout(5000));
 
     // A key of the user on the same letter runs its command, so it is not listed at the tool
-    QVERIFY(H::setShortcut(fixture, C::readAloud(), QStringLiteral("C")));
+    QVERIFY(H::setShortcut(fixture, C::fitHeight(), QStringLiteral("C")));
     QCOMPARE(getRows(title), QStringList({ "Finish the shape | Enter", "Only horizontal and vertical lines, on or off | O", "End the tool | Esc" }));
-    QVERIFY(!fixture.context->getShortcuts().resetShortcut(C::readAloud()).isError());
+    QVERIFY(!fixture.context->getShortcuts().resetShortcut(C::fitHeight()).isError());
     AppDocumentFixture::settle();
     H::press(canvas, QKeySequence(Qt::Key_Escape));
     AppDocumentFixture::settle();
@@ -1116,7 +1122,7 @@ void AppShortcutsTest::takenKeysAreNotOffered()
     AppDocumentFixture fixture;
     QVERIFY(H::openReady(fixture, AppDocumentSamples::simple(fixture.folder(), QStringLiteral("report"), 1)));
     QVERIFY(H::setShortcut(fixture, C::magnifier(), QStringLiteral("Alt+Left")));
-    QVERIFY(H::setShortcut(fixture, C::readAloud(), QStringLiteral("Ctrl+K")));
+    QVERIFY(H::setShortcut(fixture, C::fitHeight(), QStringLiteral("Ctrl+K")));
 
     const auto getMeta = [&fixture](const QString& title, const QString& commandId)
     {

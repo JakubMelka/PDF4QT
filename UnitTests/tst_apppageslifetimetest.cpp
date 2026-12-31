@@ -958,7 +958,9 @@ public:
             { "/tools/collections", "UnitTestsAppToolsLifetime deleteFromEverySignal (scenario collections), a redirect to /tools/collections/{collectionId}" },
             { "/tools/collections/new", "UnitTestsAppToolsLifetime deleteFromEverySignal (scenario collections: New collection, Save)" },
             { "/tools/collections/{collectionId}", "UnitTestsAppToolsLifetime deleteFromEverySignal (scenario collections) / openPopupsSurviveChanges" },
+#ifndef PDF4QT_NO_MCP
             { "/ai", "UnitTestsAppMcpLifetime deleteFromEverySignal (scenario ai: the AI page, its dialogs, assistants and activity)" },
+#endif
             { "/document/{documentId}/tool/{toolId}", "UnitTestsAppToolPagesLifetime deleteFromEverySignal / openPopupsSurviveChanges: the scenarios of the tools with the tab, the window, the page and the shell" }
         };
         return exclusions;
@@ -2191,11 +2193,13 @@ public:
         }
         run.window->activateTab(run.window->getHomeTab());
         settle();
+#ifndef PDF4QT_NO_MCP
         fixture.navigate(QStringLiteral("/ai"));
         if (!fixture.currentPage() || QByteArray(fixture.currentPage()->metaObject()->className()) != "pdf::PDFAppAiPage")
         {
             return QStringLiteral("the AI page is not shown");
         }
+#endif
         return QString();
     }
 

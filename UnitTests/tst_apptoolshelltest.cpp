@@ -49,8 +49,10 @@
 #include "pdfappfiledrop.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcparguments.h"
 #include "pdfappmcpdocumentreader.h"
+#endif
 #include "pdfappsettingcontrol.h"
 #include "pdfapptoolparametermodel.h"
 #include "pdfapptoolpathrules.h"
@@ -353,7 +355,9 @@ private slots:
     // The rules of the paths
     void pathRules_data();
     void pathRules();
+#ifndef PDF4QT_NO_MCP
     void pathRulesForAssistants();
+#endif
 
     // The writer
     void copyRuleByImpact();
@@ -1844,6 +1848,7 @@ void AppToolShellTest::pathRules()
     QCOMPARE(pdf::PDFAppToolPathRules::getNameProblemText(found).isEmpty(), found == pdf::PDFAppToolPathRules::NameProblem::None);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolShellTest::pathRulesForAssistants()
 {
     // MCP keeps calling the same rules (T1, T2)
@@ -1922,6 +1927,7 @@ void AppToolShellTest::pathRulesForAssistants()
     QVERIFY(pdf::PDFAppToolPathRules::hasStream(QStringLiteral("C:/a.pdf:stream")));
     QVERIFY(!pdf::PDFAppToolPathRules::hasStream(QStringLiteral("C:/a.pdf")));
 }
+#endif
 
 void AppToolShellTest::runnerRefusedWhileBlocked()
 {
@@ -7567,7 +7573,9 @@ void AppToolShellTest::signatureNoteAfterWholeWrite()
     QVERIFY2(!item->text().contains(QStringLiteral("not valid after saving")), qPrintable(item->text()));
     QCOMPARE(ToolShellFlowHelper::bannerTitle(panel), QStringLiteral("One signature is not valid"));
     QVERIFY2(!ToolShellFlowHelper::bannerText(panel).contains(QStringLiteral("Undo")), qPrintable(ToolShellFlowHelper::bannerText(panel)));
+#ifndef PDF4QT_NO_MCP
     QVERIFY(QString::fromUtf8(pdf::PDFAppMcpDocumentReader::getSignatures(document, false)).contains(QStringLiteral("\"invalidAfterSaving\":false")));
+#endif
 }
 
 void AppToolShellTest::signatureNoteNamesOnlyAPossibleUndo()

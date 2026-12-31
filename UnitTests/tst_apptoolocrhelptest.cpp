@@ -38,8 +38,10 @@
 #include "pdfappdocumenttab.h"
 #include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
 #include "pdfappmcpocraction.h"
+#endif
 #include "pdfappocrlanguagemanager.h"
 #include "pdfappocrregionmodes.h"
 #include "pdfapppreparecanvas.h"
@@ -268,7 +270,9 @@ private Q_SLOTS:
     void helpOpensTheTopic();
     void settingsRow();
     void numberOfTools();
+#ifndef PDF4QT_NO_MCP
     void toolsOfTheAssistant();
+#endif
     void linksToRecognizeText();
     void whatsNew();
 
@@ -501,8 +505,10 @@ void AppToolOcrHelpTest::numbersOfRecognizeText()
                           .arg(DrawMode::KEYBOARD_STEP).arg(DrawMode::KEYBOARD_LARGE_STEP).arg(DrawMode::KEYBOARD_JUMP)));
 
     // The assistant
+#ifndef PDF4QT_NO_MCP
     QVERIFY(text.contains(QStringLiteral("the action `%1`").arg(QLatin1String(pdf::PDFAppMcpOcrAction::ACTION_NAME))));
     QVERIFY(text.contains(QStringLiteral("at most %1 pages in one request").arg(pdf::PDFAppMcpOcrAction::MAXIMUM_TEXT_PAGES)));
+#endif
 }
 
 void AppToolOcrHelpTest::numbersOfTheBatch()
@@ -727,18 +733,17 @@ void AppToolOcrHelpTest::settingsRow()
 
 void AppToolOcrHelpTest::numberOfTools()
 {
-    // "the 48 tools in six categories" is what the page Tools shows
+    // The number of tools depends on the build, the six categories are always available.
     pdftest::AppToolShellFixture fixture;
     fixture.navigate(QStringLiteral("/tools"));
     pdftest::AppToolShellFixture::settle();
     pdf::PDFAppToolsPage* page = fixture.window->findChild<pdf::PDFAppToolsPage*>();
     QVERIFY(page);
-    static const QRegularExpression hint(QStringLiteral("^(\\d+) tools in 6 categories$"));
-    const QRegularExpressionMatch match = hint.match(page->getAllToolsHint()->text());
-    QVERIFY2(match.hasMatch(), qPrintable(page->getAllToolsHint()->text()));
-    QVERIFY(H::getTopic(QStringLiteral("tools")).markdown.contains(QStringLiteral("the %1 tools in six categories").arg(match.captured(1))));
+    QCOMPARE(page->getAllToolsHint()->text(), QStringLiteral("%1 tools in 6 categories").arg(pdf::PDFDocumentToolCatalog::getToolCount()));
+    QVERIFY(H::getTopic(QStringLiteral("tools")).markdown.contains(QStringLiteral("tools in six categories")));
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolOcrHelpTest::toolsOfTheAssistant()
 {
     // "Available now" lists the implemented tools an assistant gets - Recognize Text, not the batch and Prepare Scanned Pages
@@ -747,6 +752,13 @@ void AppToolOcrHelpTest::toolsOfTheAssistant()
     const QRegularExpressionMatch match = list.match(text);
     QVERIFY(match.hasMatch());
     QStringList shown = match.captured(1).split(QStringLiteral(", "));
+    // The manual covers both builds. Compare the tools available in this build.
+    const QString audioBook = QStringLiteral("Create Audio Book (with speech support)");
+#ifdef PDF4QT_NO_SPEECH
+    shown.removeOne(audioBook);
+#else
+    shown.replaceInStrings(audioBook, QStringLiteral("Create Audio Book"));
+#endif
 
     pdftest::AppToolShellFixture fixture;
     QStringList expected;
@@ -766,6 +778,7 @@ void AppToolOcrHelpTest::toolsOfTheAssistant()
     QVERIFY(text.contains(QStringLiteral("- Run Batch Recognize Text or Prepare Scanned Pages.")));
     QVERIFY(text.contains(QStringLiteral("at most %1 pages in one request").arg(pdf::PDFAppMcpOcrAction::MAXIMUM_TEXT_PAGES)));
 }
+#endif
 
 void AppToolOcrHelpTest::linksToRecognizeText()
 {

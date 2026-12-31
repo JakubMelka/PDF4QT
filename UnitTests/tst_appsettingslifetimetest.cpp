@@ -47,7 +47,9 @@
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
 #include "pdfappdocumentinfobar.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappdocumentspeech.h"
+#endif
 #include "pdfappdocumenttab.h"
 #include "pdfappfiledrop.h"
 #include "pdfappmainwindow.h"
@@ -63,7 +65,9 @@
 #include "pdfappsettingssection_general.h"
 #include "pdfappsettingssection_security.h"
 #include "pdfappsettingssection_shortcuts.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappsettingssection_speech.h"
+#endif
 #include "pdfappsettingssection_storage.h"
 #include "pdfappshortcutsmodel.h"
 #include "pdfapptab.h"
@@ -366,6 +370,7 @@ int SettingsLifetimeHook::qt_metacall(QMetaObject::Call call, int id, void** arg
 }
 
 /// Speech engine of the test: it records nothing, a test step ends a text by finish()
+#ifndef PDF4QT_NO_SPEECH
 class SettingsLifetimeSpeechEngine : public pdf::PDFAppSpeechEngine
 {
 public:
@@ -415,6 +420,7 @@ private:
     QLocale m_locale = QLocale(QLocale::English, QLocale::UnitedStates);
     QString m_voice = QStringLiteral("Aria");
 };
+#endif
 
 /// Pseudo translation of every text of PDF4QT: "[text]"
 class SettingsLifetimeTranslator : public QTranslator
@@ -1075,6 +1081,7 @@ std::vector<SettingsLifetimeStep> SettingsLifetimeHelper::scenario(const QString
             return false;
         });
     }
+#ifndef PDF4QT_NO_SPEECH
     else if (name == QStringLiteral("speech"))
     {
         steps.push_back([](SettingsLifetimeRun& run)
@@ -1118,6 +1125,7 @@ std::vector<SettingsLifetimeStep> SettingsLifetimeHelper::scenario(const QString
         });
         steps.push_back([](SettingsLifetimeRun& run) { return H::navigate(run, QStringLiteral("/home")); });
     }
+#endif
     else if (name == QStringLiteral("shortcuts"))
     {
         steps.push_back([](SettingsLifetimeRun& run) { return H::navigate(run, QStringLiteral("/settings/shortcuts")); });
@@ -1295,13 +1303,17 @@ void AppSettingsLifetimeTest::initTestCase()
 
 void AppSettingsLifetimeTest::init()
 {
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechEngine::setFactory(&SettingsLifetimeSpeechEngine::create);
+#endif
     pdf::PDFAppCertificateTable::setSystemCertificatesProvider(&SettingsLifetimeHelper::systemCertificates);
 }
 
 void AppSettingsLifetimeTest::cleanup()
 {
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechEngine::setFactory(nullptr);
+#endif
     pdf::PDFAppCertificateTable::setSystemCertificatesProvider(nullptr);
     pdf::PDFAppFileDialogs::setSaveBackupHandler(pdf::PDFAppFileDialogs::SaveFileHandler());
     pdf::PDFAppFileDialogs::setOpenBackupHandler(pdf::PDFAppFileDialogs::FolderHandler());
@@ -1311,7 +1323,10 @@ void AppSettingsLifetimeTest::cleanup()
 QStringList AppSettingsLifetimeTest::getScenarios()
 {
     return { QStringLiteral("general"), QStringLiteral("viewing"), QStringLiteral("colorModes"), QStringLiteral("colorManagement"), QStringLiteral("security"),
-             QStringLiteral("speech"), QStringLiteral("shortcuts"), QStringLiteral("storage"), QStringLiteral("editing") };
+#ifndef PDF4QT_NO_SPEECH
+             QStringLiteral("speech"),
+#endif
+             QStringLiteral("shortcuts"), QStringLiteral("storage"), QStringLiteral("editing") };
 }
 
 std::unique_ptr<pdftest::AppSettingsFixture> AppSettingsLifetimeTest::createFixture(const QString& name, QTemporaryDir& dataDirectory)
@@ -1604,7 +1619,11 @@ void AppSettingsLifetimeTest::openDialogsSurviveChanges_data()
     QTest::addColumn<QString>("change");
 
     for (const char* dialog : { "restore", "clearHistory", "removeCertificates", "shortcutConflict", "storageImport", "storageDelete", "storageError",
-                                "languagePopup", "colorSchemePopup", "voicePopup", "colorPalette", "exportInfoBar" })
+                                "languagePopup", "colorSchemePopup",
+#ifndef PDF4QT_NO_SPEECH
+                                "voicePopup",
+#endif
+                                "colorPalette", "exportInfoBar" })
     {
         for (const char* change : { "translator", "otherInstanceLanguage", "otherInstanceValue" })
         {
@@ -1721,6 +1740,7 @@ void AppSettingsLifetimeTest::openDialogsSurviveChanges()
         otherKey = dialog == QStringLiteral("languagePopup") ? K::appearanceLanguage() : K::colorScheme();
         otherValue = dialog == QStringLiteral("languagePopup") ? QStringLiteral("fr") : QStringLiteral("dark");
     }
+#ifndef PDF4QT_NO_SPEECH
     else if (dialog == QStringLiteral("voicePopup"))
     {
         QVERIFY(H::navigate(run, QStringLiteral("/settings/speech")));
@@ -1732,6 +1752,7 @@ void AppSettingsLifetimeTest::openDialogsSurviveChanges()
         otherKey = K::speechVolume();
         otherValue = 0.25;
     }
+#endif
     else if (dialog == QStringLiteral("colorPalette"))
     {
         QVERIFY(H::navigate(run, QStringLiteral("/settings/color-modes")));

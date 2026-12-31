@@ -32,7 +32,9 @@
 #include "pdfappdocumenttab.h"
 #include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
+#endif
 #include "pdfapproute.h"
 #include "pdfappscanedits.h"
 #include "pdfappscanstage.h"
@@ -204,7 +206,9 @@ void AppToolScanHelpTest::topicHead()
     }
 
     // "The tool is not available to AI assistants"
+#ifndef PDF4QT_NO_MCP
     QVERIFY(pdf::PDFAppMcpCatalogTools::isExcluded(H::toolId()));
+#endif
     QVERIFY(H::getSection(QStringLiteral("Assistants")).contains(QStringLiteral("not available")));
 }
 

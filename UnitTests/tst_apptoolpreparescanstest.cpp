@@ -39,7 +39,9 @@
 #include "pdfappmainwindow.h"
 #include "pdfappplaintext.h"
 #include "pdfapppreparefacts.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcatalogtools.h"
+#endif
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrrecognitioncard.h"
 #include "pdfapppreparecanvas.h"
@@ -379,7 +381,9 @@ private slots:
     void registeredWithoutDeveloperMode();
     void pageOpensAndCloses();
     void hooksFollowTheSession();
+#ifndef PDF4QT_NO_MCP
     void notOfferedToAssistant();
+#endif
 
     // PREPPAGE
     void statusTextsOfTheFrames();
@@ -701,6 +705,7 @@ void AppToolPrepareScansTest::hooksFollowTheSession()
     QCOMPARE(*cancels, 1);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolPrepareScansTest::notOfferedToAssistant()
 {
     // Until stage O7 the tool has no action of an assistant: the ONE list of the tools no assistant sees names it,
@@ -719,6 +724,7 @@ void AppToolPrepareScansTest::notOfferedToAssistant()
     QVERIFY(!offered.contains(toolId()));
     QVERIFY(offered.contains(QStringLiteral("pages.rotate")));
 }
+#endif
 
 // -------------------------------------------------------------------------
 // PREPPAGE

@@ -29,7 +29,9 @@
 
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "testsessions.h"
 
 #include "pdfappdocument.h"
@@ -64,7 +66,9 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttoolregistry.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpcall.h"
+#endif
 #include "pdfrecentrepository.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfthememanager.h"
@@ -212,7 +216,9 @@ private Q_SLOTS:
     void windowEndKeepsSession();
     void themesAndRightToLeft();
     void leftPanelWidthKeptOverResize();
+#ifndef PDF4QT_NO_MCP
     void mcpNewDocumentOverHttp();
+#endif
 };
 
 /// Helpers of the test
@@ -1587,6 +1593,7 @@ void AppToolOwnTabTest::leftPanelWidthKeptOverResize()
 
 /// The test tool of the own tab registered in the registry of the tools for MCP (no GUI is
 /// needed); the tool registered before comes back with the destructor
+#ifndef PDF4QT_NO_MCP
 class OwnTabMcpRegistration
 {
 public:
@@ -1737,6 +1744,7 @@ void AppToolOwnTabTest::mcpNewDocumentOverHttp()
     QVERIFY(AppToolOwnTabFixture::waitFor([blankTab]() { return blankTab->getDocument()->isReady(); }));
     QCOMPARE(blankTab->getDocument()->getPageCount(), pdf::PDFInteger(4));
 }
+#endif
 
 QTEST_MAIN(AppToolOwnTabTest)
 

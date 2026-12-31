@@ -32,7 +32,9 @@
 // algorithms of 7.6.4.3 - 7.6.4.4), R4 (RC4 and AES-128) and R6 (AES-256), each with an
 // empty user password and an owner password.
 
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "apptoolshellfixture.h"
 
 #include "pdfappannotatecommands.h"
@@ -360,6 +362,7 @@ public:
         return QJsonDocument::fromJson(QByteArray(text)).object();
     }
 
+#ifndef PDF4QT_NO_MCP
     static QString text(const std::optional<pdf::PDFMcpCallResult>& result)
     {
         return result ? (result->kind == pdf::PDFMcpCallResult::Kind::Error ? result->errorMessage : result->getFirstText()) : QString();
@@ -369,6 +372,7 @@ public:
     {
         return !result || result->kind != pdf::PDFMcpCallResult::Kind::Complete || result->isError;
     }
+#endif
 };
 
 using H = AppOwnerPasswordHelper;
@@ -429,7 +433,9 @@ private Q_SLOTS:
     void insertPanelAsksOwnerPassword();
     void propertiesUnlock();
     void mergeInputOfUnlockedTab();
+#ifndef PDF4QT_NO_MCP
     void mcpRefusalAndUnlock();
+#endif
     void mergeRefusalTexts();
     void sanitizeAsksOwnerPassword();
     void sanitizeOwnerDialogLifetime();
@@ -1108,6 +1114,7 @@ void AppOwnerPasswordTest::mergeInputOfUnlockedTab()
     QVERIFY(pdf::PDFAppToolInputLoader::isPermitted(snapshot.document.data(), nullptr));
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppOwnerPasswordTest::mcpRefusalAndUnlock()
 {
     // An assistant never gets the password: a refused action says which permission is
@@ -1148,6 +1155,7 @@ void AppOwnerPasswordTest::mcpRefusalAndUnlock()
                             10000 * AppDocumentFixture::getTimeoutFactor()));
     QVERIFY(tab->getDocument()->isOwnerUnlocked());
 }
+#endif
 
 void AppOwnerPasswordTest::mergeRefusalTexts()
 {
@@ -1158,8 +1166,12 @@ void AppOwnerPasswordTest::mergeRefusalTexts()
     QCOMPARE(pdf::PDFDocumentMerger::getPermissionText(pdf::PDFDocumentMerger::Permission::OwnerPasswordRequired, QStringLiteral("Contract.pdf")),
              QStringLiteral("Contract.pdf restricts printing, copying or changes, and the merged document would not keep the restrictions. If you own it, unlock it with its owner password."));
 
+#ifndef PDF4QT_NO_MCP
     pdftest::AppMcpFixture fixture;
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+#else
+    AppToolShellFixture fixture;
+#endif
 
     // Table 22: bit 3 (print) is clear, bit 11 (assemble) is set - Merge would lose the restriction
     const QString source = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("print-source.pdf"), 2);
@@ -1188,6 +1200,7 @@ void AppOwnerPasswordTest::mergeRefusalTexts()
     const QString splitMcp = PDFAppDocumentPermissions::getMcpRefusalText(restrictedDocument, splitRequest);
     QVERIFY2(splitMcp.contains(QStringLiteral("(its security settings, ISO 32000-2 Table 22). The new files of Split are not encrypted and would not keep this restriction.")), qPrintable(splitMcp));
 
+#ifndef PDF4QT_NO_MCP
     // MCP: refused before a run, with the unlock by the user and never the password
     QJsonObject merge;
     merge.insert(QStringLiteral("action"), QStringLiteral("merge"));
@@ -1208,6 +1221,7 @@ void AppOwnerPasswordTest::mergeRefusalTexts()
     result = fixture.callTool(QStringLiteral("pages"), merge);
     QVERIFY2(!H::isError(result), qPrintable(H::text(result)));
     QCOMPARE(fixture.window->getTabs().size(), tabCount + 1);
+#endif
 }
 
 void AppOwnerPasswordTest::sanitizeAsksOwnerPassword()

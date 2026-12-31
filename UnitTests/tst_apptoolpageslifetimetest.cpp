@@ -54,8 +54,10 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpdocumentresources.h"
 #include "pdfappmcphost.h"
+#endif
 #include "pdfappnavigator.h"
 #include "pdfapproute.h"
 #include "pdfappsettingcontrol.h"
@@ -887,6 +889,7 @@ public:
 
     static void settle() { pdftest::AppDocumentFixture::settle(); }
 
+#ifndef PDF4QT_NO_MCP
     /// A registration of the fixture (a test tool, the tools of a previous fixture going) is no part
     /// of a scenario: its catalogChanged must not land in a step of the discovery (P3 finding,
     /// P2S5INT item 6; the threshold of 80 % stays). The registry tells the MCP host about its
@@ -923,6 +926,7 @@ public:
             pdftest::AppToolShellFixture::waitFor([&guard]() { return !guard || !guard->isRebuildPending(); }, 2000);
         }
     }
+#endif
 
     static pdf::PDFAppPage* page(const ToolPagesLifetimeRun& run)
     {
@@ -2885,7 +2889,9 @@ void AppToolPagesLifetimeTest::runScenario(const QString& name, ToolPagesLifetim
         *stepCount = int(steps.size());
     }
     pdftest::AppDocumentFixture::settle();
+#ifndef PDF4QT_NO_MCP
     ToolPagesLifetimeHelper::stopRegistryTimers(fixture.context.get());
+#endif
 
     // The close of the victim and the checks of the retired victim (deferred and retire modes)
     pdftest::LifetimeVictimCheck victimCheck(&fixture);
@@ -3026,10 +3032,12 @@ void AppToolPagesLifetimeTest::runScenario(const QString& name, ToolPagesLifetim
         recorder.hookTree(fixture.context.get());
 
         const bool isOk = steps[i](run);
+#ifndef PDF4QT_NO_MCP
         if (!recorder.isFired())
         {
             ToolPagesLifetimeHelper::settleCatalog(fixture.context.get());
         }
+#endif
         if (qEnvironmentVariableIsSet("PDF4QT_LIFETIME_TRACE"))
         {
             qInfo().noquote() << QStringLiteral("step %1: %2").arg(i).arg(isOk ? QStringLiteral("ok") : QStringLiteral("failed"));
@@ -3680,7 +3688,9 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerExportScenarios(&result);
         registerOptimizeImagesScenarios(&result);
         registerBitonalScenarios(&result);
+#ifndef PDF4QT_NO_SPEECH
         registerAudioBookScenarios(&result);
+#endif
         registerEncryptionScenarios(&result);
         registerCertificateScenarios(&result);
         registerSignatureScenarios(&result);

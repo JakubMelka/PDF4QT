@@ -293,7 +293,9 @@ public:
             { "/tools/collections/new", "tool-collections" },
             { "/tools/collections/{collectionId}", "tool-collections" },
             { "/tools/{toolId}", "getting-started" },
+#ifndef PDF4QT_NO_MCP
             { "/ai", "ai-assistant" },
+#endif
             { "/whats-new", "whats-new-and-updates" },
             { "/whats-new/{version}", "whats-new-and-updates" },
             { "/whats-new/{version}/notes", "whats-new-and-updates" },
@@ -319,7 +321,9 @@ public:
             { "color-modes", "color-modes" },
             { "editing", "settings-editing" },
             { "security", "settings-security" },
+#ifndef PDF4QT_NO_SPEECH
             { "speech", "read-aloud" },
+#endif
             { "shortcuts", "keyboard-shortcuts" },
             { "color-management", "color-management" },
             { "advanced", "settings-advanced" },
@@ -431,7 +435,9 @@ public:
         cases.push_back({ QStringLiteral("/tools/optimize.bitonal"), QStringLiteral("tool-optimize-bitonal") });
         cases.push_back({ QStringLiteral("/tools/convert.pdf-to-images"), QStringLiteral("tool-convert-pdf-to-images") });
         cases.push_back({ QStringLiteral("/tools/convert.extract-images"), QStringLiteral("tool-convert-extract-images") });
+#ifndef PDF4QT_NO_SPEECH
         cases.push_back({ QStringLiteral("/tools/convert.audiobook"), QStringLiteral("tool-convert-audiobook") });
+#endif
         cases.push_back({ QStringLiteral("/settings/no-such-section"), QStringLiteral("getting-started"), true });
         cases.push_back({ QStringLiteral("/no/such/route"), QStringLiteral("getting-started"), true });
         return cases;
@@ -1071,7 +1077,11 @@ void AppNavigationTest::routeBuilders()
     // Every builder gives a route of the table
     const pdf::PDFAppRouteTable table = pdf::PDFAppRouteTable::createDefault();
     for (const pdf::PDFAppRoute& route : { Routes::home(), Routes::open(), Routes::recent("files"), Routes::tools("pages"), Routes::tool("compress"),
-                                            Routes::toolCollections(), Routes::toolCollection("mine"), Routes::ai(), Routes::whatsNew(), Routes::whatsNew("1.6"),
+                                            Routes::toolCollections(), Routes::toolCollection("mine"),
+#ifndef PDF4QT_NO_MCP
+                                            Routes::ai(),
+#endif
+                                            Routes::whatsNew(), Routes::whatsNew("1.6"),
                                             Routes::about("third-party"), Routes::support(), Routes::sponsor(), Routes::help("topic"), Routes::settings(),
                                             Routes::recent("workspaces", "last-opened", "q"), Routes::support("pages", "merge"), Routes::releaseNotes("1.6.0"),
                                             Routes::settings("advanced", "row"), Routes::search("x", "help"), Routes::document(documentId(), 3),
@@ -1083,6 +1093,12 @@ void AppNavigationTest::routeBuilders()
         const bool isRedirect = route == Routes::toolCollections() && match.result == pdf::PDFAppRouteMatch::Result::Redirect;
         QVERIFY2(match.result == pdf::PDFAppRouteMatch::Result::NotImplemented || isRedirect, qPrintable(route.toString()));
     }
+#ifdef PDF4QT_NO_MCP
+    QCOMPARE(table.match(Routes::ai()).result, pdf::PDFAppRouteMatch::Result::UnknownRoute);
+#endif
+#ifdef PDF4QT_NO_SPEECH
+    QCOMPARE(table.match(Routes::settings("speech")).result, pdf::PDFAppRouteMatch::Result::InvalidParameter);
+#endif
 }
 
 void AppNavigationTest::routeValues()
@@ -1155,7 +1171,9 @@ void AppNavigationTest::routeTable_data()
     add("/tools/collections/new", "/tools/collections/new", "/tools/collections/new", Tab::Home, Nav::Tools);
     add("/tools/collections/my-tools", "/tools/collections/{collectionId}", "/tools/collections/my-tools", Tab::Home, Nav::Tools);
     add("/tools/compress", "/tools/{toolId}", "/tools/compress", Tab::Home, Nav::Tools);
+#ifndef PDF4QT_NO_MCP
     add("/ai", "/ai", "/ai", Tab::Home, Nav::Ai);
+#endif
     add("/whats-new", "/whats-new", "/whats-new", Tab::Home, Nav::WhatsNew);
     add("/whats-new/1.6.0", "/whats-new/{version}", "/whats-new/1.6.0", Tab::Home, Nav::WhatsNew);
     add("/whats-new/1.6.0/notes", "/whats-new/{version}/notes", "/whats-new/1.6.0/notes", Tab::Home, Nav::WhatsNew);
@@ -1166,9 +1184,9 @@ void AppNavigationTest::routeTable_data()
     add("/help/getting-started", "/help/{topic}", "/help/getting-started", Tab::Help, Nav::None);
     add("/settings", "/settings/{section}", "/settings/general", Tab::Home, Nav::Settings);
     add("/settings?q=color", "/settings", "/settings?q=color", Tab::Home, Nav::Settings);
-    for (const char* section : { "general", "viewing", "color-modes", "editing", "security", "speech", "shortcuts", "color-management", "advanced", "storage" })
+    for (const auto& [section, topic] : HelpRouteCases::getSettingsTopics())
     {
-        add(QStringLiteral("/settings/%1").arg(QLatin1String(section)), "/settings/{section}", QStringLiteral("/settings/%1").arg(QLatin1String(section)), Tab::Home, Nav::Settings);
+        add(QStringLiteral("/settings/%1").arg(section), "/settings/{section}", QStringLiteral("/settings/%1").arg(section), Tab::Home, Nav::Settings);
     }
     add("/settings/security#signature-verification", "/settings/{section}", "/settings/security#signature-verification", Tab::Home, Nav::Settings);
     add("/search?q=merge", "/search", "/search?q=merge", Tab::Home, Nav::None);
@@ -1464,7 +1482,9 @@ void AppNavigationTest::navigationInvalidRoutes_data()
     QTest::newRow("null") << "/tools/a%00" << QStringLiteral("An invalid link");
     QTest::newRow("dot dot") << "/settings/../ai" << QStringLiteral("An invalid link");
     QTest::newRow("10 kB") << QStringLiteral("/tools/") + QString(10 * 1024, QLatin1Char('y')) << QStringLiteral("An invalid link");
+#ifndef PDF4QT_NO_MCP
     QTest::newRow("unknown parameter") << "/ai?mode=1" << QString::fromUtf8("Page “AI”");
+#endif
     QTest::newRow("relative") << "ai" << QStringLiteral("An invalid link");
     QTest::newRow("empty") << "" << QStringLiteral("An invalid link");
 }
@@ -1482,7 +1502,7 @@ void AppNavigationTest::navigationInvalidRoutes()
         fixture.navigator()->getRouteTable().setFactory(pattern, std::make_shared<NavigationTestFactory>(pattern));
     }
 
-    fixture.window->getHomeTab()->setNavItem(pdf::PDFAppNavItem::Ai);
+    fixture.window->getHomeTab()->setNavItem(pdf::PDFAppNavItem::Tools);
     fixture.navigator()->navigate(pdf::PDFAppRoute::parse(route));
 
     pdf::PDFPageNotFoundPage* page = qobject_cast<pdf::PDFPageNotFoundPage*>(fixture.currentPage());
@@ -3036,13 +3056,17 @@ void AppNavigationTest::themeSwitch()
 
     // The navigation has three groups as the design
     pdf::PDFNavList* navigation = sidebar->getNavigation();
-    QCOMPARE(navigation->getCount(), 10);
+
     QStringList texts;
     for (int i = 0; i < navigation->getCount(); ++i)
     {
         texts << navigation->getItem(i)->text();
     }
-    QCOMPARE(texts, QStringList({ "Home", "Open", "Recent", "Tools", "AI", "What's New", "About", "Support", "Sponsor", "Settings" }));
+    QStringList expected = { "Home", "Open", "Recent", "Tools", "AI", "What's New", "About", "Support", "Sponsor", "Settings" };
+#ifdef PDF4QT_NO_MCP
+    expected.removeOne(QStringLiteral("AI"));
+#endif
+    QCOMPARE(texts, expected);
     QCOMPARE(sidebar->width(), pdf::PDFAppSidebar::WIDTH);
 }
 

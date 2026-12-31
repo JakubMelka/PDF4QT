@@ -26,13 +26,17 @@
 
 #include "apptoolshellfixture.h"
 #include "toolkeystester.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentstatusbar.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcontroller.h"
+#endif
 #include "pdfapptoolgui_protect.h"
 #include "pdfapptoolpanelbuilder.h"
 #include "pdfapptoolpanelparts.h"
@@ -49,7 +53,9 @@
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdrawwidget.h"
 #include "pdffluentwidgets.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpcall.h"
+#endif
 #include "pdfstreamfilters.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
@@ -245,11 +251,15 @@ private slots:
     void linksRowShowsPage();
     void linksMoreHint();
     void linksRunAndKeep();
+#ifndef PDF4QT_NO_MCP
     void mcpRemoveLinksAndSanitize();
+#endif
     void screenshots();
 
     void sanitizePermissionRefusal();
+#ifndef PDF4QT_NO_MCP
     void mcpSanitizePermissions();
+#endif
 };
 
 void AppToolProtectTest::initTestCase()
@@ -720,6 +730,7 @@ void AppToolProtectTest::linksRunAndKeep()
     QCOMPARE(after.internalLinkCount, 1);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolProtectTest::mcpRemoveLinksAndSanitize()
 {
     // The actions of the tool protect of MCP (no code of its own in the bridge): remove-links
@@ -767,6 +778,7 @@ void AppToolProtectTest::mcpRemoveLinksAndSanitize()
     QVERIFY(!written.contains("MarkerComment"));
     QVERIFY(!hiddenTab->getDocument()->isModified());
 }
+#endif
 
 void AppToolProtectTest::screenshots()
 {
@@ -860,6 +872,7 @@ void AppToolProtectTest::sanitizePermissionRefusal()
     QCOMPARE(shell->getStatusMessage(), refusal);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolProtectTest::mcpSanitizePermissions()
 {
     // The same check refuses the call of an assistant with the same text; nothing is written
@@ -886,6 +899,7 @@ void AppToolProtectTest::mcpSanitizePermissions()
     QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
     QVERIFY(QFile::exists(copy));
 }
+#endif
 
 void AppToolProtectTest::confirmReasons_data()
 {

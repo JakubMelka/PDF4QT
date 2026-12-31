@@ -30,9 +30,11 @@
 // started for the forwarding of a file.
 
 #include "appdocumentfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "mcptestclient.h"
 
 #include "pdfappaipage.h"
+#endif
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -43,9 +45,11 @@
 #include "pdfappdocumentview.h"
 #include "pdfappinstance.h"
 #include "pdfappmainwindow.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcontroller.h"
 #include "pdfappmcphost.h"
 #include "pdfappmcppermissions.h"
+#endif
 #include "pdfappnavigator.h"
 #include "pdfappopenpage.h"
 #include "pdfapppage.h"
@@ -62,7 +66,9 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfdatabaseschema.h"
 #include "pdfdatabasestatement.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcprepository.h"
+#endif
 #include "pdfrecentrepository.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
@@ -144,6 +150,7 @@ public:
         return QString();
     }
 
+#ifndef PDF4QT_NO_MCP
     static QString getMcpStateName(pdf::PDFAppMcpServerState state)
     {
         switch (state)
@@ -163,6 +170,7 @@ public:
         }
         return QString();
     }
+#endif
 
     static QJsonArray toArray(const QRect& rect)
     {
@@ -232,10 +240,12 @@ public:
                 m_notified[QStringLiteral("*")] = double(MultiInstanceHelper::now());
             });
         }
+#ifndef PDF4QT_NO_MCP
         if (pdf::PDFAppMcpController* controller = context->getMcpController())
         {
             connect(controller, &pdf::PDFAppMcpController::showWindowRequested, this, [this]() { ++m_showWindowRequested; });
         }
+#endif
 
         m_answerTimer.setInterval(10);
         connect(&m_answerTimer, &QTimer::timeout, this, &MultiChildAgent::onAnswerTimer);
@@ -370,6 +380,7 @@ private:
             state[QStringLiteral("documents")] = documents;
         }
 
+#ifndef PDF4QT_NO_MCP
         QJsonObject mcp;
         if (pdf::PDFAppMcpController* controller = m_context->getMcpController())
         {
@@ -389,6 +400,7 @@ private:
         }
         mcp[QStringLiteral("showWindowRequested")] = m_showWindowRequested;
         state[QStringLiteral("mcp")] = mcp;
+#endif
 
         if (m_isAnswered)
         {
@@ -456,6 +468,7 @@ private:
             info[QStringLiteral("pinnedTools")] = tools;
         }
 
+#ifndef PDF4QT_NO_MCP
         if (pdf::PDFAppAiPage* aiPage = qobject_cast<pdf::PDFAppAiPage*>(page))
         {
             info[QStringLiteral("shownState")] = int(aiPage->getShownState());
@@ -468,6 +481,7 @@ private:
             }
             info[QStringLiteral("assistants")] = assistants;
         }
+#endif
         return info;
     }
 
@@ -722,6 +736,7 @@ private:
             }
             result[QStringLiteral("titles")] = titles;
         }
+#ifndef PDF4QT_NO_MCP
         else if (command == QLatin1String("ai"))
         {
             pdf::PDFAppAiPage* page = m_window->getCurrentTab() ? qobject_cast<pdf::PDFAppAiPage*>(m_window->getCurrentTab()->getPage()) : nullptr;
@@ -744,6 +759,7 @@ private:
                 button->click();
             }
         }
+#endif
         else if (command == QLatin1String("geometry"))
         {
             const QRect rect(arguments.value(1).toInt(), arguments.value(2).toInt(), arguments.value(3).toInt(), arguments.value(4).toInt());
@@ -859,7 +875,9 @@ private:
     int m_answeredOpened = 0;
     int m_openRequested = 0;
     int m_everythingChanged = 0;
+#ifndef PDF4QT_NO_MCP
     int m_showWindowRequested = 0;
+#endif
 };
 
 /// The child mode: the start of main.cpp of PDF4QT (the instance guard, the
@@ -925,12 +943,14 @@ public:
             context.setInstanceServer(instanceServer.release());
             context.open();
 
+#ifndef PDF4QT_NO_MCP
             bool isIntervalValid = false;
             const int heartbeat = qEnvironmentVariableIntValue("PDF4QT_MULTI_HEARTBEAT", &isIntervalValid);
             if (isIntervalValid && context.getMcpController())
             {
                 context.getMcpController()->setHeartbeatInterval(heartbeat);
             }
+#endif
 
             std::unique_ptr<QWidget> window(pdf::PDFAppWindowFactory::createMainWindow(&context));
             window->show();
@@ -1068,7 +1088,9 @@ public:
 
     QJsonObject state() { return call({ QStringLiteral("state") }); }
     QJsonObject page(int tab = -1) { return tab >= 0 ? call({ QStringLiteral("page"), QString::number(tab) }) : call({ QStringLiteral("page") }); }
+#ifndef PDF4QT_NO_MCP
     QJsonObject mcp() { return state().value(QStringLiteral("mcp")).toObject(); }
+#endif
 
     QStringList documents()
     {
@@ -1322,9 +1344,11 @@ private Q_SLOTS:
     void forwarding();
     void quitWithRequestInFlight_data();
     void quitWithRequestInFlight();
+#ifndef PDF4QT_NO_MCP
     void mcpServerInOneInstance();
     void mcpOwnerHangs_data();
     void mcpOwnerHangs();
+#endif
     void windowGeometryLastClose();
     void portableInstance();
     void crashDuringWrite();
@@ -1489,18 +1513,22 @@ void AppMultiInstanceTest::settingsFollowOtherInstance()
     const qint64 languageLatency = reader->notifiedAt(QStringLiteral("setting/") + pdf::PDFSettingKeys::appearanceLanguage()) - qint64(written.value(QStringLiteral("time")).toDouble());
     QVERIFY2(languageLatency <= latencyLimit, qPrintable(QString::number(languageLatency)));
 
+#ifndef PDF4QT_NO_MCP
     // A permission of MCP: the host of every instance gets it (a new catalog)
     QCOMPARE(reader->mcp().value(QStringLiteral("edit")).toString(), pdf::PDFSettingValues::permissionAsk());
     written = writer->call({ QStringLiteral("set"), pdf::PDFSettingKeys::mcpPermissionEdit(), QStringLiteral("\"%1\"").arg(pdf::PDFSettingValues::permissionDeny()) });
     QVERIFY(written.value(QStringLiteral("error")).toString().isEmpty());
     QTRY_COMPARE_WITH_TIMEOUT(reader->mcp().value(QStringLiteral("edit")).toString(), pdf::PDFSettingValues::permissionDeny(), MultiInstanceHelper::timeout(10000));
+#endif
 
     // Restore defaults of General: the scheme and the language of the other
     // instance are the defaults again, the settings of other sections stay
     QVERIFY(writer->call({ QStringLiteral("restore"), pdf::PDFSettingDefinitions::sectionGeneral() }).value(QStringLiteral("error")).toString().isEmpty());
     QTRY_COMPARE_WITH_TIMEOUT(reader->state().value(QStringLiteral("theme")).toString(), defaultTheme, MultiInstanceHelper::timeout(10000));
     QTRY_COMPARE_WITH_TIMEOUT(reader->state().value(QStringLiteral("language")).toString(), pdf::PDFSettingValues::languageAuto(), MultiInstanceHelper::timeout(10000));
+#ifndef PDF4QT_NO_MCP
     QCOMPARE(reader->mcp().value(QStringLiteral("edit")).toString(), pdf::PDFSettingValues::permissionDeny());
+#endif
     QCOMPARE(reader->call({ QStringLiteral("action"), command }).value(QStringLiteral("shortcut")).toString(), keys);
 
     // An imported backup is everythingChanged in the other instance: the backup
@@ -1695,6 +1723,7 @@ void AppMultiInstanceTest::quitWithRequestInFlight()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppMultiInstanceTest::mcpServerInOneInstance()
 {
     // The server runs in the instance, which has the port
@@ -1911,6 +1940,7 @@ void AppMultiInstanceTest::mcpOwnerHangs()
     QVERIFY(other->mcp().value(QStringLiteral("owner")).toBool());
     QCOMPARE(pdf::PDFMcpRepository(fixture.database.get()).getServer().pid, other->pid);
 }
+#endif
 
 void AppMultiInstanceTest::windowGeometryLastClose()
 {

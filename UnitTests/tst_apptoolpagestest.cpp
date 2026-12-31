@@ -25,7 +25,9 @@
 // The expected values are the numbers and the texts of the frames.
 
 #include "apptoolshellfixture.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "mergetestpdf.h"
 #include "toolpagekeystester.h"
 
@@ -34,7 +36,9 @@
 #include "pdfappdocumentsidebar.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcphost.h"
+#endif
 #include "pdfappmainwindow.h"
 #include "pdfappmanagepanels.h"
 #include "pdfappundostack.h"
@@ -63,7 +67,9 @@
 #include "pdfdocumenttoolrunner.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfexecutionpolicy.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpcall.h"
+#endif
 #include "pdfsecurityhandler.h"
 #include "pdfthememanager.h"
 #include "pdfthreadannotations.h"
@@ -435,7 +441,9 @@ private slots:
 
     void removeMarksFollowPages();
     void rotatePlanFollowsPages();
+#ifndef PDF4QT_NO_MCP
     void mcpRerunFollowsPages();
+#endif
     void pagesNeedAssemble();
     void marksSurviveWholeFileRewrite();
 
@@ -1822,6 +1830,7 @@ void AppToolPagesTest::rotatePlanFollowsPages()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolPagesTest::mcpRerunFollowsPages()
 {
     // pages.md: the document changes while the tool runs - keep runs it again on the new
@@ -1892,6 +1901,7 @@ void AppToolPagesTest::mcpRerunFollowsPages()
     QVERIFY(result->isError);
     QCOMPARE(H::pageNames(document->getDocument().data()), QStringLiteral("3 5"));
 }
+#endif
 
 void AppToolPagesTest::pagesNeedAssemble()
 {
@@ -1918,6 +1928,7 @@ void AppToolPagesTest::pagesNeedAssemble()
         }
     }
 
+#ifndef PDF4QT_NO_MCP
     pdftest::AppMcpFixture fixture;
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
     pdf::PDFAppDocumentTab* tab = fixture.open(H::writeNamedPages(fixture.path(QStringLiteral("locked.pdf")), 3, withoutAssemble));
@@ -1943,6 +1954,7 @@ void AppToolPagesTest::pagesNeedAssemble()
     QVERIFY(result);
     QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
     QCOMPARE(assembleTab->getDocument()->getDocument()->getCatalog()->getPage(0)->getPageRotation(), pdf::PageRotation::Rotate90);
+#endif
 }
 
 void AppToolPagesTest::marksSurviveWholeFileRewrite()

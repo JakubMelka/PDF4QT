@@ -32,7 +32,9 @@
 #include "pdfappdocumentsearchpanel.h"
 #include "pdfappdocumentsidebar.h"
 #include "pdfappdocumentsignatures.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappdocumentspeech.h"
+#endif
 #include "pdfappdocumentstatusbar.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
@@ -80,6 +82,7 @@
 
 #include <functional>
 
+#ifndef PDF4QT_NO_SPEECH
 /// Speech engine of the tests: it records the said texts, the test ends a text
 /// by finish() (the real engines are not available offscreen and under valgrind)
 class FakeSpeechEngine : public pdf::PDFAppSpeechEngine
@@ -184,6 +187,7 @@ public:
 
 FakeSpeechEngine* FakeSpeechEngine::s_last = nullptr;
 bool FakeSpeechEngine::s_isBroken = false;
+#endif
 
 /// Translator of the language change of the Search tab: the texts of the search panel
 /// (the title of the tab is the title of the panel) get the prefix "~"
@@ -262,6 +266,7 @@ private slots:
     void closeTabDuringVerification();
     void trustDialogLifetime();
 
+#ifndef PDF4QT_NO_SPEECH
     void speechPanel();
     void speechReading();
     void speechReadingPageLabel();
@@ -272,12 +277,15 @@ private slots:
     void speechLifetime();
     void speechStopsOnRetire();
     void qtSpeechEngine();
+#endif
 
     void reviewNewQueryDropsResults();
     void reviewSignatureCardsKeepExpansion();
     void reviewTrustedRepositoryLimit();
     void reviewSignatureOfRestoredFile();
+#ifndef PDF4QT_NO_SPEECH
     void reviewSpeechLongBlock();
+#endif
 
     void screenshots();
 
@@ -351,13 +359,17 @@ void AppDocumentSearchTest::initTestCase()
 
 void AppDocumentSearchTest::init()
 {
+#ifndef PDF4QT_NO_SPEECH
     FakeSpeechEngine::s_isBroken = false;
     pdf::PDFAppSpeechEngine::setFactory(&FakeSpeechEngine::create);
+#endif
 }
 
 void AppDocumentSearchTest::cleanup()
 {
+#ifndef PDF4QT_NO_SPEECH
     pdf::PDFAppSpeechEngine::setFactory(nullptr);
+#endif
 }
 
 void AppDocumentSearchTest::commands()
@@ -376,7 +388,11 @@ void AppDocumentSearchTest::commands()
 
     // Find and Read aloud are enabled, Find next / previous need a text
     QVERIFY(tab->isCommandEnabled(pdf::PDFAppCommands::find()));
+#ifndef PDF4QT_NO_SPEECH
     QVERIFY(tab->isCommandEnabled(pdf::PDFAppCommands::readAloud()));
+#else
+    QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::readAloud()));
+#endif
     QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::findNext()));
     QVERIFY(!tab->isCommandEnabled(pdf::PDFAppCommands::findPrevious()));
     QVERIFY(!tab->isCommandChecked(pdf::PDFAppCommands::readAloud()));
@@ -1096,7 +1112,10 @@ void AppDocumentSearchTest::deleteFromOwnSignals_data()
     QTest::addColumn<QString>("signal");
     QTest::addColumn<bool>("deleteWindow");
     for (const char* name : { "indexBuilding", "indexReady", "indexOperationStarted", "indexOperationFinished", "indexCanceledByChange", "searchStarted", "searchFinished", "searchText", "currentIndex", "verificationStarted",
-                              "verificationFinished", "speechStarted", "speechStopped", "speechPaused", "speechResumed",
+                              "verificationFinished",
+#ifndef PDF4QT_NO_SPEECH
+                              "speechStarted", "speechStopped", "speechPaused", "speechResumed",
+#endif
                               "searchTabPanel", "searchTabClicked", "resultsHidden", "resultsShownByEnter", "resultsShownByFind" })
     {
         QTest::newRow(QStringLiteral("%1-tab").arg(QLatin1String(name)).toLatin1().constData()) << QString::fromLatin1(name) << false;
@@ -1281,6 +1300,7 @@ void AppDocumentSearchTest::deleteFromOwnSignals()
         });
         verifier->verify();
     }
+#ifndef PDF4QT_NO_SPEECH
     else if (signal == QStringLiteral("speechPaused") || signal == QStringLiteral("speechResumed"))
     {
         QVERIFY(trigger(pdf::PDFAppCommands::readAloud()));
@@ -1321,6 +1341,7 @@ void AppDocumentSearchTest::deleteFromOwnSignals()
             QVERIFY(trigger(pdf::PDFAppCommands::readAloud()));
         }
     }
+#endif
     else
     {
         QFAIL(qPrintable(signal));
@@ -1385,8 +1406,8 @@ void AppDocumentSearchTest::closeSearch()
     pdf::PDFAppDocumentView* view = tab->getView();
 
     // The panel shown before the search comes back
-    view->showPanel(pdf::PDFAppDocumentPanelIds::speech());
-    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::speech());
+    view->showPanel(pdf::PDFAppDocumentPanelIds::thumbnails());
+    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::thumbnails());
     handler(tab)->startSearch(QStringLiteral("beta"));
     QVERIFY(waitForSearch(handler(tab)->getSearchController()));
     QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::search());
@@ -1396,11 +1417,11 @@ void AppDocumentSearchTest::closeSearch()
 
     // × only hides the results (owner 2026-11-20, searchTabHideAndShow); closeSearch ends the search
     panel->getCloseButton()->click();
-    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::speech());
+    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::thumbnails());
     QCOMPARE(handler(tab)->getSearchController()->getResultCount(), 2);
     view->showPanel(pdf::PDFAppDocumentPanelIds::search());
     handler(tab)->closeSearch();
-    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::speech());
+    QCOMPARE(view->getCurrentPanelId(), pdf::PDFAppDocumentPanelIds::thumbnails());
     QCOMPARE(handler(tab)->getSearchController()->getResultCount(), 0);
     QCOMPARE(panel->getSubtitle(), QStringLiteral("Type a text into the search field"));
 
@@ -1417,7 +1438,7 @@ void AppDocumentSearchTest::themesAndDirection()
     QVERIFY(tab);
     handler(tab)->startSearch(QStringLiteral("beta"));
     QVERIFY(waitForSearch(handler(tab)->getSearchController()));
-    tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::speech());
+    tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::thumbnails());
     tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::search());
 
     // Dark theme, right-to-left, the language change and a narrow window repaint
@@ -1716,20 +1737,24 @@ void AppDocumentSearchTest::searchTabWidth()
     QVERIFY(tab);
     pdf::PDFAppDocumentView* view = tab->getView();
     pdf::PDFAppDocumentSidebar* sidebar = view->getSidebar();
-    const QStringList ids = { Ids::outline(), Ids::thumbnails(), Ids::layers(), Ids::attachments(), Ids::speech(), Ids::signatures(), Ids::bookmarks(), Ids::notes(), Ids::search() };
+    QStringList ids = { Ids::outline(), Ids::thumbnails(), Ids::layers(), Ids::attachments(), Ids::speech(), Ids::signatures(), Ids::bookmarks(), Ids::notes(), Ids::search() };
+#ifdef PDF4QT_NO_SPEECH
+    ids.removeOne(Ids::speech());
+    QVERIFY(!sidebar->isTabVisible(Ids::speech()));
+#endif
     for (const QString& id : ids)
     {
         QTRY_VERIFY2_WITH_TIMEOUT(sidebar->isTabVisible(id), qPrintable(id), 30000 * getTimeoutFactor());
     }
     fixture.settle();
 
-    // 12 + 9 × 32 + 8 × 2 + 12 = 328 and the border 1 = 329, the width of the sidebar of the
-    // frame: the minimum width, the default 300 is raised; the Search tab at x 284, y 10
-    QCOMPARE(sidebar->getTabsMinimumWidth(), 329);
-    QCOMPARE(sidebar->minimumWidth(), 329);
-    QTRY_COMPARE(sidebar->width(), 329);
+    // The tab row has a padding of 12 on either side, 2 between tabs and a 1 px border.
+    const int tabsWidth = 2 * 12 + int(ids.size()) * 34 - 2 + 1;
+    QCOMPARE(sidebar->getTabsMinimumWidth(), tabsWidth);
+    QCOMPARE(sidebar->minimumWidth(), tabsWidth);
+    QTRY_COMPARE(sidebar->width(), qMax(tabsWidth, int(pdf::PDFAppDocumentSidebar::DEFAULT_WIDTH)));
     QToolButton* searchTab = sidebar->getTabButton(Ids::search());
-    QCOMPARE(searchTab->mapTo(sidebar, QPoint(0, 0)), QPoint(284, 10));
+    QCOMPARE(searchTab->mapTo(sidebar, QPoint(0, 0)), QPoint(12 + (int(ids.size()) - 1) * 34, 10));
     for (int i = 0; i < ids.size(); ++i)
     {
         // Each tab whole, 34 px after the previous one, inside the padding 12 + the border
@@ -1743,20 +1768,20 @@ void AppDocumentSearchTest::searchTabWidth()
     QSplitter* splitter = view->getSplitter();
     splitter->setSizes({ 250, splitter->width() - 250 - splitter->handleWidth() });
     fixture.settle();
-    QVERIFY2(sidebar->width() >= 329, qPrintable(QString::number(sidebar->width())));
+    QVERIFY2(sidebar->width() >= tabsWidth, qPrintable(QString::number(sidebar->width())));
     pdf::PDFAppViewState state;
     state.sidebarWidth = 260;
     view->applyViewState(state);
     fixture.settle();
-    QVERIFY2(sidebar->width() >= 329, qPrintable(QString::number(sidebar->width())));
+    QVERIFY2(sidebar->width() >= tabsWidth, qPrintable(QString::number(sidebar->width())));
     QVERIFY(searchTab->mapTo(sidebar, QPoint(searchTab->width(), 0)).x() <= sidebar->width() - 1);
 
-    // The other sizes of the tabs scale: very large 12 + 9 × 40 + 8 × 2 + 12 + 1 = 401
+    // Very large tabs are 8 px wider than the medium ones.
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingSidebarIconSize(), QStringLiteral("veryLarge")).isError());
-    QTRY_COMPARE(sidebar->minimumWidth(), 401);
-    QTRY_VERIFY(sidebar->width() >= 401);
+    QTRY_COMPARE(sidebar->minimumWidth(), tabsWidth + 8 * int(ids.size()));
+    QTRY_VERIFY(sidebar->width() >= tabsWidth + 8 * int(ids.size()));
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingSidebarIconSize(), QStringLiteral("medium")).isError());
-    QTRY_COMPARE(sidebar->minimumWidth(), 329);
+    QTRY_COMPARE(sidebar->minimumWidth(), tabsWidth);
 
     // Fewer tabs: nothing changes - the minimum of the view, the default width 300
     pdf::PDFAppDocumentTab* simpleTab = openReady(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Few tabs.pdf"), 2));
@@ -2342,6 +2367,7 @@ void AppDocumentSearchTest::trustDialogLifetime()
     fixture.settle();
 }
 
+#ifndef PDF4QT_NO_SPEECH
 void AppDocumentSearchTest::speechPanel()
 {
     pdftest::AppDocumentFixture fixture;
@@ -2765,6 +2791,7 @@ void AppDocumentSearchTest::qtSpeechEngine()
     engine->stop();
     pdf::PDFAppSpeechEngine::setFactory(&FakeSpeechEngine::create);
 }
+#endif
 
 void AppDocumentSearchTest::reviewNewQueryDropsResults()
 {
@@ -2966,6 +2993,7 @@ void AppDocumentSearchTest::reviewSignatureOfRestoredFile()
     QCOMPARE(panel->getCards().front()->getSummary(), restoredText);
 }
 
+#ifndef PDF4QT_NO_SPEECH
 void AppDocumentSearchTest::reviewSpeechLongBlock()
 {
     // A block longer than the limit of one said text is said in parts: nothing of
@@ -3031,6 +3059,7 @@ void AppDocumentSearchTest::reviewSpeechLongBlock()
     // the white space differently)
     QCOMPARE(spoken.split(QLatin1Char(' '), Qt::SkipEmptyParts), words);
 }
+#endif
 
 void AppDocumentSearchTest::screenshots()
 {
@@ -3097,6 +3126,7 @@ void AppDocumentSearchTest::screenshots()
             QVERIFY(tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::signatures()));
             save(QStringLiteral("signatures"));
 
+#ifndef PDF4QT_NO_SPEECH
             // Speech 195:2499 while reading
             QVERIFY(tab->getView()->showPanel(pdf::PDFAppDocumentPanelIds::speech()));
             handler(tab)->getSpeechController(true)->play();
@@ -3104,6 +3134,7 @@ void AppDocumentSearchTest::screenshots()
             Q_EMIT FakeSpeechEngine::s_last->wordStarted(0, 4);
             save(QStringLiteral("speech"));
             handler(tab)->getSpeechController(true)->stop();
+#endif
         }
     }
     QApplication::setLayoutDirection(Qt::LeftToRight);

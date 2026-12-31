@@ -654,7 +654,7 @@ void AppToolsPanelTest::panelGeometry()
     QCOMPARE(allToolsRect.size(), QSize(366, 50));
     QCOMPARE(allToolsRect.top(), H::globalRect(recent.back()).bottom() + 1 + 14 + 1 + 14);
     QCOMPARE(allTools->getTitle(), QStringLiteral("All tools"));
-    QCOMPARE(allTools->getSubtitle(), QStringLiteral("Browse the complete catalog of 48 tools"));    // 46 of Figma + the two tools of the OCR stages O6 and O8
+    QCOMPARE(allTools->getSubtitle(), QStringLiteral("Browse the complete catalog of %1 tools").arg(pdf::PDFDocumentToolCatalog::getToolCount()));
     QCOMPARE(allTools->getIconName(), QStringLiteral("tools"));
     QCOMPARE(panelRect.bottom() - allToolsRect.bottom(), 17);
     QCOMPARE(panelRect.height(), 523);
@@ -2090,7 +2090,11 @@ void AppToolsPanelTest::scrollBarsBesideContent_data()
     QTest::newRow("dialogs rtl") << QStringLiteral("dialogs") << QString() << true;
 
     // The pages of the application, Settings by its sections
-    for (const char* route : { "/", "/open", "/recent", "/tools", "/tools/collections/new", "/ai", "/whats-new", "/about", "/support", "/sponsor", "/help/shortcuts" })
+    for (const char* route : { "/", "/open", "/recent", "/tools", "/tools/collections/new",
+#ifndef PDF4QT_NO_MCP
+                                "/ai",
+#endif
+                                "/whats-new", "/about", "/support", "/sponsor", "/help/shortcuts" })
     {
         QTest::addRow("page %s", route) << QStringLiteral("page") << QString::fromLatin1(route) << false;
     }

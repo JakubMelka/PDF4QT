@@ -26,7 +26,9 @@
 // such a tool; an interactive tool is recorded in Recent tools when it is left after an action or 10 s shown.
 
 #include "appasyncdialogs.h"
+#ifndef PDF4QT_NO_MCP
 #include "appmcpfixture.h"
+#endif
 #include "apptoolowntabfixture.h"
 
 #include "pdfappcommand.h"
@@ -678,7 +680,9 @@ private slots:
     void measureSaveAsAnnotations();
     void measureSavedClosesWithoutQuestion();
     void redactEntryMarksNoQuestion();
+#ifndef PDF4QT_NO_MCP
     void assistantRefused();
+#endif
     void interactiveUseByAction();
     void interactiveUseByVisibleTime();
     void interactiveShortOpenNotRecorded();
@@ -686,12 +690,16 @@ private slots:
     void interactiveVisibleTimeByEvents();
     void interactiveOneRecord();
     void runToolNotRecordedWithoutRun();
+#ifndef PDF4QT_NO_MCP
     void assistantRunNotRecorded();
+#endif
     void ownTabUntouchedListNoQuestion_data();
     void ownTabUntouchedListNoQuestion();
     void interactiveUseRecordedOnTabClose();
     void interactiveUseRecordedOnQuit();
+#ifndef PDF4QT_NO_MCP
     void assistantOpenedInteractiveRecorded();
+#endif
     void answeredQuestionAsksAgain();
     void waitTabDeleted();
     void activationRetiresTab();
@@ -722,11 +730,13 @@ private slots:
     void incompleteEscapeBothAnswers();
     void incompleteLockRefused();
     void sessionEndListsToolWork();
+#ifndef PDF4QT_NO_MCP
     void assistantNavigateNotLeaving();
     void assistantRefusedWhileQuestionOpen();
     void assistantRefusedDuringFlow();
     void assistantDuringCloseSaveAs();
     void assistantChangeDuringQuit();
+#endif
     void flowEndedOutsideReleasesWaits();
     void ownTabCancelRefusedResumes();
     void thumbnailsMenuToolQueued();
@@ -1022,6 +1032,7 @@ void AppToolLeaveTest::redactEntryMarksNoQuestion()
     QVERIFY(!shell);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolLeaveTest::assistantRefused()
 {
     // An assistant never closes a tool over the user's work (view.close, view.navigate refused); without the work
@@ -1070,6 +1081,7 @@ void AppToolLeaveTest::assistantRefused()
     pdftest::AppDocumentFixture::settle();
     QVERIFY(!shell);
 }
+#endif
 
 void AppToolLeaveTest::interactiveUseByAction()
 {
@@ -1264,6 +1276,7 @@ void AppToolLeaveTest::runToolNotRecordedWithoutRun()
     QCOMPARE(H::usageCount(fixture, tool.toolId), qint64(0));
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolLeaveTest::assistantRunNotRecorded()
 {
     // A run of an interactive tool by an assistant (review.statistics) records nothing
@@ -1283,6 +1296,7 @@ void AppToolLeaveTest::assistantRunNotRecorded()
         QVERIFY2(usage.toolId != QLatin1String("review.statistics"), qPrintable(usage.toolId));
     }
 }
+#endif
 
 void AppToolLeaveTest::ownTabUntouchedListNoQuestion_data()
 {
@@ -1379,6 +1393,7 @@ void AppToolLeaveTest::interactiveUseRecordedOnQuit()
     QCOMPARE(H::usageCount(fixture, tool.toolId), qint64(1));
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolLeaveTest::assistantOpenedInteractiveRecorded()
 {
     // Owner 2026-11-20, decision 9: an interactive tool opened by an assistant, which the user then has in view for
@@ -1421,6 +1436,7 @@ void AppToolLeaveTest::assistantOpenedInteractiveRecorded()
     QVERIFY(!shell);
     QCOMPARE(H::usageCount(fixture, toolId), qint64(1));
 }
+#endif
 
 void AppToolLeaveTest::answeredQuestionAsksAgain()
 {
@@ -2486,6 +2502,7 @@ void AppToolLeaveTest::sessionEndListsToolWork()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppToolLeaveTest::assistantNavigateNotLeaving()
 {
     // RESCCODE L5: only a navigation, which would leave the tool, is refused - its own route with a query (the route
@@ -2713,6 +2730,7 @@ void AppToolLeaveTest::assistantChangeDuringQuit()
     QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
     QTRY_VERIFY(tab->getDocument()->getVersion() > version);
 }
+#endif
 
 void AppToolLeaveTest::flowEndedOutsideReleasesWaits()
 {

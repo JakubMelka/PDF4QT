@@ -22,7 +22,7 @@ You can also start with the tool: click [Tools](/tools) in the sidebar of the Ho
 
 ## Find a tool
 
-The page [Tools](/tools) shows the 48 tools in six categories, your pinned tools, your collections and the tools you used recently.
+The page [Tools](/tools) shows the tools in six categories, your pinned tools, your collections and the tools you used recently.
 
 - Type into **Search tools by name, action or keyword…**. The search looks in the names, the descriptions and the keywords of the tools, without regard to case and accents, and it tolerates one typo. *join* finds Merge, *shrink* finds Compress.
 - When a tool is found only by one of its keywords, its row says which one, for example *matches “combine”* instead of its description.

@@ -47,17 +47,21 @@
 #include "pdfappsessionend.h"
 #include "pdfapproutetable.h"
 #include "pdfappfloatingbar.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcontroller.h"
 #include "pdfappmcphost.h"
 #include "pdfappmcppermissions.h"
+#endif
 #include "pdfappundostack.h"
 #include "pdfappworkspace.h"
 #include "pdfrecentrepository.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfworkspacerepository.h"
 
+#ifndef PDF4QT_NO_MCP
 #include "pdfmcpassistants.h"
 #include "pdfmcpcall.h"
+#endif
 
 #include "pdfcomponentpanels.h"
 #include "pdfdeferreddeletion.h"
@@ -135,6 +139,7 @@ public:
         delete object;
     }
 
+#ifndef PDF4QT_NO_MCP
     /// Allows the assistant everything (the settings of MCP) and waits until the host of the context has them
     static bool allowAssistant(pdftest::AppDocumentFixture& fixture)
     {
@@ -222,6 +227,7 @@ public:
         }
         return ids;
     }
+#endif
 
     /// Changes the title of the document (one undo step)
     static bool change(pdf::PDFAppDocument* document, const QString& title)
@@ -460,7 +466,9 @@ private slots:
     // Step A (PA1): the tab closed by PDFDeferredDeletion::retire
     void closeTabFromItsOwnSignal();
     void retiredTabNotCurrentNorListed();
+#ifndef PDF4QT_NO_MCP
     void mcpClosesTabDuringCloseQuestion();
+#endif
     void sessionEndUnsaved();
     void fileOpenEvent();
     void lastSession();
@@ -3669,6 +3677,7 @@ void AppDocumentTest::retiredTabNotCurrentNorListed()
     QCOMPARE(fixture.window->findDocumentTab(first->getDocumentId()), first);
 }
 
+#ifndef PDF4QT_NO_MCP
 void AppDocumentTest::mcpClosesTabDuringCloseQuestion()
 {
     // RR-L7 of the review of the plan: the assistant closes tabs while the question of the close of an unsaved
@@ -3726,6 +3735,7 @@ void AppDocumentTest::mcpClosesTabDuringCloseQuestion()
     QVERIFY(!changedGuard);
     QVERIFY(!cleanGuard);
 }
+#endif
 
 void AppDocumentTest::tabCloseDuringQuitSaveAll()
 {

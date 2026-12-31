@@ -486,7 +486,9 @@ void DocumentToolTest::catalogPermissions()
         { QStringLiteral("optimize.bitonal"), Permissions({ Permission::Modify }) },
         { QStringLiteral("convert.extract-images"), Permissions({ Permission::CopyContent }) },
         { QStringLiteral("convert.pdf-to-images"), Permissions({ Permission::CopyContent }) },
+#ifndef PDF4QT_NO_SPEECH
         { QStringLiteral("convert.audiobook"), Permissions({ Permission::CopyContent }) },
+#endif
         { QStringLiteral("pages.manage"), Permissions({ Permission::Assemble }) },
         { QStringLiteral("pages.rotate"), Permissions({ Permission::Assemble }) },
         { QStringLiteral("pages.remove"), Permissions({ Permission::Assemble }) },
@@ -1038,7 +1040,11 @@ void DocumentToolTest::catalogHelpTopics()
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"optimize.bitonal")->getHelpTopic(), QStringLiteral("tool-optimize-bitonal"));
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"convert.pdf-to-images")->getHelpTopic(), QStringLiteral("tool-convert-pdf-to-images"));
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"convert.extract-images")->getHelpTopic(), QStringLiteral("tool-convert-extract-images"));
+#ifndef PDF4QT_NO_SPEECH
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"convert.audiobook")->getHelpTopic(), QStringLiteral("tool-convert-audiobook"));
+#else
+    QVERIFY(!pdf::PDFDocumentToolCatalog::findTool(u"convert.audiobook"));
+#endif
 }
 
 void DocumentToolTest::contextFromSnapshot()
@@ -1597,7 +1603,9 @@ void DocumentToolTest::catalogExtendedData()
         { Helper::id("convert.pdf-to-images"), Result::Files },
         { Helper::id("convert.extract-text"), Result::Files },
         { Helper::id("convert.extract-images"), Result::Files },
+#ifndef PDF4QT_NO_SPEECH
         { Helper::id("convert.audiobook"), Result::Files },
+#endif
         // K6.11 of step 6 of phase 2: Manage Certificates writes nothing during a run (its own tab only
         // shows and manages the certificates), an analysis
         { Helper::id("protect.certificates"), Result::Analysis },
@@ -2148,7 +2156,7 @@ void DocumentToolTest::pageSelection()
     QVERIFY(!Selection::fromVariant(badFilters, &error));
     badFilters.insert(QStringLiteral("filters"), QStringLiteral("odd"));
     QVERIFY(!Selection::fromVariant(badFilters, &error));
-    badFilters.insert(QStringLiteral("filters"), QVariantList({ 1 }));
+    badFilters.insert(QStringLiteral("filters"), QVariantList{ QVariant(1) });
     QVERIFY(!Selection::fromVariant(badFilters, &error));
     QVariantList tooMany;
     for (int i = 0; i < 5; ++i)
@@ -2409,7 +2417,7 @@ void DocumentToolTest::validationHostile()
     const std::vector<std::pair<const char*, QVariant>> hostile =
     {
         { "repeat", nan }, { "repeat", infinity }, { "repeat", 1e300 }, { "repeat", -1e300 }, { "repeat", 9007199254740993.0 },
-        { "repeat", QVariant(std::numeric_limits<quint64>::max()) }, { "repeat", QStringLiteral("5") }, { "repeat", QVariantList({ 5 }) },
+        { "repeat", QVariant(std::numeric_limits<quint64>::max()) }, { "repeat", QStringLiteral("5") }, { "repeat", QVariantList{ QVariant(5) } },
         { "scale", nan }, { "scale", infinity }, { "scale", -infinity }, { "scale", 1e300 }, { "scale", QStringLiteral("1.0") }, { "scale", false },
         { "detailed", 0 }, { "detailed", QStringLiteral("false") }, { "detailed", QVariantMap() },
         { "title", megabyte }, { "title", 5 }, { "title", QByteArray("bytes") }, { "title", QString(QChar(0)) },
@@ -2510,7 +2518,7 @@ void DocumentToolTest::validationHostile()
                 value = text;
                 break;
             }
-            case 4: value = QVariantList({ random.bounded(10) }); break;
+            case 4: value = QVariantList{ QVariant(random.bounded(10)) }; break;
             default: value = QVariant(); break;
         }
 

@@ -39,8 +39,10 @@
 #include "pdfappmanagedialogs.h"
 #include "pdfappmanagepanels.h"
 #include "pdfapppassworddialog.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcontroller.h"
 #include "pdfappmcpdocumentresources.h"
+#endif
 #include "pdfapptoolgui_manage.h"
 #include "pdfapptoolinputlist.h"
 #include "pdfapptoolinputrow.h"
@@ -112,6 +114,7 @@ public:
     /// step, not in a later one (a replay finds the emission of the catalog in its step)
     static bool settleCatalog(const ToolPagesLifetimeRun& run)
     {
+#ifndef PDF4QT_NO_MCP
         pdf::PDFAppMcpController* controller = run.fixture && run.fixture->context ? run.fixture->context->getMcpController() : nullptr;
         const pdf::PDFAppMcpHost* host = controller ? controller->getHost() : nullptr;
         if (host)
@@ -123,6 +126,9 @@ public:
             });
             ToolPagesLifetimeSteps::settle();
         }
+#else
+        Q_UNUSED(run);
+#endif
         return true;
     }
 
