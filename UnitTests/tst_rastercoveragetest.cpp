@@ -127,7 +127,8 @@ struct RasterStrokeReference
 };
 
 /// Definition of a stroke of curves (ISO 32000-2, 8.4.3): the area passed by a line of the length of the line width, which is perpendicular to the
-/// tangent, with the joins and the caps in the directions of the tangents. The polygons have one orientation, their union by the nonzero rule is the stroke.
+/// tangent, with the joins and the caps in the directions of the tangents. In a cusp the line turns, so it passes its circle. The polygons have one
+/// orientation, their union by the nonzero rule is the stroke.
 struct RasterCurveStrokeReference
 {
     using Polygon = std::vector<QPointF>;
@@ -142,38 +143,78 @@ struct RasterCurveStrokeReference
     Qt::PenJoinStyle join = Qt::SvgMiterJoin;
     Qt::PenCapStyle cap = Qt::FlatCap;
     double miterLimit = 10.0;
-    bool hasOuterSidesOnly = false;         ///< Without the sides that the curves are bent to
     std::vector<std::vector<Sample>> curves;
     std::vector<Polygon> polygons;
 
     static double cross(const QPointF& a, const QPointF& b) { return a.x() * b.y() - a.y() * b.x(); }
     static QPointF getUnit(const QPointF& vector) { return vector / std::hypot(vector.x(), vector.y()); }
 
-    /// \param points Control points. The direction at an end goes to the nearest other point.
-    void addCurve(const std::array<QPointF, 4>& points, int count = 80)
+    static QPointF getPoint(const std::array<QPointF, 4>& points, double t)
     {
-        std::vector<Sample> samples;
-        for (int i = 0; i <= count; ++i)
+        const double s = 1.0 - t;
+        return points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t);
+    }
+
+    /// Adds the points between two parameters, so near that the direction changes by 0.03 at most, and evenly
+    static void addSamples(std::vector<Sample>& samples, const std::array<QPointF, 4>& points, double start, double end, const QPointF& endDirection)
+    {
+        const QPointF startDirection = samples.back().direction;
+        const double t = 0.5 * (start + end);
+        const double s = 1.0 - t;
+        const QPointF derivative = (points[1] - points[0]) * (s * s) + (points[2] - points[1]) * (2.0 * s * t) + (points[3] - points[2]) * (t * t);
+        const bool isEven = std::abs(cross(startDirection + endDirection, derivative)) < 0.002 * 2.0 * std::hypot(derivative.x(), derivative.y());
+        const bool isNear = isEven && QPointF::dotProduct(startDirection, endDirection) > std::cos(0.03) && end - start < 0.05;
+        if (!isNear && end - start > 1e-9)
         {
-            const double t = double(i) / count;
-            const double s = 1.0 - t;
-            Sample sample;
-            sample.point = points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t);
-            if (i == 0)
+            if (std::hypot(derivative.x(), derivative.y()) > 1e-9)
             {
-                sample.direction = getUnit(*std::find_if(points.cbegin(), points.cend(), [&points](const QPointF& point) { return point != points[0]; }) - points[0]);
+                addSamples(samples, points, start, t, getUnit(derivative));
+                addSamples(samples, points, t, end, endDirection);
+                return;
             }
-            else if (i == count)
-            {
-                sample.direction = getUnit(points[3] - *std::find_if(points.crbegin(), points.crend(), [&points](const QPointF& point) { return point != points[3]; }));
-            }
-            else
-            {
-                sample.direction = getUnit((points[1] - points[0]) * (s * s) + (points[2] - points[1]) * (2.0 * s * t) + (points[3] - points[2]) * (t * t));
-            }
-            samples.push_back(sample);
+
+            // A cusp: the curve comes to the point and leaves it in the directions of the second derivative
+            const QPointF second = getUnit((points[2] - 2.0 * points[1] + points[0]) * s + (points[3] - 2.0 * points[2] + points[1]) * t);
+            addSamples(samples, points, start, t, -second);
+            samples.push_back(Sample{ getPoint(points, t), second });
+            addSamples(samples, points, t, end, endDirection);
+            return;
         }
+        samples.push_back(Sample{ getPoint(points, end), endDirection });
+    }
+
+    /// \param points Control points. The direction at an end goes to the nearest other point.
+    void addCurve(const std::array<QPointF, 4>& points)
+    {
+        const QPointF second = *std::find_if(points.cbegin(), points.cend(), [&points](const QPointF& point) { return point != points[0]; });
+        const QPointF beforeLast = *std::find_if(points.crbegin(), points.crend(), [&points](const QPointF& point) { return point != points[3]; });
+        std::vector<Sample> samples = { Sample{ points[0], getUnit(second - points[0]) } };
+        addSamples(samples, points, 0.0, 1.0, getUnit(points[3] - beforeLast));
         curves.push_back(samples);
+    }
+
+    /// Is there a place of the pen on the first curve, where it covers the point? The point is on the perpendicular line where the sign of the distance
+    /// along the curve changes.
+    bool isPenAt(const QPointF& point) const
+    {
+        const std::vector<Sample>& samples = curves.front();
+        double previous = 0.0;
+        for (size_t i = 0; i < samples.size(); ++i)
+        {
+            const QPointF distance = point - samples[i].point;
+            const double along = QPointF::dotProduct(distance, samples[i].direction);
+            if (i > 0 && (along > 0.0) != (previous > 0.0))
+            {
+                // In a cusp the pen turns at one point, else the perpendicular line is between two samples
+                const double across = samples[i].point == samples[i - 1].point ? std::hypot(distance.x(), distance.y()) : std::abs(cross(samples[i].direction, distance));
+                if (across <= 0.5 * width)
+                {
+                    return true;
+                }
+            }
+            previous = along;
+        }
+        return false;
     }
 
     void addLine(const QPointF& start, const QPointF& end) { curves.push_back({ Sample{ start, getUnit(end - start) }, Sample{ end, getUnit(end - start) } }); }
@@ -247,24 +288,6 @@ struct RasterCurveStrokeReference
         }
     }
 
-    /// Adds the area moved by a distance to all sides. The curve is divided to lines, whose angle to the curve moves its side at most by the tolerance,
-    /// radius * (1 - cos(angle)). The perpendicular end of such a line goes over that of the curve by radius * sin(angle), which is this distance; it is
-    /// under the other lines, unless the curve is bent more than the pen.
-    void grow()
-    {
-        const double distance = std::sqrt(PDFRasterShape::FLATTENING_TOLERANCE * width);
-        const std::vector<Polygon> source = polygons;
-        for (int i = 0; i < 8; ++i)
-        {
-            const QPointF movement(distance * std::cos(0.25 * std::numbers::pi * i), distance * std::sin(0.25 * std::numbers::pi * i));
-            for (Polygon polygon : source)
-            {
-                std::for_each(polygon.begin(), polygon.end(), [&movement](QPointF& point) { point += movement; });
-                polygons.push_back(std::move(polygon));
-            }
-        }
-    }
-
     /// Creates the polygons of the curves from the first one
     void create(size_t first, size_t last, bool isClosed)
     {
@@ -273,11 +296,6 @@ struct RasterCurveStrokeReference
             const std::vector<Sample>& samples = curves[index];
             for (const double side : { -1.0, 1.0 })
             {
-                if (hasOuterSidesOnly && RasterCurveStrokeReference::cross(samples.front().direction, samples.back().direction) * side > 0.0)
-                {
-                    continue;
-                }
-
                 // One polygon from the center line to the side as far as the perpendicular lines do not cross each other
                 Polygon area = { samples.front().point };
                 Polygon opposite = { samples.front().point + getSide(samples.front().direction, side) };
@@ -291,6 +309,16 @@ struct RasterCurveStrokeReference
                 };
                 for (size_t i = 1; i < samples.size(); ++i)
                 {
+                    const double turn = std::atan2(cross(samples[i - 1].direction, samples[i].direction), QPointF::dotProduct(samples[i - 1].direction, samples[i].direction));
+                    if (std::abs(turn) > 0.1)
+                    {
+                        addFan(samples[i].point, getSide(samples[i - 1].direction, side), turn);
+                        finishArea();
+                        area = { samples[i].point };
+                        opposite = { samples[i].point + getSide(samples[i].direction, side) };
+                        continue;
+                    }
+
                     // The perpendicular lines cross each other behind the center of the curvature
                     const QPointF& start = samples[i - 1].point;
                     const QPointF& end = samples[i].point;
@@ -367,8 +395,9 @@ private slots:
     void capCorners();
     void endsOfCurves_data();
     void endsOfCurves();
-    void endsOfTightCurves_data();
-    void endsOfTightCurves();
+    void tightCurves_data();
+    void tightCurves();
+    void randomTightCurves();
     void capsOfWidenedPen();
     void joinsOfCurves_data();
     void joinsOfCurves();
@@ -436,12 +465,10 @@ private:
     /// Compares the stroke with its definition by the same rasterizer, which is exact for polygons (randomPolygons)
     static void compareStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, const RasterCurveStrokeReference& reference, double tolerance)
     {
-        compareStroke(geometry, stroke, matrix, reference, reference, matrix, tolerance);
+        compareStroke(geometry, stroke, matrix, reference, matrix, tolerance);
     }
-
-    /// The coverage has to be between those of two areas
-    static void compareStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, const RasterCurveStrokeReference& smallest,
-                              const RasterCurveStrokeReference& largest, const QTransform& referenceMatrix, double tolerance);
+    static void compareStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, const RasterCurveStrokeReference& reference,
+                              const QTransform& referenceMatrix, double tolerance);
 
     /// Two sides in a pixel, each one in the tolerance of the flattening, and the lines between the points of the sides
     static constexpr double CURVE_ERROR = 3.0 * PDFRasterShape::FLATTENING_TOLERANCE;
@@ -847,20 +874,19 @@ PDFRasterGeometry RasterCoverageTest::createCurves(const QPointF& start, const s
     return geometry;
 }
 
-void RasterCoverageTest::compareStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, const RasterCurveStrokeReference& smallest,
-                                       const RasterCurveStrokeReference& largest, const QTransform& referenceMatrix, double tolerance)
+void RasterCoverageTest::compareStroke(const PDFRasterGeometry& geometry, const PDFRasterStroke& stroke, const QTransform& matrix, const RasterCurveStrokeReference& reference,
+                                       const QTransform& referenceMatrix, double tolerance)
 {
     const RasterCoverageImage image = Helper::render(PDFRasterShape::createStroke(geometry, stroke, matrix, PAGE), PAGE);
-    const RasterCoverageImage lower = Helper::render(PDFRasterShape::createFill(Helper::createGeometry(smallest.polygons), referenceMatrix, PAGE, false), PAGE);
-    const RasterCoverageImage upper = Helper::render(PDFRasterShape::createFill(Helper::createGeometry(largest.polygons), referenceMatrix, PAGE, false), PAGE);
-    QVERIFY(Helper::getSum(lower) > 0.0);
+    const RasterCoverageImage expected = Helper::render(PDFRasterShape::createFill(Helper::createGeometry(reference.polygons), referenceMatrix, PAGE, false), PAGE);
+    QVERIFY(Helper::getSum(expected) > 0.0);
     double error = 0.0;
     QPoint pixel;
     for (int y = PAGE.top(); y <= PAGE.bottom(); ++y)
     {
         for (int x = PAGE.left(); x <= PAGE.right(); ++x)
         {
-            const double difference = std::max({ 0.0, double(lower.get(x, y)) - image.get(x, y), double(image.get(x, y)) - upper.get(x, y) });
+            const double difference = std::abs(double(image.get(x, y)) - expected.get(x, y));
             if (!(difference <= error))
             {
                 error = difference;
@@ -868,7 +894,7 @@ void RasterCoverageTest::compareStroke(const PDFRasterGeometry& geometry, const 
             }
         }
     }
-    QVERIFY2(error < tolerance, qPrintable(QString("[%1, %2]: %3, expected %4 to %5").arg(pixel.x()).arg(pixel.y()).arg(image.get(pixel.x(), pixel.y())).arg(lower.get(pixel.x(), pixel.y())).arg(upper.get(pixel.x(), pixel.y()))));
+    QVERIFY2(error < tolerance, qPrintable(QString("[%1, %2]: %3, expected %4").arg(pixel.x()).arg(pixel.y()).arg(image.get(pixel.x(), pixel.y())).arg(expected.get(pixel.x(), pixel.y()))));
 }
 
 void RasterCoverageTest::capCorners_data()
@@ -953,10 +979,12 @@ void RasterCoverageTest::endsOfCurves_data()
     QTest::newRow("turned") << bent << 7.0 << QTransform().translate(12.0, 9.0).rotate(37.0).translate(-12.0, -10.0);
     QTest::newRow("skewed") << bent << 7.0 << QTransform(1.0, 0.2, -0.6, 0.7, 6.0, 0.0);
     QTest::newRow("mirrored") << bent << 7.0 << QTransform(-1.1, 0.0, 0.3, 0.8, 21.0, 1.0);
+    QTest::newRow("flat pen") << CurvePoints{ QPointF(6.0, 480.0), QPointF(6.0, 720.0), QPointF(11.0, 1040.0), QPointF(16.0, 1040.0) } << 8.0 << QTransform::fromScale(1.0, 1.0 / 80.0);
+    QTest::newRow("flat pen, turned") << CurvePoints{ QPointF(6.0, 480.0), QPointF(6.0, 720.0), QPointF(11.0, 1040.0), QPointF(16.0, 1040.0) } << 8.0 << QTransform::fromScale(1.0, 1.0 / 80.0) * QTransform(0.8, 0.6, -0.6, 0.8, 8.0, -6.0);
     QTest::newRow("in a large unit") << CurvePoints{ bent[0] * 0.001, bent[1] * 0.001, bent[2] * 0.001, bent[3] * 0.001 } << 0.007 << QTransform::fromScale(1000.0, 900.0);
 }
 
-void RasterCoverageTest::endsOfTightCurves_data()
+void RasterCoverageTest::tightCurves_data()
 {
     // The radius of the curve is less than that of the pen
     QTest::addColumn<CurvePoints>("points");
@@ -971,12 +999,36 @@ void RasterCoverageTest::endsOfTightCurves_data()
     // The control point at the end is the end itself: the direction is that to the next one. The radius is zero there.
     QTest::newRow("no first direction") << CurvePoints{ QPointF(6.0, 7.0), QPointF(6.0, 7.0), QPointF(17.0, 9.0), QPointF(16.0, 15.0) } << 9.0 << QTransform();
     QTest::newRow("no last direction") << CurvePoints{ QPointF(6.0, 7.0), QPointF(13.0, 6.0), QPointF(16.0, 15.0), QPointF(16.0, 15.0) } << 9.0 << QTransform();
+
+    const QTransform skewed(1.0, 0.2, -0.5, 0.7, 5.0, 1.0);
+    const CurvePoints cusp = { QPointF(6.0, 14.0), QPointF(18.0, 5.0), QPointF(6.0, 5.0), QPointF(18.0, 14.0) };
+    QTest::newRow("cusp") << cusp << 7.0 << QTransform();
+
+    // [t - 0.3, t - 0.3] to the powers 2 and 3: the control points of [18 * u * u, 30 * u * u * u] + [8, 9]
+    const auto getCuspPoint = [](double first, double second, double third)
+    {
+        const double u = first - 0.3;
+        const double v = second - 0.3;
+        const double w = third - 0.3;
+        return QPointF(8.0 + 18.0 * (u * v + v * w + u * w) / 3.0, 9.0 + 30.0 * u * v * w);
+    };
+    QTest::newRow("cusp at another parameter") << CurvePoints{ getCuspPoint(0, 0, 0), getCuspPoint(0, 0, 1), getCuspPoint(0, 1, 1), getCuspPoint(1, 1, 1) } << 6.0 << QTransform();
+    QTest::newRow("cusp, thin pen") << cusp << 1.5 << QTransform();
+    QTest::newRow("cusp, skewed") << cusp << 7.0 << skewed;
+    QTest::newRow("small cusp") << CurvePoints{ QPointF(11.0, 11.0), QPointF(13.0, 9.0), QPointF(11.0, 9.0), QPointF(13.0, 11.0) } << 12.0 << QTransform();
+    QTest::newRow("near a cusp") << CurvePoints{ QPointF(6.0, 14.0), QPointF(17.8, 5.0), QPointF(6.2, 5.0), QPointF(18.0, 14.0) } << 7.0 << QTransform();
+    const CurvePoints loop = { QPointF(6.0, 14.0), QPointF(24.0, 3.0), QPointF(0.0, 3.0), QPointF(18.0, 14.0) };
+    QTest::newRow("loop") << loop << 4.0 << QTransform();
+    QTest::newRow("loop, wide pen") << loop << 9.0 << QTransform();
+    QTest::newRow("loop, skewed") << loop << 4.0 << skewed;
+    QTest::newRow("both control points on one side") << CurvePoints{ QPointF(8.0, 14.0), QPointF(8.0, 6.0), QPointF(16.0, 6.0), QPointF(16.0, 14.0) } << 10.0 << QTransform();
+    QTest::newRow("both control points on one side, skewed") << CurvePoints{ QPointF(8.0, 14.0), QPointF(8.0, 6.0), QPointF(16.0, 6.0), QPointF(16.0, 14.0) } << 10.0 << skewed;
+    QTest::newRow("the curve returns by the same line") << CurvePoints{ QPointF(8.0, 10.0), QPointF(18.0, 10.0), QPointF(18.0, 10.0), QPointF(10.0, 10.0) } << 5.0 << QTransform();
 }
 
-void RasterCoverageTest::endsOfTightCurves()
+void RasterCoverageTest::tightCurves()
 {
-    // The side that the curve is bent to is made of the areas of its short lines, which do not fill the whole area of the definition and have their own
-    // ends. But nothing is farther from it, and the other side with the caps is exact.
+    // 8.5.3.2: the area is the union of all places of the pen, also on the side that the curve is bent to
     QFETCH(CurvePoints, points);
     QFETCH(double, width);
     QFETCH(QTransform, matrix);
@@ -988,12 +1040,8 @@ void RasterCoverageTest::endsOfTightCurves()
             reference.width = width;
             reference.cap = cap;
             reference.addCurve(points);
-            RasterCurveStrokeReference outerSide = reference;
-            outerSide.hasOuterSidesOnly = true;
             reference.create(0, 0, false);
-            reference.grow();
-            outerSide.create(0, 0, false);
-            compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(width, cap, dash), matrix, outerSide, reference, matrix, CURVE_ERROR);
+            compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(width, cap, dash), matrix, reference, CURVE_ERROR);
             if (QTest::currentTestFailed())
             {
                 qWarning() << "Cap" << cap << "dashed" << !dash.empty();
@@ -1001,21 +1049,68 @@ void RasterCoverageTest::endsOfTightCurves()
             }
         }
     }
+
+    // The same by the places of the pen themselves, without polygons
+    RasterCurveStrokeReference reference;
+    reference.width = width;
+    reference.addCurve(points);
+    const QTransform inverted = matrix.inverted();
+    constexpr int SAMPLES = 32;
+    const std::vector<double> expected = Helper::getSampledCoverage([&](double x, double y) { return reference.isPenAt(inverted.map(QPointF(x, y))); }, PAGE, SAMPLES);
+    const double error = Helper::getError(Helper::render(PDFRasterShape::createStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(width), matrix, PAGE), PAGE), expected);
+    QVERIFY2(error < 1.5 / SAMPLES + CURVE_ERROR, qPrintable(QString::number(error)));
+}
+
+void RasterCoverageTest::randomTightCurves()
+{
+    // Curves in a small place, with loops and sharp bends, by wide pens. The curve is divided by its control polygon, which
+    // does not say where it turns the most, so a line can turn by more than the others.
+    constexpr double RANDOM_CURVE_ERROR = 5.0 * PDFRasterShape::FLATTENING_TOLERANCE;
+    std::mt19937 generator(19);
+    std::uniform_real_distribution<double> position(-1.0, 1.0);
+    for (int i = 0; i < 300; ++i)
+    {
+        const double size = i % 3 == 0 ? 1.0 : i % 3 == 1 ? 3.0 : 7.0;
+        CurvePoints points;
+        std::generate(points.begin(), points.end(), [&]() { return QPointF(12.0 + size * position(generator), 10.0 + size * position(generator)); });
+        const double width = i % 2 == 0 ? 6.0 : 11.0;
+        const bool isDashed = i % 5 == 4;
+        RasterCurveStrokeReference reference;
+        reference.width = width;
+        reference.cap = i % 4 < 2 ? Qt::FlatCap : Qt::SquareCap;
+        reference.addCurve(points);
+        reference.create(0, 0, false);
+        const QTransform matrix = i % 7 < 4 ? QTransform() : QTransform(1.0, 0.2, -0.5, 0.7, 5.0, 1.0);
+        compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(width, reference.cap, isDashed ? std::vector<PDFReal>{ 1000.0, 1.0 } : std::vector<PDFReal>()), matrix, reference, RANDOM_CURVE_ERROR);
+        if (QTest::currentTestFailed())
+        {
+            qWarning() << "Curve" << i << points[0] << points[1] << points[2] << points[3];
+            return;
+        }
+    }
 }
 
 void RasterCoverageTest::capsOfWidenedPen()
 {
-    // The pen has 8 x 0.016 pixels, its shorter axis is widened to 0.1 of a pixel. That is the same as the pen of the width 8 in a space with the scale
-    // 1 / 80, where the directions of the curve are other ones than in the user space.
-    const CurvePoints points = { QPointF(5.0, 4000.0), QPointF(9.0, 4020.0), QPointF(13.0, 4050.0), QPointF(17.0, 4100.0) };
-    CurvePoints scaledPoints = points;
-    std::for_each(scaledPoints.begin(), scaledPoints.end(), [](QPointF& point) { point.ry() *= 0.16; });
-    RasterCurveStrokeReference reference;
-    reference.width = 8.0;
-    reference.cap = Qt::SquareCap;
-    reference.addCurve(scaledPoints, 400);
-    reference.create(0, 0, false);
-    compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(8.0, Qt::SquareCap), QTransform::fromScale(1.0, 0.002), reference, reference, QTransform::fromScale(1.0, 1.0 / 80.0), CURVE_ERROR);
+    // The pen has 8 x 0.0016 pixels, its shorter axis is widened to 0.1 of a pixel. That is the same as the pen of the width 8 in a space with the scale
+    // 1 / 80, where the directions of the curve are other ones than in the user space. The second curve goes to its end along the longer axis: it turns by a
+    // large angle in the space of the pen, but not in the device.
+    for (const CurvePoints& points : { CurvePoints{ QPointF(5.0, 40000.0), QPointF(9.0, 40200.0), QPointF(13.0, 40500.0), QPointF(17.0, 41000.0) },
+                                       CurvePoints{ QPointF(6.0, 30000.0), QPointF(6.0, 45000.0), QPointF(11.0, 65000.0), QPointF(16.0, 65000.0) } })
+    {
+        CurvePoints scaledPoints = points;
+        std::for_each(scaledPoints.begin(), scaledPoints.end(), [](QPointF& point) { point.ry() *= 0.016; });
+        RasterCurveStrokeReference reference;
+        reference.width = 8.0;
+        reference.cap = Qt::SquareCap;
+        reference.addCurve(scaledPoints);
+        reference.create(0, 0, false);
+        compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(8.0, Qt::SquareCap), QTransform::fromScale(1.0, 0.0002), reference, QTransform::fromScale(1.0, 1.0 / 80.0), CURVE_ERROR);
+        if (QTest::currentTestFailed())
+        {
+            return;
+        }
+    }
 }
 
 void RasterCoverageTest::endsOfCurves()
@@ -1048,24 +1143,26 @@ void RasterCoverageTest::joinsOfCurves_data()
     // Each curve has three points, a line has one
     QTest::addColumn<std::vector<std::vector<QPointF>>>("curves");
     QTest::addColumn<bool>("isClosed");
-    QTest::addColumn<bool>("isTight");
     QTest::addColumn<double>("width");
     QTest::addColumn<QTransform>("matrix");
     using Curves = std::vector<std::vector<QPointF>>;
     const std::vector<QPointF> bent = { QPointF(9.0, 7.0), QPointF(13.0, 9.0), QPointF(14.0, 14.0) };
     const QTransform skewed(1.0, 0.2, -0.5, 0.7, 5.0, 1.0);
-    QTest::newRow("curve and line") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << false << 6.0 << QTransform();
-    QTest::newRow("curve and line to the other side") << Curves{ bent, { QPointF(6.0, 13.0) } } << false << false << 6.0 << QTransform();
-    QTest::newRow("line and curve") << Curves{ { QPointF(5.0, 15.0) }, { QPointF(7.0, 10.0), QPointF(12.0, 7.0), QPointF(18.0, 9.0) } } << false << false << 5.0 << QTransform();
-    QTest::newRow("two curves") << Curves{ bent, { QPointF(15.0, 9.0), QPointF(18.0, 7.0), QPointF(21.0, 8.0) } } << false << false << 5.0 << QTransform();
-    QTest::newRow("two smooth curves") << Curves{ bent, { QPointF(15.0, 19.0), QPointF(18.0, 17.0), QPointF(21.0, 14.0) } } << false << false << 6.0 << QTransform();
-    QTest::newRow("smooth curve and line") << Curves{ bent, { QPointF(14.6, 17.0) } } << false << false << 7.0 << QTransform();
-    QTest::newRow("closed") << Curves{ bent, { QPointF(10.0, 15.0), QPointF(6.0, 14.0), QPointF(5.0, 7.0) } } << true << false << 3.0 << QTransform();
-    QTest::newRow("closed by a line") << Curves{ bent, { QPointF(7.0, 16.0) } } << true << false << 3.0 << QTransform();
-    QTest::newRow("skewed") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << false << 6.0 << skewed;
-    QTest::newRow("mirrored") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << false << 6.0 << QTransform(-1.0, 0.0, 0.2, 0.9, 21.0, 0.0);
-    QTest::newRow("tight curves") << Curves{ { QPointF(5.0, 9.0), QPointF(10.0, 8.6), QPointF(10.0, 9.5) }, { QPointF(10.5, 9.0), QPointF(11.0, 9.0), QPointF(15.0, 9.0) } } << false << true << 7.0 << QTransform();
-    QTest::newRow("curve shorter than a pixel") << Curves{ { QPointF(9.0, 8.0) }, { QPointF(9.2, 8.0), QPointF(9.4, 8.1), QPointF(9.4, 8.3) }, { QPointF(16.0, 9.0) } } << false << false << 8.0 << QTransform();
+    QTest::newRow("curve and line") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << 6.0 << QTransform();
+    QTest::newRow("curve and line to the other side") << Curves{ bent, { QPointF(6.0, 13.0) } } << false << 6.0 << QTransform();
+    QTest::newRow("line and curve") << Curves{ { QPointF(5.0, 15.0) }, { QPointF(7.0, 10.0), QPointF(12.0, 7.0), QPointF(18.0, 9.0) } } << false << 5.0 << QTransform();
+    QTest::newRow("two curves") << Curves{ bent, { QPointF(15.0, 9.0), QPointF(18.0, 7.0), QPointF(21.0, 8.0) } } << false << 5.0 << QTransform();
+    QTest::newRow("two smooth curves") << Curves{ bent, { QPointF(15.0, 19.0), QPointF(18.0, 17.0), QPointF(21.0, 14.0) } } << false << 6.0 << QTransform();
+    QTest::newRow("smooth curve and line") << Curves{ bent, { QPointF(14.6, 17.0) } } << false << 7.0 << QTransform();
+    QTest::newRow("closed") << Curves{ bent, { QPointF(10.0, 15.0), QPointF(6.0, 14.0), QPointF(5.0, 7.0) } } << true << 3.0 << QTransform();
+    QTest::newRow("closed by a line") << Curves{ bent, { QPointF(7.0, 16.0) } } << true << 3.0 << QTransform();
+    QTest::newRow("skewed") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << 6.0 << skewed;
+    QTest::newRow("mirrored") << Curves{ bent, { QPointF(20.0, 9.0) } } << false << 6.0 << QTransform(-1.0, 0.0, 0.2, 0.9, 21.0, 0.0);
+    QTest::newRow("tight curves") << Curves{ { QPointF(5.0, 9.0), QPointF(10.0, 8.6), QPointF(10.0, 9.5) }, { QPointF(10.5, 9.0), QPointF(11.0, 9.0), QPointF(15.0, 9.0) } } << false << 7.0 << QTransform();
+    QTest::newRow("closed curve") << Curves{ { QPointF(23.0, 9.0), QPointF(5.0, 22.0), QPointF(5.0, 7.0) } } << true << 5.0 << QTransform();
+    QTest::newRow("small closed curve") << Curves{ { QPointF(9.0, 8.0), QPointF(5.5, 11.0), QPointF(5.0, 7.0) } } << true << 6.0 << QTransform();
+    QTest::newRow("small closed curve, skewed") << Curves{ { QPointF(9.0, 8.0), QPointF(5.5, 11.0), QPointF(5.0, 7.0) } } << true << 6.0 << skewed;
+    QTest::newRow("curve shorter than a pixel") << Curves{ { QPointF(9.0, 8.0) }, { QPointF(9.2, 8.0), QPointF(9.4, 8.1), QPointF(9.4, 8.3) }, { QPointF(16.0, 9.0) } } << false << 8.0 << QTransform();
 }
 
 void RasterCoverageTest::joinsOfCurves()
@@ -1074,7 +1171,6 @@ void RasterCoverageTest::joinsOfCurves()
     using Curves = std::vector<std::vector<QPointF>>;
     QFETCH(Curves, curves);
     QFETCH(bool, isClosed);
-    QFETCH(bool, isTight);
     QFETCH(double, width);
     QFETCH(QTransform, matrix);
     const QPointF start(5.0, 7.0);
@@ -1102,19 +1198,11 @@ void RasterCoverageTest::joinsOfCurves()
             {
                 reference.addLine(current, start);
             }
-            RasterCurveStrokeReference smallest = reference;
-            smallest.hasOuterSidesOnly = isTight;
-            smallest.create(0, smallest.curves.size() - 1, isClosed);
             reference.create(0, reference.curves.size() - 1, isClosed);
-            if (isTight)
-            {
-                // As in endsOfTightCurves
-                reference.grow();
-            }
             PDFRasterStroke stroke = createPen(width, Qt::FlatCap, dash);
             stroke.join = join;
             stroke.miterLimit = reference.miterLimit;
-            compareStroke(createCurves(start, curves, isClosed), stroke, matrix, smallest, reference, matrix, CURVE_ERROR);
+            compareStroke(createCurves(start, curves, isClosed), stroke, matrix, reference, CURVE_ERROR);
             if (QTest::currentTestFailed())
             {
                 qWarning() << "Join" << join << "dashed" << !dash.empty();
@@ -1163,13 +1251,19 @@ void RasterCoverageTest::dashesOfCurves_data()
     QTest::addColumn<double>("gap");
     QTest::addColumn<double>("phase");
     QTest::addColumn<QTransform>("matrix");
+    QTest::addColumn<CurvePoints>("points");
     const QTransform skewed(1.0, 0.2, -0.5, 0.7, 5.0, 1.0);
-    QTest::newRow("long") << 5.3 << 3.1 << 0.0 << QTransform();
-    QTest::newRow("phase") << 4.7 << 2.0 << 2.9 << QTransform();
-    QTest::newRow("beginning by a gap") << 4.0 << 3.0 << 5.5 << QTransform();
-    QTest::newRow("shorter than the lines of the curve") << 0.05 << 2.7 << 0.0 << QTransform();
-    QTest::newRow("skewed") << 5.3 << 3.1 << 0.0 << skewed;
-    QTest::newRow("shorter than the lines, skewed") << 0.05 << 2.7 << 0.0 << skewed;
+    const CurvePoints bent = { QPointF(4.0, 8.0), QPointF(12.0, 3.0), QPointF(19.0, 7.0), QPointF(16.0, 16.0) };
+    const CurvePoints loop = { QPointF(6.0, 14.0), QPointF(24.0, 3.0), QPointF(0.0, 3.0), QPointF(18.0, 14.0) };
+    QTest::newRow("long") << 5.3 << 3.1 << 0.0 << QTransform() << bent;
+    QTest::newRow("phase") << 4.7 << 2.0 << 2.9 << QTransform() << bent;
+    QTest::newRow("beginning by a gap") << 4.0 << 3.0 << 5.5 << QTransform() << bent;
+    QTest::newRow("shorter than the lines of the curve") << 0.05 << 2.7 << 0.0 << QTransform() << bent;
+    QTest::newRow("skewed") << 5.3 << 3.1 << 0.0 << skewed << bent;
+    QTest::newRow("shorter than the lines, skewed") << 0.05 << 2.7 << 0.0 << skewed << bent;
+    QTest::newRow("loop") << 5.3 << 3.1 << 1.0 << QTransform() << loop;
+    QTest::newRow("loop, skewed") << 2.3 << 2.1 << 1.0 << skewed << loop;
+    QTest::newRow("cusp") << 4.3 << 2.5 << 1.0 << QTransform() << CurvePoints{ QPointF(6.0, 14.0), QPointF(18.0, 5.0), QPointF(6.0, 5.0), QPointF(18.0, 14.0) };
 }
 
 void RasterCoverageTest::dashesOfCurves()
@@ -1179,13 +1273,13 @@ void RasterCoverageTest::dashesOfCurves()
     QFETCH(double, gap);
     QFETCH(double, phase);
     QFETCH(QTransform, matrix);
-    const CurvePoints points = { QPointF(4.0, 8.0), QPointF(12.0, 3.0), QPointF(19.0, 7.0), QPointF(16.0, 16.0) };
+    QFETCH(CurvePoints, points);
     for (const Qt::PenCapStyle cap : { Qt::FlatCap, Qt::SquareCap, Qt::RoundCap })
     {
         RasterCurveStrokeReference reference;
         reference.width = 7.0;
         reference.cap = cap;
-        reference.addCurve(points, 400);
+        reference.addCurve(points);
         for (double position = -phase; position < 40.0; position += dash + gap)
         {
             if (position + dash > 0.0)
@@ -1210,7 +1304,7 @@ void RasterCoverageTest::dashesOfCurves()
     // A dash goes over the beginning of a closed line, there is a join (8.4.3.4): 3 at the end of the closing line and 6 in the curve
     RasterCurveStrokeReference reference;
     reference.width = 5.0;
-    reference.addCurve(points, 400);
+    reference.addCurve(points);
     double length = 0.0;
     for (size_t i = 1; i < reference.curves[0].size(); ++i)
     {
@@ -1235,7 +1329,7 @@ void RasterCoverageTest::shortDashOfTightCurve()
     {
         RasterCurveStrokeReference reference;
         reference.width = 18.0;
-        reference.addCurve(points, 400);
+        reference.addCurve(points);
         reference.addDash(start, start + 0.2);
         reference.create(1, 1, false);
         compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(18.0, Qt::FlatCap, { 0.2, 1000.0 }, 1000.2 - start), QTransform(), reference, CURVE_ERROR);

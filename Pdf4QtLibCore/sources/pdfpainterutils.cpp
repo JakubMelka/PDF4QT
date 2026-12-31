@@ -833,33 +833,17 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path,
     return createStroke(path, pen, MAXIMUM_COORDINATE, hasPositions);
 }
 
-PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize, bool hasPositions) const
+PDFDeviceGeometry::Stroke PDFDeviceGeometry::getPenSpace(const QPen& pen) const
 {
     using Helper = PDFDeviceGeometryHelper;
 
     Stroke stroke;
     stroke.matrix = m_matrix;
     stroke.pen = pen;
+    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
 
     const PDFReal width = pen.widthF();
     const PDFReal minimumWidth = width > 0.0 ? m_minimumWidth : m_hairlineWidth;
-    Helper::Dashes dashes = Helper::getDashes(pen);
-    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
-    if (pen.style() == Qt::NoPen || path.isEmpty())
-    {
-        return stroke;
-    }
-
-    // A pen can have the largest number only, when it is widened
-    const PDFReal penSize = qMax(width * m_maximumScale, minimumWidth);
-    const Range range = getBoxRange(path, m_matrix);
-    if (!(penSize <= maximumPenSize) || range == Range::Invalid || !std::isfinite(m_maximumScale) || !(m_maximumScale > 0.0) || !m_matrix.isAffine())
-    {
-        stroke.pen.setStyle(Qt::NoPen);
-        return stroke;
-    }
-
-    // 1) The space of the center line: the pen is a circle there
     constexpr PDFReal TOLERANCE = 1e-6;
     if (!(width * m_minimumScale >= minimumWidth * (1.0 - TOLERANCE)))
     {
@@ -903,6 +887,37 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
             }
         }
     }
+    return stroke;
+}
+
+PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize, bool hasPositions) const
+{
+    using Helper = PDFDeviceGeometryHelper;
+
+    Stroke stroke;
+    stroke.matrix = m_matrix;
+    stroke.pen = pen;
+
+    const PDFReal width = pen.widthF();
+    const PDFReal minimumWidth = width > 0.0 ? m_minimumWidth : m_hairlineWidth;
+    Helper::Dashes dashes = Helper::getDashes(pen);
+    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
+    if (pen.style() == Qt::NoPen || path.isEmpty())
+    {
+        return stroke;
+    }
+
+    // A pen can have the largest number only, when it is widened
+    const PDFReal penSize = qMax(width * m_maximumScale, minimumWidth);
+    const Range range = getBoxRange(path, m_matrix);
+    if (!(penSize <= maximumPenSize) || range == Range::Invalid || !std::isfinite(m_maximumScale) || !(m_maximumScale > 0.0) || !m_matrix.isAffine())
+    {
+        stroke.pen.setStyle(Qt::NoPen);
+        return stroke;
+    }
+
+    // 1) The space of the center line
+    stroke = getPenSpace(pen);
 
     // 2) The center line. The dashes, which are too many, are too short to be seen: the line is solid. Only the dashes near of the device
     // are created, a long line has them too.

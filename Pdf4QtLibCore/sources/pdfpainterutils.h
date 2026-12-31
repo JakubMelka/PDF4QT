@@ -345,6 +345,10 @@ public:
     /// \param hasPositions Are Stroke::positions needed?
     Stroke getStroke(const QPainterPath& path, const QPen& pen, bool hasPositions = false) const;
 
+    /// Returns the solid pen and the space of the center line, where it is a circle, without a line. Those of \p getStroke are the same, if it paints anything.
+    /// \param pen Pen, see \p getStroke
+    Stroke getPenSpace(const QPen& pen) const;
+
     /// Returns the area covered by the stroke of the path in the user space (nonzero rule). It is empty, if the
     /// matrix is not invertible. The pen can be larger than \p MAXIMUM_COORDINATE.
     /// \param path Path in the user space
