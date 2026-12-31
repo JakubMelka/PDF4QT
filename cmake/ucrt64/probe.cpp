@@ -8,13 +8,21 @@
 int main(int argc, char* argv[])
 {
     QApplication application(argc, argv);
+    const QDir root(QCoreApplication::applicationDirPath());
+    // Schannel can otherwise mask a broken OpenSSL deployment.
+    if (root.exists(QStringLiteral("plugins/tls/qopensslbackend.dll")) &&
+        !QSslSocket::setActiveBackend(QStringLiteral("openssl")))
+    {
+        std::fputs("Packaged Qt OpenSSL backend failed to initialize.\n", stderr);
+        return 1;
+    }
+
     if (QGuiApplication::platformName() != QLatin1String("windows") || !QSslSocket::supportsSsl())
     {
         std::fputs("Windows platform or TLS backend failed to initialize.\n", stderr);
         return 1;
     }
 
-    const QDir root(QCoreApplication::applicationDirPath());
     const auto paths = QCoreApplication::libraryPaths();
     for (const QString& path : paths)
     {

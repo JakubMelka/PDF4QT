@@ -264,22 +264,55 @@ def copy_plugins(stage: Path, source: Path) -> None:
         raise DeployError("No usable TLS backend for HTTPS")
 
 
+def openssl_abis(binary: Path) -> set[str]:
+    abis = set()
+    for name in imports(binary):
+        if name.startswith(("libssl-", "libcrypto-")):
+            match = re.fullmatch(r"lib(?:ssl|crypto)-([34](?:-x64)?)\.dll", name)
+            if not match:
+                raise DeployError(f"Unsupported OpenSSL runtime {name} required by {binary.name}")
+            abis.add(match[1])
+    return abis
+
+
+def openssl_pair(plugin: Path, provider: Path, source_bin: Path) -> tuple[Path, Path]:
+    # Qt may load both DLLs dynamically. In that case the provider from the same
+    # UCRT64 package normally identifies its libcrypto ABI.
+    runtimes = file_index(source_bin)
+    linked = openssl_abis(plugin)
+    required = linked | openssl_abis(provider)
+    if len(required) > 1:
+        raise DeployError(f"Qt and legacy.dll require incompatible OpenSSL runtimes: {sorted(required)}")
+    if not required:
+        required = {abi for abi in ("3-x64", "4-x64")
+                    if f"libssl-{abi}.dll" in runtimes and f"libcrypto-{abi}.dll" in runtimes}
+        if not required:
+            raise DeployError("Missing matching libssl and libcrypto x64 DLLs for the Qt TLS plugin")
+        if len(required) > 1:
+            raise DeployError("OpenSSL runtime is ambiguous. Select a UCRT64 prefix with one matching pair.")
+    abi = next(iter(required))
+    if not linked and not abi.endswith("-x64"):
+        raise DeployError("The dynamically loaded Qt OpenSSL runtime requires the -x64 suffix")
+    ssl, crypto = f"libssl-{abi}.dll", f"libcrypto-{abi}.dll"
+    for name in (ssl, crypto):
+        if name not in runtimes:
+            raise DeployError(f"Missing OpenSSL runtime {name} for the Qt TLS plugin")
+        if openssl_abis(runtimes[name]) - required:
+            raise DeployError(f"{name} requires an incompatible OpenSSL runtime")
+    return runtimes[ssl], runtimes[crypto]
+
+
 def dynamic_runtime(stage: Path, prefix: Path) -> None:
-    if "qopensslbackend.dll" in plugins_in(stage / "plugins/tls"):
-        runtimes = file_index(prefix / "bin")
-        for library in ("libssl-3", "libcrypto-3"):
-            matches = [path for name, path in runtimes.items() if name in (library + ".dll", library + "-x64.dll")]
-            if not matches:
-                raise DeployError(f"Missing OpenSSL runtime {library} for the Qt TLS plugin")
-            for path in matches:
-                shutil.copy2(path, stage / path.name)
     # PDFPkcs12Reader opens this provider by filename next to the program.
-    for folder in ("lib/ossl-modules", "bin"):
-        provider = prefix / folder / "legacy.dll"
-        if provider.is_file():
-            shutil.copy2(provider, stage / provider.name)
-            return
-    raise DeployError("Missing OpenSSL legacy.dll provider for PKCS#12")
+    provider = next((folder / "legacy.dll" for folder in (prefix / "lib/ossl-modules", prefix / "bin")
+                     if (folder / "legacy.dll").is_file()), None)
+    if provider is None:
+        raise DeployError("Missing OpenSSL legacy.dll provider for PKCS#12")
+    plugin = plugins_in(stage / "plugins/tls").get("qopensslbackend.dll")
+    if plugin:
+        for path in openssl_pair(plugin, provider, prefix / "bin"):
+            shutil.copy2(path, stage / path.name)
+    shutil.copy2(provider, stage / provider.name)
 
 
 def qt_runtime(prefix: Path, stage: Path, version: str) -> Path:

@@ -299,6 +299,52 @@ class DeploymentTests(unittest.TestCase):
         deploy.dynamic_runtime(self.output, prefix)
         self.assertTrue((self.output / "libssl-3-x64.dll").exists())
 
+    def test_dynamic_openssl_uses_provider_abi_with_two_installed_versions(self):
+        args = self.fixture()
+        prefix = self.source.parent
+        pe(prefix / "share/qt6/plugins/tls/qopensslbackend.dll")
+        pe(prefix / "lib/ossl-modules/legacy.dll", ["libcrypto-4-x64.dll"])
+        pe(self.source / "libssl-3-x64.dll")
+        pe(self.source / "libssl-4-x64.dll", ["libcrypto-4-x64.dll"])
+        pe(self.source / "libcrypto-4-x64.dll", ["ucrtbase.dll"])
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False)
+        graph = deploy.verify(self.output)["dependencies"]
+        self.assertEqual(graph["libssl-4-x64.dll"], ["libcrypto-4-x64.dll"])
+        self.assertEqual(graph["libcrypto-4-x64.dll"], ["ucrtbase.dll"])
+        self.assertNotIn("libssl-3-x64.dll", graph)
+        self.assertNotIn("libcrypto-3-x64.dll", graph)
+
+    def test_openssl_rejects_mixed_or_incomplete_runtimes(self):
+        self.fixture()
+        prefix = self.source.parent
+        plugin = pe(self.output / "plugins/tls/qopensslbackend.dll", ["libssl-4-x64.dll"])
+        pe(self.source / "libssl-4-x64.dll")
+        with self.assertRaisesRegex(deploy.DeployError, "incompatible"):
+            deploy.dynamic_runtime(self.output, prefix)
+        pe(plugin)
+        with self.assertRaisesRegex(deploy.DeployError, "libssl-3-x64.dll"):
+            deploy.dynamic_runtime(self.output, prefix)
+        pe(self.source / "libssl-3-x64.dll", ["libcrypto-4-x64.dll"])
+        with self.assertRaisesRegex(deploy.DeployError, "incompatible"):
+            deploy.dynamic_runtime(self.output, prefix)
+        self.assertFalse((self.output / "libssl-3-x64.dll").exists())
+
+    def test_openssl_runtime_without_import_hints_requires_a_unique_pair(self):
+        self.fixture()
+        prefix = self.source.parent
+        plugin = pe(self.output / "plugins/tls/qopensslbackend.dll")
+        pe(prefix / "lib/ossl-modules/legacy.dll")
+        pe(self.source / "libssl-3-x64.dll")
+        pe(self.source / "libssl-4-x64.dll")
+        pe(self.source / "libcrypto-4-x64.dll")
+        with self.assertRaisesRegex(deploy.DeployError, "ambiguous"):
+            deploy.dynamic_runtime(self.output, prefix)
+        pe(plugin, delayed=["libssl-4-x64.dll"])
+        deploy.dynamic_runtime(self.output, prefix)
+        self.assertTrue((self.output / "libcrypto-4-x64.dll").exists())
+        self.assertFalse((self.output / "libcrypto-3-x64.dll").exists())
+
     def test_rejects_other_qt_installation(self):
         args = self.fixture()
         prefix = self.source.parent

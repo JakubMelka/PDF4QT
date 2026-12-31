@@ -162,11 +162,14 @@ The `deploy` target stages `PDF4QT.exe`, `PdfTool.exe`, their libraries, transla
 data in `build/ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
 adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
 and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
-It also includes the OpenSSL legacy provider needed to read older PKCS#12 files.
+It includes the OpenSSL legacy provider needed to read older PKCS#12 files. When the Qt OpenSSL
+plugin is installed, deployment checks its DLL imports and those of the provider for a matching
+OpenSSL 3 or 4 runtime pair. If neither identifies a version, keep just one complete x64 pair
+in the selected prefix. Mixed or ambiguous pairs stop deployment.
 
 On Windows, deployment runs `PDF4QT.exe --version` and a temporary Qt probe with the development directories
 removed from the search path. The probe checks the Windows platform, TLS, JPEG and SVG plugins without
-a network request. The deployment replaces a previously generated bundle only after validation.
+a network request. It loads the OpenSSL backend explicitly when packaged. The deployment replaces a previously generated bundle only after validation.
 `verify-deploy` rechecks the file hashes and imports recorded in `deployment-manifest.json`.
 `release-zip` runs deployment and writes `PDF4QT-<version>-UCRT64.zip` in the build directory.
 Extract the whole ZIP together. The makefile's `install` target includes this runtime.
