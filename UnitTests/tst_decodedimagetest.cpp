@@ -697,6 +697,15 @@ void DecodedImageTest::decodeOfColors()
     // Without /Decode the samples are the ranges of the components (Table 88)
     QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, "[/Lab << /WhitePoint [0.95 1 1.09] /Range [-100 50 -20 80] >>]", 1))->getDecode(), (std::vector<float>{ 0, 100, -100, 50, -20, 80 }));
 
+    // Each component has its own limits (8.9.5.2), also if one of them is wholly over the other
+    for (const auto& [firstA, lastA, firstB, lastB] : { std::array<int, 4>{ -50, 50, -100, 100 }, std::array<int, 4>{ 60, 100, -100, 50 } })
+    {
+        const QByteArray lab = "[/Lab << /WhitePoint [0.95 1 1.09] /Range [" + RasterTestPage::numbers({ double(firstA), double(lastA), double(firstB), double(lastB) }) + "] >>]";
+        const std::vector<float> limits = { 0.0f, 100.0f, float(firstA), float(lastA), float(firstB), float(lastB) };
+        QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, lab, 1))->getDecode(), limits);
+        QCOMPARE(decode(RasterTestImageData::createRandom(2, 2, 8, 3, lab, 1, "/Decode [-1 200 -200 200 -200 200]"))->getDecode(), limits);
+    }
+
     // A number out of all limits is finite
     const std::vector<float> decode1 = decode(RasterTestImageData::createRandom(2, 2, 8, 1, "/DeviceGray", 1, "/Decode [-1" + QByteArray(300, '0') + " 0]"))->getDecode();
     QVERIFY(std::isfinite(decode1[0]) && decode1[1] == 0.0f);
