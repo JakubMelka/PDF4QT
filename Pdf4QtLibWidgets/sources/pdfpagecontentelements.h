@@ -290,7 +290,7 @@ public:
 
     virtual void performManipulation(uint mode, const QPointF& offset) override;
     virtual QRectF getBoundingBox() const override;
-    virtual void setSize(QSizeF size);
+    virtual void setSize(QSizeF size) override;
     virtual QString getDescription() const override;
     virtual const PDFPageContentElementFreehandCurve* asElementFreehandCurve() const override { return this; }
 
@@ -328,7 +328,7 @@ public:
 
     virtual void performManipulation(uint mode, const QPointF& offset) override;
     virtual QRectF getBoundingBox() const override;
-    virtual void setSize(QSizeF size);
+    virtual void setSize(QSizeF size) override;
     virtual QString getDescription() const override;
     virtual const PDFPageContentImageElement* asElementImage() const override { return this; }
 

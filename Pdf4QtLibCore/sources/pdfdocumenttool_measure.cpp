@@ -459,12 +459,17 @@ std::optional<std::vector<PDFMeasureItem>> PDFDocumentToolMeasure::parseMeasurem
 
         PDFMeasureItem item;
         const std::optional<PDFReal> page = Helper::getNumber(object.value(QStringLiteral("page")));
-        if (!page || *page != std::floor(*page) || *page < 1.0 || *page > PDFReal(pageCount))
+        if (!document || !page || *page != std::floor(*page) || *page < 1.0 || *page > PDFReal(pageCount))
         {
             return fail(prefix + tr("the page is not a page of the document."));
         }
         item.pageIndex = PDFInteger(*page) - 1;
-        const QRectF mediaBox = document->getCatalog()->getPage(size_t(item.pageIndex))->getMediaBox().normalized();
+        const PDFPage* measuredPage = document->getCatalog()->getPage(size_t(item.pageIndex));
+        if (!measuredPage)
+        {
+            return fail(prefix + tr("the page is not a page of the document."));
+        }
+        const QRectF mediaBox = measuredPage->getMediaBox().normalized();
 
         const std::optional<PDFMeasureKind> kind = getKind(object.value(QStringLiteral("kind")).toString());
         if (!kind)
