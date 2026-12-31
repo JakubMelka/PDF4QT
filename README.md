@@ -116,11 +116,14 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
 ### MSYS2 UCRT64
 
-Open the [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) in the source directory.
-Install GNU Make once, then use [Makefile.msys2](Makefile.msys2) for all build and packaging steps.
+Start with a full checkout or a complete source ZIP. A patch ZIP contains only changed files
+and must be applied over its matching source tree. Open the [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/)
+in the directory containing `Makefile.msys2`, `CMakeLists.txt`, `cmake` and `Pdf4QtLibCore`.
+Install GNU Make once, then use [Makefile.msys2](Makefile.msys2) for build and packaging steps.
 
 ```bash
 pacman -S --needed make
+make -f Makefile.msys2 check-source
 make -f Makefile.msys2 list-packages
 make -f Makefile.msys2 deps
 make -f Makefile.msys2 JOBS=4
@@ -151,10 +154,17 @@ the two builds separate.
 `packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC,
 Qt6, Clipper2, image codecs, color management libraries and OpenSSL. The list covers direct
 dependencies. Pacman can also install dependencies of those packages.
-`deps` also builds static Blend2D. The makefile reads the pinned revisions and SHA-512 checksums
-from [the project overlays](vcpkg/overlays/general), verifies the archives before extraction and
-keeps dependency sources and build products in `build/ucrt64/deps`. For offline builds with
-packages already installed, supply `BLEND2D_SOURCE` and, for `JIT=ON`, `ASMJIT_SOURCE`.
+The `deps` target builds static Blend2D. The makefile contains the revisions and SHA-512
+checksums for Blend2D and optional AsmJit. MSYS2 does not require vcpkg, its overlay files
+or an awk command to find these values. Run `make -f Makefile.msys2 test-makefile` to
+check the dependency recipes offline and compare the pins with the overlays when available.
+
+The build looks for `distfiles/blend2d-<revision>.tar.gz` and, with `JIT=ON`,
+`distfiles/asmjit-<revision>.tar.gz`. Set `DISTFILES_DIR` to use another archive directory.
+Missing archives are downloaded from GitHub. The build checks every archive before extraction
+and stops on a checksum mismatch. It keeps extracted sources and build products in
+`build/ucrt64/deps`. If the required packages are installed, you can also supply existing
+source directories with `BLEND2D_SOURCE` and, for JIT builds, `ASMJIT_SOURCE`.
 
 The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
 the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including

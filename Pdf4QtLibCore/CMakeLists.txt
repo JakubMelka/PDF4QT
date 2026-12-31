@@ -601,6 +601,10 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
                        PDF4QTLIBCORESHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibcore_export.h")
 
+# Search the selected Blend2D headers before common dependency prefixes,
+# which may also contain a different version of Blend2D.
+target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d)
+
 if(PDF4QT_READER_ONLY)
     target_compile_definitions(Pdf4QtLibCore PRIVATE PDF4QT_READER_ONLY=1)
     target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml ${LCMS2_LIBRARIES} OpenSSL::Crypto)
@@ -629,7 +633,6 @@ endif()
 target_include_directories(Pdf4QtLibCore INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sources)
 target_include_directories(Pdf4QtLibCore PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR})
 
-target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d)
 target_link_libraries(Pdf4QtLibCore PRIVATE Clipper2::Clipper2)
 
 pdf4qt_target_precompile_headers(Pdf4QtLibCore MODULES CORE GUI)

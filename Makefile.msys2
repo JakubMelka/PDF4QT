@@ -34,7 +34,7 @@ PYTHON ?= $(UCRT64_ROOT)/bin/python.exe
 MSYS_MAKE ?= /usr/bin/make.exe
 PACMAN ?= /usr/bin/pacman.exe
 
-MSYS_PACKAGES := make bash coreutils gawk curl tar gzip ca-certificates
+MSYS_PACKAGES := make bash coreutils curl tar gzip ca-certificates
 UCRT64_TOOLS := gcc binutils cmake pkgconf python
 UCRT64_QT := qt6-base qt6-tools qt6-translations
 UCRT64_LIBS := openssl zlib freetype openjpeg2 libjpeg-turbo lcms2 clipper2
@@ -55,10 +55,16 @@ UCRT64_LIBS += tesseract-ocr leptonica
 endif
 PACKAGES := $(MSYS_PACKAGES) $(addprefix mingw-w64-ucrt-x86_64-,$(UCRT64_TOOLS) $(UCRT64_QT) $(UCRT64_LIBS))
 
-# Use the same source pins as the project's vcpkg overlays. No vcpkg installation is needed.
+# Keep these archive pins in sync with the vcpkg overlays. The MSYS2 build
+# can use a source distribution without ports or a vcpkg installation.
+blend2d_REF := 6dbc2cefbc996379e07104e34519a440b49b15d7
+blend2d_SHA512 := 05c8ff3fd99b22a5a157f18cc57e393c191235a09dc4e8d0d95c7314a665ea8668da0c077c727a77a26879fcbc6ae80cc49df0b93a184cdf7bf90ec55a247c68
+asmjit_REF := c87860217e43e2a06060fcaae5b468f6a55b9963
+asmjit_SHA512 := 189aa9261d3a050e19d2d7d5bddea33330745b167d1e70640d58715bc5266bb9bf10be591ba15f8dd9affee7a6ff636022b32ae89597ff427c87c0b563997664
+
+DISTFILES_DIR ?= distfiles
 DEPS_DIR ?= $(BUILD_DIR)/deps
-pin = $(shell awk '$$1 == "$(2)" {sub(/\r$$/, "", $$2); print $$2; exit}' vcpkg/overlays/general/$(1)/portfile.cmake)
-source_dir = $(DEPS_DIR)/src/$(1)-$(call pin,$(1),REF)
+source_dir = $(DEPS_DIR)/src/$(1)-$($(1)_REF)
 BLEND2D_SOURCE ?= $(call source_dir,blend2d)
 ASMJIT_SOURCE ?= $(call source_dir,asmjit)
 BLEND2D_BUILD := $(DEPS_DIR)/build-blend2d
@@ -74,8 +80,8 @@ CONFIGURE = "$(CMAKE)" -G "MSYS Makefiles" \
 	-DCMAKE_CXX_FLAGS_RELEASE:STRING="$(strip $(CXXFLAGS) $(OPTFLAGS) -DNDEBUG)"
 BUILD = "$(MSYS_MAKE)" -C "$(BUILD_DIR)" -j$(JOBS)
 
-.PHONY: all build app packages list-packages install-deps deps check check-abi blend2d configure test tests \
-	install deploy dist verify-deploy release-zip test-deploy clean help
+.PHONY: all build app packages list-packages install-deps deps check-source check check-abi blend2d configure test tests \
+	install deploy dist verify-deploy release-zip test-deploy test-makefile clean help
 
 all build: app
 
@@ -83,6 +89,7 @@ help:
 	@printf '%s\n' 'make -f Makefile.msys2 <target> [JOBS=2]' \
 		'READER_ONLY   ON by default. Set OFF for the full editor or enable an editor feature.' \
 		'Optional      OCR=ON SCANNER=ON SPEECH=ON MCP=ON JIT=ON EXTRAS=ON PRINTER_PROPERTIES=ON' \
+		'check-source  Check for a complete PDF4QT source tree' \
 		'packages      Install MSYS tools and UCRT64 packages with pacman' \
 		'deps          Install packages and build the pinned static Blend2D library' \
 		'app           Build PDF4QT and translations (default)' \
@@ -92,6 +99,7 @@ help:
 		'release-zip   Build, deploy, verify and package the runtime' \
 		'test-deploy   Run the dependency packaging fixtures' \
 		'install       Install programs and runtime under PREFIX' \
+		'test-makefile Check dependency pins and source preparation' \
 		'clean         Clean compiled targets and retain dependency sources'
 
 list-packages:
@@ -100,7 +108,20 @@ list-packages:
 packages:
 	"$(PACMAN)" -S --needed $(PACKAGES)
 
-install-deps deps: packages blend2d
+# Fail before package installation or downloads when a patch was extracted alone.
+check-source:
+	@for file in CMakeLists.txt cmake/UCRT64.cmake cmake/PrecompiledHeaders.cmake \
+		Pdf4QtLibCore/sources/pdfdocument.cpp Pdf4QtLibWidgets/sources/pdfdrawwidget.cpp \
+		Pdf4QtLibFluent/sources/pdfdeferreddeletion.cpp Pdf4QtApp/CMakeLists.txt \
+		$(if $(filter ON,$(READER_ONLY)),Pdf4QtApp/readermain.cpp,Pdf4QtApp/main.cpp Pdf4QtLibApp/CMakeLists.txt); do \
+		if [[ ! -f "$$file" ]]; then \
+			echo "Incomplete PDF4QT source tree. Missing $$file in $$PWD." >&2; \
+			echo "Extract the full PDF4QT source archive and run make from its root. A patch ZIP alone cannot build PDF4QT." >&2; \
+			exit 1; \
+		fi; \
+	done
+
+install-deps deps: check-source packages blend2d
 
 check-abi:
 	@for compiler in "$(CC)" "$(CXX)"; do \
@@ -131,11 +152,16 @@ $(SOURCES): prepare-%: check
 	@src="$(if $(filter blend2d,$*),$(BLEND2D_SOURCE),$(ASMJIT_SOURCE))"; \
 	if [[ ! -f "$$src/CMakeLists.txt" ]]; then \
 		[[ "$$src" == "$(call source_dir,$*)" && ! -e "$$src" ]] || { echo "Missing CMakeLists.txt in $$src" >&2; exit 1; }; \
-		rev="$(call pin,$*,REF)"; sha="$(call pin,$*,SHA512)"; \
+		rev="$($*_REF)"; sha="$($*_SHA512)"; \
 		[[ "$$rev" =~ ^[0-9a-f]{40}$$ && "$$sha" =~ ^[0-9a-f]{128}$$ ]] || { echo "Invalid $* pin" >&2; exit 1; }; \
 		mkdir -p "$(DEPS_DIR)/src"; \
 		tmp=$$(mktemp -d "$(DEPS_DIR)/src/.$*.XXXXXXXX"); trap 'rm -rf -- "$$tmp"' EXIT; \
-		curl --fail --location --retry 3 -o "$$tmp/source.tar.gz" "https://github.com/$*/$*/archive/$$rev.tar.gz"; \
+		archive="$(DISTFILES_DIR)/$*-$$rev.tar.gz"; \
+		if [[ -f "$$archive" ]]; then \
+			cp -- "$$archive" "$$tmp/source.tar.gz"; \
+		else \
+			curl --fail --location --retry 3 -o "$$tmp/source.tar.gz" "https://github.com/$*/$*/archive/$$rev.tar.gz"; \
+		fi; \
 		printf '%s  %s\n' "$$sha" "$$tmp/source.tar.gz" | sha512sum --check -; \
 		mkdir "$$tmp/source"; tar -xzf "$$tmp/source.tar.gz" --strip-components=1 -C "$$tmp/source"; \
 		test -f "$$tmp/source/CMakeLists.txt"; mv -T "$$tmp/source" "$$src"; \
@@ -153,7 +179,7 @@ blend2d: $(SOURCES)
 		$(if $(filter ON,$(JIT)),-DBLEND2D_NO_JIT=OFF -DASMJIT_DIR:PATH=$(call native,$(ASMJIT_SOURCE)),-DBLEND2D_NO_JIT=ON)
 	"$(MSYS_MAKE)" -C "$(BLEND2D_BUILD)" -j$(JOBS) install
 
-configure: blend2d
+configure: check-source blend2d
 	$(CONFIGURE) -S . -B "$(BUILD_DIR)" $(CMAKE_ARGS) \
 		-Dblend2d_DIR:PATH=$(call native,$(BLEND2D_PREFIX)/lib/cmake/blend2d) \
 		-DPDF4QT_DEPLOY_PYTHON:FILEPATH=$(call native,$(PYTHON)) \
@@ -183,6 +209,9 @@ release-zip: configure
 
 verify-deploy:
 	"$(PYTHON)" -B cmake/ucrt64/deploy.py verify --output "$(BUILD_DIR)/dist"
+
+test-makefile:
+	"$(PYTHON)" -B cmake/ucrt64/test_makefile.py
 
 test-deploy:
 	"$(PYTHON)" -B cmake/ucrt64/test_deploy.py
