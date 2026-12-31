@@ -414,24 +414,17 @@ public:
         m_condition.wakeAll();
     }
 
-    /// GUI thread: the queued pages, which are not in \p keptPages, leave the queue (they
-    /// have scrolled away; a page taken by a worker is rendered to its end), \p addedPages
-    /// join it. \returns the number of the workers to start (they are counted already)
-    int updateQueue(const std::set<int>& keptPages, std::vector<PDFAppThumbnailRenderPage> addedPages, std::vector<int>* removedPages)
+    /// GUI thread: discard canceled work before admitting replacements. A row can
+    /// still be visible while an earlier request for the same row has become stale.
+    int updateQueue(std::vector<PDFAppThumbnailRenderPage> addedPages)
     {
         QMutexLocker locker(&m_mutex);
-        for (auto it = m_queue.begin(); it != m_queue.end();)
+        const auto canceled = [](const PDFAppThumbnailRenderPage& page)
         {
-            if (keptPages.count(it->pageIndex) == 0)
-            {
-                removedPages->push_back(it->pageIndex);
-                it = m_queue.erase(it);
-            }
-            else
-            {
-                ++it;
-            }
-        }
+            return page.isCanceled->load(std::memory_order_relaxed);
+        };
+        std::erase_if(m_queue, canceled);
+        std::erase_if(m_results, canceled);
 
         for (PDFAppThumbnailRenderPage& page : addedPages)
         {
@@ -920,28 +913,30 @@ void PDFAppThumbnailScheduler::process()
 
     const qreal devicePixelRatio = m_view->devicePixelRatioF();
     const QSize pictureSize = m_model->getPictureSize();
-    const int pixelSize = qBound(1, int(std::ceil(qMax(pictureSize.width(), pictureSize.height()) * devicePixelRatio)), 4096);
+    const int pixelSize = int(qBound(1.0, std::ceil(qMax(pictureSize.width(), pictureSize.height()) * devicePixelRatio), 4096.0));
 
     // Account for completed 32-bit images awaiting delivery while the GUI is
     // busy. At the largest supported size one thumbnail alone costs 64 MiB.
     constexpr qint64 resultBudget = 64LL * 1024 * 1024;
     const int pendingLimit = qBound(1, int(resultBudget / (4LL * pixelSize * pixelSize)), MAXIMUM_PENDING_PAGES);
 
-    // The requested pages, which are still visible, stay in the queue; the others are canceled
-    // (also a page, which a worker renders now: it stops at its next check)
-    std::set<int> keptPages;
+    // A larger picture can reduce the budget to one row. Retire the old keys
+    // first so replacements compete for the same slots as new requests.
+    int retained = 0;
     for (auto it = m_requested.begin(); it != m_requested.end();)
     {
         if (isRowVisible(it->first))
         {
-            keptPages.insert(it->first);
-            ++it;
+            if (retained < pendingLimit && it->second.key == m_model->getKey(it->first))
+            {
+                ++retained;
+                ++it;
+                continue;
+            }
+            m_waiting.insert(it->first);
         }
-        else
-        {
-            it->second.isCanceled->store(true, std::memory_order_relaxed);
-            it = m_requested.erase(it);
-        }
+        it->second.isCanceled->store(true, std::memory_order_relaxed);
+        it = m_requested.erase(it);
     }
 
     // The visible rows without a picture join the queue in their order (top to bottom)
@@ -957,29 +952,21 @@ void PDFAppThumbnailScheduler::process()
             continue;
         }
 
-        const QString key = m_model->getKey(page);
-        const auto requested = m_requested.find(page);
-        if (requested != m_requested.end() && requested->second.key == key)
+        if (m_requested.count(page))
         {
             it = m_waiting.erase(it);
             continue;
         }
-
-        if (requested == m_requested.end() && int(m_requested.size()) >= pendingLimit)
+        if (int(m_requested.size()) >= pendingLimit)
         {
             // It waits for the next pass (a result makes room)
             ++it;
             continue;
         }
 
-        // A request of an older key of the page is canceled
-        if (requested != m_requested.end())
-        {
-            requested->second.isCanceled->store(true, std::memory_order_relaxed);
-        }
-        const std::shared_ptr<std::atomic_bool> isCanceled = std::make_shared<std::atomic_bool>(false);
-        m_requested[page] = Request{ key, isCanceled };
-        keptPages.insert(page);
+        const QString key = m_model->getKey(page);
+        const auto isCanceled = std::make_shared<std::atomic_bool>(false);
+        m_requested.emplace(page, Request{ key, isCanceled });
 
         PDFAppThumbnailRenderPage request;
         request.pageIndex = page;
@@ -992,12 +979,7 @@ void PDFAppThumbnailScheduler::process()
         it = m_waiting.erase(it);
     }
 
-    std::vector<int> removedPages;
-    const int startCount = m_job->updateQueue(keptPages, std::move(addedPages), &removedPages);
-    for (const int page : removedPages)
-    {
-        m_requested.erase(page);
-    }
+    const int startCount = m_job->updateQueue(std::move(addedPages));
     m_maximumPending = qMax(m_maximumPending, int(m_requested.size()));
 
     for (int i = 0; i < startCount; ++i)
@@ -1024,10 +1006,12 @@ void PDFAppThumbnailScheduler::onRenderResults(const std::shared_ptr<PDFAppThumb
     for (PDFAppThumbnailRenderPage& page : results)
     {
         const auto requested = m_requested.find(page.pageIndex);
-        if (requested != m_requested.end() && requested->second.isCanceled == page.isCanceled)
+        if (requested == m_requested.end() || requested->second.isCanceled != page.isCanceled)
         {
-            m_requested.erase(requested);
+            // A previous completion must neither retire its replacement nor populate the cache.
+            continue;
         }
+        m_requested.erase(requested);
 
         // A picture of an older key (the page or the size has changed meanwhile) is dropped
         if (page.image.isNull() || !m_model || m_model->getKey(page.pageIndex) != page.key)

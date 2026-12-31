@@ -129,6 +129,7 @@ private slots:
     void sidebarMinimalWindow();
     void thumbnails();
     void thumbnailKeysPerTab();
+    void thumbnailResizeReplacesRequestsWithinBudget();
     void thumbnailsSelectionAndSync();
     void thumbnailsSizeSlider();
     void thumbnailsContextMenu();
@@ -1401,6 +1402,47 @@ void AppDocumentPanelsTest::thumbnails()
     pdf::PDFAppThumbnailsPanel* labelThumbnails = PanelsTestHelper::panel<pdf::PDFAppThumbnailsPanel>(labels, QStringLiteral("thumbnails"));
     QCOMPARE(labelThumbnails->getModel()->data(labelThumbnails->getModel()->index(1), Qt::DisplayRole).toString(), QStringLiteral("ii"));
     QCOMPARE(labelThumbnails->getModel()->data(labelThumbnails->getModel()->index(8), Qt::ToolTipRole).toString(), QStringLiteral("Page A-1"));
+}
+
+void AppDocumentPanelsTest::thumbnailResizeReplacesRequestsWithinBudget()
+{
+    pdftest::AppDocumentFixture fixture;
+    auto* tab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("resize.pdf"), 3));
+    QVERIFY(tab);
+
+    // Keep the rows visible while changing only the requested image size.
+    pdf::PDFAppThumbnailsModel model(nullptr);
+    model.setDocument(tab->getDocument()->getDocument(), QStringLiteral("resize"));
+    QListView view;
+    view.resize(500, 600);
+    view.setModel(&model);
+    view.show();
+    fixture.settle();
+    pdf::PDFAppThumbnailScheduler scheduler(&model, &view, nullptr);
+    auto request = [&](int size)
+    {
+        model.setPictureSize(QSize(size, size), view.devicePixelRatioF());
+        for (int row = 0; row < model.rowCount(); ++row)
+        {
+            model.index(row).data(pdf::PDFComponentRoles::PixmapRole);
+        }
+        scheduler.process();
+    };
+
+    // No queued completion is delivered between the requests. All three keys
+    // change, but only one 4096-square result fits the pending pixel budget.
+    request(64);
+    QCOMPARE(scheduler.getPendingCount(), 3);
+    request(4096);
+    QCOMPARE(scheduler.getPendingCount(), 1);
+    request(96);
+    QCOMPARE(scheduler.getPendingCount(), 3);
+    QTRY_COMPARE_WITH_TIMEOUT(scheduler.getPendingCount(), 0, 10000);
+    QCOMPARE(scheduler.getDrawnCount(), 3);
+    for (int row = 0; row < model.rowCount(); ++row)
+    {
+        QVERIFY(model.hasPicture(row));
+    }
 }
 
 void AppDocumentPanelsTest::thumbnailKeysPerTab()
