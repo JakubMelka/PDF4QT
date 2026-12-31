@@ -33,6 +33,7 @@
 
 #include <cmath>
 #include <limits>
+#include <unordered_set>
 
 #include "pdfdbgheap.h"
 
@@ -183,6 +184,10 @@ QImage PDFPainterBase::getImageWithAlpha(const QImage& image, PDFReal alpha)
 
     // An existing alpha channel (the mask of the image) is multiplied by the new one
     QImage alphaChannel(image.size(), QImage::Format_Alpha8);
+    if (alphaChannel.isNull())
+    {
+        return QImage();
+    }
     alphaChannel.fill(uint(alphaValue));
 
     QImage imageWithAlpha = image;
@@ -367,8 +372,6 @@ void PDFPainter::performImagePainting(const QImage& image)
         return;
     }
 
-    m_painter->save();
-
     QImage adjustedImage = image;
 
     // Jakub Melka: if the image is being shrunk, then we must downscale it explicitly.
@@ -403,7 +406,13 @@ void PDFPainter::performImagePainting(const QImage& image)
     // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2); the last step, so the image keeps
     // its type (bitonal) for the downscaling
     adjustedImage = getImageWithAlpha(adjustedImage, getEffectiveFillingAlpha());
+    if (adjustedImage.isNull())
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Cannot prepare the image for painting."));
+        return;
+    }
 
+    m_painter->save();
     QTransform imageTransform(1.0 / adjustedImage.width(), 0, 0, 1.0 / adjustedImage.height(), 0, 0);
     QTransform worldTransform = imageTransform * m_painter->worldTransform();
 
@@ -506,6 +515,15 @@ void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
         return;
     }
 
+    // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2), a transparency group is approximated
+    // by the alpha of its objects
+    QImage adjustedImage = getImageWithAlpha(image, getEffectiveFillingAlpha());
+    if (adjustedImage.isNull())
+    {
+        reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Cannot prepare the image for painting."));
+        return;
+    }
+
     // Add snap info for image to the snapper
     QTransform matrix = getCurrentWorldMatrix();
     PDFSnapInfo* snapInfo = m_precompiledPage->getSnapInfo();
@@ -517,9 +535,7 @@ void PDFPrecompiledPageGenerator::performImagePainting(const QImage& image)
                            matrix.map(QPointF(0.5, 0.5)),
                        }, image);
 
-    // Constant alpha of the graphic state (ISO 32000-2, 11.3.7.2), a transparency group is approximated
-    // by the alpha of its objects
-    m_precompiledPage->addImage(getImageWithAlpha(image, getEffectiveFillingAlpha()));
+    m_precompiledPage->addImage(std::move(adjustedImage));
 }
 
 void PDFPrecompiledPageGenerator::performMeshPainting(const PDFMesh& mesh)
@@ -600,6 +616,11 @@ void PDFPrecompiledPage::draw(QPainter* painter,
             case InstructionType::DrawImage:
             {
                 const ImageData& data = m_images[instruction.dataIndex];
+                if (data.image.isNull())
+                {
+                    // A failed conversion has no dimensions for the image transform.
+                    break;
+                }
 
                 painter->save();
 
@@ -1450,6 +1471,11 @@ void PDFPrecompiledPage::addClip(QPainterPath path)
 
 void PDFPrecompiledPage::addImage(QImage image)
 {
+    if (image.isNull())
+    {
+        return;
+    }
+
     // Jakub Melka: determine the type of the image here, when the page is being compiled
     // on a worker thread, and not when the page is drawn - determining it can require
     // a scan of all the pixels of the image.
@@ -1560,9 +1586,28 @@ void PDFPrecompiledPage::finalize(qint64 compilingTimeNS, QList<PDFRenderError> 
     {
         m_memoryConsumptionEstimate += calculateQPathMemoryConsumption(data.clipPath);
     }
+    // The snapper keeps the original image. Its pixels are normally shared
+    // with the paint instruction, but transparency or a color conversion
+    // can leave two full-sized buffers alive for the lifetime of the page.
+    std::unordered_set<const uchar*> imageBuffers;
+    auto countImage = [&](const QImage& image)
+    {
+        if (imageBuffers.insert(image.constBits()).second)
+        {
+            m_memoryConsumptionEstimate += image.sizeInBytes();
+        }
+    };
     for (const ImageData& data : m_images)
     {
-        m_memoryConsumptionEstimate += data.image.sizeInBytes();
+        countImage(data.image);
+    }
+    m_memoryConsumptionEstimate += sizeof(PDFSnapInfo::SnapPoint) * m_snapInfo.getSnapPoints().capacity();
+    m_memoryConsumptionEstimate += sizeof(QLineF) * m_snapInfo.getLines().capacity();
+    m_memoryConsumptionEstimate += sizeof(PDFSnapInfo::SnapImage) * m_snapInfo.getSnapImages().capacity();
+    for (const auto& snapImage : m_snapInfo.getSnapImages())
+    {
+        m_memoryConsumptionEstimate += calculateQPathMemoryConsumption(snapImage.imagePath);
+        countImage(snapImage.image);
     }
     for (const MeshPaintData& data : m_meshes)
     {
