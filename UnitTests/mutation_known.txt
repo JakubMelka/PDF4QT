@@ -2134,3 +2134,1320 @@ bd95b4307dd6 !area.isEmpty() -> true: an empty area joined to the others adds no
 9a96c96abc58 2 -> 1: one image as an object of joined ones has the same area and colors
 e5c392041863 strips.size() < 2 -> false: one image as an object of joined ones has the same area and colors
 b89717129410 false -> true: finishElements sets it
+
+# pdfpathboolean.cpp
+790fe1da9961 break -> (nothing): the last case of the switch, nothing follows
+9b9cb789999c break -> (nothing): the last case of the switch, nothing follows
+
+# pdfrasterscenerecorder.cpp
+339f161edb58 < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+42e7a457a5f8 color[i], MAXIMUM_COLOR_COMPONENT -> MAXIMUM_COLOR_COMPONENT, color[i]: qBound with a symmetric range: the smaller of the color and the limit in both orders
+08b3a2ebf9b9 false -> true: the return value after stop(): the recording ends at once in both ways
+fb951b76fcab !allocate(size_t(std::max(levelMemory, qint64(0)))) -> false: the memory of the level was limited before the image was decoded, so allocate never fails here
+71b6a61c8f9e true -> false: reached only when allocate fails, and the memory of the level was limited before
+5f03dc02c2f8 return false -> (nothing): the return value after stop(): the recording ends at once in both ways
+dff5c3da03a8 break -> (nothing): the next case is empty and ends with the same break
+be1372c9aa6d break -> (nothing): the last case of the switch, nothing follows
+915500fd7f4c return true -> (nothing): the image is already stopped, the next steps end at the same limit
+0ac89e11ae3f return true -> (nothing): reached only when allocate fails, and the memory of the level was limited before
+af7e5c44d312 PDFRasterSceneRecorderHelper::append(&key, shading.isOperator) -> (nothing): a shading of the operator sh and one of a pattern have other references in the key
+
+# pdfrasterscene.h
+97ba76302cc3 false -> true: set for each color, when it is recorded
+
+# pdfrastershadingmesh.cpp
+946e99b19caf 0.0 -> 1.0: both branches set it
+
+# pdfrastercoverage.cpp
+e126ba090fe3 128 -> 129: the size of a cell, the coverage does not depend on it
+42e8413face8 128 -> 127: the size of a cell, the coverage does not depend on it
+c7d0fe648b04 64 -> 65: the size of a cell, the coverage does not depend on it
+86f2665203d6 2048 -> 2049: the limit of the exact computation: both ways of a cell are in the tolerance
+363960b8c79f 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+79645d85c6cd 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+d2c734938ada < -> <=: changes at the same position can be in any order
+b7fa40c78146 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+3b93e2d43d4f 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+142da3103bf6 !(top < bottom) -> false: an empty part adds two changes at the same place, which cancel each other
+8f925f906fdb < -> <=: an empty part adds two changes at the same place, which cancel each other
+7b470ea8b9b4 < -> <=: a point exactly on the line has the position of the line on both ways
+92e11b80702a < -> <=: a point exactly on the line has the position of the line on both ways
+b9a5a2fbb98f edge.x2 < x -> false: the left part uses the same value: what is missing on one side of the line is on the other
+0d0cf07902d2 edge.x1 < x -> false: the left part uses the same value: what is missing on one side of the line is on the other
+6e8f32daa93d + -> -: only the counted memory
+a1fd863e0670 + -> -: only the counted memory
+4c65eb3621cc * -> /: only the counted memory
+ad5873c57405 + -> -: only the counted memory
+1480c656327d * -> /: only the counted memory
+35e461e84491 1 -> 2: a limit of the memory of the grid; over it, the cells are larger
+54f89945b27d 1 -> 0: a limit of the memory of the grid; over it, the cells are larger
+f95c60248ab4 << -> >>: a limit of the memory of the grid; over it, the cells are larger
+7ceff86466e0 22 -> 23: a limit of the memory of the grid; over it, the cells are larger
+315d5588b9fb 22 -> 21: a limit of the memory of the grid; over it, the cells are larger
+67dbba3cb737 16 -> 17: a limit of the memory of the grid; over it, the cells are larger
+fef18e4db69e 16 -> 15: a limit of the memory of the grid; over it, the cells are larger
+bead90742513 floor -> ceil: the next line takes one away, unless the value is a whole number of cells: the same cell
+e70b5898731c 0 -> 1: assigned before the first use of the grid
+a78d1dc9d194 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+748c562cbdec 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+07d9bd8c9fbe column < 0 || column >= m_columnCount || row < 0 || row >= m_rowCount -> false: the drawn cells are in the box of the outline, so the index is never out of the grid
+5ea0c3279d03 || -> &&: the drawn cells are in the box of the outline, so the index is never out of the grid
+30e44cd54ed4 column < 0 -> false: the drawn cells are in the box of the outline, so the index is never out of the grid
+abe613e90074 column >= m_columnCount -> false: the drawn cells are in the box of the outline, so the index is never out of the grid
+5c4fac99e876 >= -> >: the drawn cells are in the box of the outline, so the index is never out of the grid
+4b900563c3a9 || -> &&: the drawn cells are in the box of the outline, so the index is never out of the grid
+5bb836079e91 row < 0 -> false: the drawn cells are in the box of the outline, so the index is never out of the grid
+9e2d7decbbe4 || -> &&: the drawn cells are in the box of the outline, so the index is never out of the grid
+9dacf72b292f row >= m_rowCount -> false: the drawn cells are in the box of the outline, so the index is never out of the grid
+739b9d6a157e >= -> >: the drawn cells are in the box of the outline, so the index is never out of the grid
+53276738a0b8 column < 0 || column >= m_columnCount -> false: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+cf037bee921b < -> <=: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+5dc2635239cd 0 -> 1: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+d81c6f35f506 || -> &&: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+e281b4d7db2a column < 0 -> false: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+e93e253f65e5 column >= m_columnCount -> false: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+0c61f5bafa0c >= -> >: the drawn cells are in the box of the outline; the first column has no changes, nothing is on its left side
+eb81a15e5332 1 -> 2: a larger part of the edge: more cells have it than needed, the result is the same
+21bb6491ec04 < -> <=: more cells have the edge than needed, the result is the same
+1302debfd1e1 < -> >=: more cells have the edge than needed, the result is the same
+fadb6a4bd881 edge.x1 < right -> true: more cells have the edge than needed, the result is the same
+a9e5db155e81 edge.x1 < right -> false: the left part of an edge, which begins left of the line, begins at its beginning: the same value
+18ae82d1656f max -> min: more cells have the edge than needed, the result is the same
+2a97161e441f < -> <=: more cells have the edge than needed, the result is the same
+21795c40a745 < -> >=: more cells have the edge than needed, the result is the same
+41daf441fab9 edge.x2 < right -> true: more cells have the edge than needed, the result is the same
+4f2618e45d40 edge.x2 < right -> false: the left part of an edge, which ends left of the line, ends at its end: the same value
+16555fe99af0 min -> max: more cells have the edge than needed, the result is the same
+81012cb2343f front -> back: a larger grid than needed
+d8cf077f51d0 x -> y: a larger grid than needed
+36b6914ccd41 front -> back: a larger grid than needed
+cc97edaaa232 y -> x: a larger grid than needed
+9b07bec9c01e 1 -> 2: a larger grid than needed
+92ca087cac7e 1 -> 2: a larger grid than needed
+26fafd64cef4 + -> -: the limit of the index, both ways give the same coverage
+a75584189bc3 * -> /: the limit of the index, both ways give the same coverage
+dbf2f9d7078a > -> >=: exactly at the limit; both ways give the same coverage
+4e9324769243 1 -> 2: one more item, only memory
+73f5f3551e15 > -> >=: exactly at the limit; both ways give the same coverage
+c2dc72d5a899 firstColumn > lastColumn -> false: the loop behind it has no column then
+e43720d16d6a start, next -> next, start: the edge is only used for the part in the height, which is the same in both directions
+77ffe968a203 edge.y1 < edge.y2 -> true: getY of a horizontal line gives its y
+43977372ec8c < -> <=: getY of a horizontal line gives its y
+dd94684a6e76 < -> <=: a line with the same x at both ends does not cross the side of a column
+1d1962b83252 < -> <=: a vertical line changes no side of a column
+ec61d0b2fd7b > -> >=: exactly at the limit; both ways give the same coverage
+0fa61b60631e 1 -> 2: only the allocated memory
+20cbfc34e433 0 -> 1: the first position is zero, nothing is added by it
+584e36409c0c 32 -> 33: a constant of the index or of the division to cells, only the speed
+05ba8dc854e2 32 -> 31: a constant of the index or of the division to cells, only the speed
+460830969bc6 512 -> 513: a constant of the index or of the division to cells, only the speed
+5c5313ac38c0 512 -> 511: a constant of the index or of the division to cells, only the speed
+c46334e0a5c9 4096 -> 4097: a constant of the index or of the division to cells, only the speed
+d17651455721 4096 -> 4095: a constant of the index or of the division to cells, only the speed
+4356c476767a 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+ddc6c2cb5aaa 0.0 -> 1.0: finish assigns the box of an outline with edges; an empty outline is not drawn
+259c5ff15912 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+7e36dad29098 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+63ea44872117 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+2ba43a95a4cd + -> -: only the counted memory
+b2ce10e694b8 * -> /: only the counted memory
+16a79f0f294d grid -> false: only the counted memory
+b8d5ed469487 0 -> 1: only the counted memory
+5242d19edc83 edges.capacity() > edges.size() + edges.size() / 4 -> !(edges.capacity() > edges.size() + : only the allocated memory
+22c46fb3786e edges.capacity() > edges.size() + edges.size() / 4 -> true: only the allocated memory
+9a659fd31e5d edges.capacity() > edges.size() + edges.size() / 4 -> false: only the allocated memory
+1c7731703143 > -> >=: only the allocated memory
+9e07de53cfb9 > -> <=: only the allocated memory
+7b702523ba91 + -> -: only the allocated memory
+dd8cf5fc8024 / -> *: only the allocated memory
+a9fcd1333146 4 -> 5: only the allocated memory
+c36331dd1e10 4 -> 3: only the allocated memory
+94de74faac26 front -> back: the loop goes over all edges, the first value can be any of them
+7c8a2c907fd5 front -> back: the loop goes over all edges, the first value can be any of them
+1b1fec1b89e7 front -> back: the loop goes over all edges, the first value can be any of them
+427dbe455965 < -> <=: both x are the same
+5fd72f8f45f3 edges.size() >= MINIMUM_INDEXED_EDGES && !grid -> false: an outline is found with the index and without it, only the speed
+8d92596ceddf >= -> >: an outline is found with the index and without it, only the speed
+da74f473c28e >= -> <: an outline is found with the index and without it, only the speed
+6e4017eebf12 edges.size() >= MINIMUM_INDEXED_EDGES -> true: an outline is found with the index and without it, only the speed
+fb5cfb5c4627 < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+d9ecec118177 !std::is_sorted(edges.cbegin(), edges.cend(), isBefore) -> true: sorted edges are sorted once more
+2709f6ae6b1e + -> -: only the allocated memory
+2edcc386540a 1 -> 2: only the allocated memory
+d7263d01db4e 1 -> 0: only the allocated memory
+11db163dff81 begin < edges.size() -> false: without the blocks all edges are taken
+093bfb49a610 0 -> 1: the first edge ends before the others that begin at the same height, so the next one gives a lower end of the block
+9be964c56679 < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+8fe66419d17d < -> >=: without the blocks all edges are taken
+d59f390dce83 1 -> 0: the first edge of the block is compared with itself
+ee32f7180205 < -> <=: the first edge of the block is compared with itself
+b5b4518fc549 false -> true: the operator m sets it before the first use
+530128e79a6e !isClosed -> true: a closed subpath is closed once more, that changes nothing
+94e9e94bc7ac !m_limit.isLast -> true: in the last attempt each curve is one line, which is always under the limit
+38342e2f592b > -> >=: exactly at the limit
+89779cd35f6a > -> >=: the coordinates are limited, both functions give the same length
+1ac5fa2b1c71 > -> <=: the coordinates are limited, both functions give the same length
+0131129a7250 1e-100 -> 2e-100: the coordinates are limited, both functions give the same length
+bea4e0168880 1e-100 -> 5e-101: the coordinates are limited, both functions give the same length
+3683fa7fe35a && -> ||: the coordinates are limited, both functions give the same length
+58b686834235 length > 1e-100 -> true: the coordinates are limited, both functions give the same length
+3cdd48256678 length < 1e100 -> true: the coordinates are limited, both functions give the same length
+20e3a4313964 < -> <=: the coordinates are limited, both functions give the same length
+94fbfd0ab334 < -> >=: the coordinates are limited, both functions give the same length
+72b849f2d356 1e100 -> 2e+100: the coordinates are limited, both functions give the same length
+5562888f8110 1e100 -> 5e+99: the coordinates are limited, both functions give the same length
+908b6dc33e76 length > 1e-100 && length < 1e100 -> true: the coordinates are limited, both functions give the same length
+b575a11a8e15 length > 1e-100 && length < 1e100 -> false: the coordinates are limited, both functions give the same length
+8b43d1f65b60 x -> y: the coordinates are limited, both functions give the same length
+825f524a0672 y -> x: the coordinates are limited, both functions give the same length
+2dda091034ed 16.0 -> 17.6: a few parts more or less, then the curve is halved: the points are closer
+5552fd98fa32 16.0 -> 14.4: a few parts more or less, then the curve is halved: the points are closer
+cd97af06df93 64 -> 65: the depth only ends the division of extreme curves
+3a02cc23249c 64 -> 63: the depth only ends the division of extreme curves
+1f0b6ccacc12 0 -> 1: the first polygon is then an empty one, the others are the same
+2a21097df6ad points.size() > begin + 1 && points.back() == points[begin] -> false: a repeated point adds an edge without a length
+24c7defad709 > -> >=: a repeated point adds an edge without a length
+b48761391818 1 -> 2: a repeated point adds an edge without a length
+d19f639edef5 1 -> 0: a repeated point adds an edge without a length
+a89a8d7c9685 points.size() - begin >= 3 -> true: two points are a line and the same line back
+f3c25eec6dd1 - -> +: two points are a line and the same line back
+358c0a958d40 3 -> 2: two points are a line and the same line back
+25a1b11e37a7 isOverflow() -> false: the limit of the points only ends the work sooner, the next attempt begins
+5a6e95f5e28e 0 -> 1: the depth only ends the division of extreme curves
+644ee06db9a2 0 -> 1: the estimate has a reserve: the other difference decides, or the parts are more
+510c7219326b 1 -> 2: the estimate has a reserve: the other difference decides, or the parts are more
+553141096d6a 1 -> 0: the estimate has a reserve: the other difference decides, or the parts are more
+8f4dec7d7fc5 2 -> 3: the estimate has a reserve: the other difference decides, or the parts are more
+3b12103b0572 2 -> 1: the estimate has a reserve: the other difference decides, or the parts are more
+45488a0e53fd 1 -> 2: the estimate has a reserve: the other difference decides, or the parts are more
+82e96b716475 1 -> 0: the estimate has a reserve: the other difference decides, or the parts are more
+804c7e93fba1 2 -> 3: the estimate has a reserve: the other difference decides, or the parts are more
+0dc45513eac0 2 -> 1: the estimate has a reserve: the other difference decides, or the parts are more
+d7e34d1712e0 3 -> 4: the estimate has a reserve: the other difference decides, or the parts are more
+e832a7aef7a3 3 -> 2: the estimate has a reserve: the other difference decides, or the parts are more
+3c4dc49acebf 1.0 -> 1.1: a tenth more or less of the points, the estimate has a reserve
+b5323dc91c80 1.0 -> 0.9: a tenth more or less of the points, the estimate has a reserve
+b524811ea1fb ceil -> floor: a tenth more or less of the points, the estimate has a reserve
+99838495256b 0.75 -> 0.8250000000000001: a tenth more or less of the points, the estimate has a reserve
+53f5c723445f 0.75 -> 0.675: a tenth more or less of the points, the estimate has a reserve
+69ba375a536b <= -> <: exactly at the limit both ways are right
+c5d9305d1d85 1 -> 0: the end point is added twice or the number is at least one
+365aa1a7c92e 1 -> 0: the end point is added twice or the number is at least one
+ed57c093b4d3 < -> <=: the end point is added twice or the number is at least one
+4325084513f4 >= -> >: the depth only ends the division of extreme curves
+7ec50b640975 || -> &&: the depth only ends the division of extreme curves
+dffa4465479c depth >= MAXIMUM_DEPTH -> false: the depth only ends the division of extreme curves
+ccf71a01bbb5 isOverflow() -> false: the depth only ends the division of extreme curves
+513e183f1d19 !isOutside -> true: the box is computed once more
+eb574cd7ee66 3 -> 4: a read or write out of an array, which these tests do not see: for AddressSanitizer
+1dce0071b917 <= -> <: exactly at the limit both ways are right
+4919d0cdd0cb || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+c2a889627a7e maximumX <= m_page->left() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+c23746dfd9a4 minimumX >= m_page->right() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+9b9ee6d9b8d5 >= -> >: exactly at the limit both ways are right
+03e4d3e4c143 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+4f3e85ae6216 maximumY <= m_page->top() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+f577f11a78e0 <= -> <: exactly at the limit both ways are right
+f9953a98630b || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+d10918ac68b9 minimumY >= m_page->bottom() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+408195c7f481 >= -> >: exactly at the limit both ways are right
+5d83f106c31c + -> -: the depth only ends the division of extreme curves
+de865d92cee8 1 -> 2: the depth only ends the division of extreme curves
+fa87609782d2 1 -> 0: the depth only ends the division of extreme curves
+5e889974f5a5 + -> -: the depth only ends the division of extreme curves
+1768a3fb75d0 1 -> 2: the depth only ends the division of extreme curves
+8e40d9a1f783 1 -> 0: the depth only ends the division of extreme curves
+f28c92f5b45b !m_limit.isLast -> true: in the last attempt each curve is one line, which is always under the limit
+f2f2946f5e0b > -> >=: exactly at the limit
+8486670f3082 0.0 -> 1.0: the length is assigned before the first use
+4ff245e17c87 0.0 -> 1.0: the constructor computes it
+cb0b4103403b 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+70aeee0014ab 2.0 -> 2.2: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+be7eee5b0ab9 2.0 -> 1.8: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+d8d09f52ed8a 0.5 -> 0.55: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+527959d7350c 0.5 -> 0.45: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+ac8678db89c3 0.9 -> 0.9900000000000001: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+2a946011034c 0.9 -> 0.81: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+d990d1157e32 1.0 -> 1.1: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+b48f5bfc6c0b / -> *: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+b4ff76786981 1.0 -> 0.9: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+5ca0570d94f9 + -> -: a tenth more or less of the sides of an arc, or a join by its style, which differs less than the tolerance
+ac0ca1196618 > -> >=: QPainterPath has no equal neighbouring points, so a closed line has at least three
+3920668f45d9 2 -> 1: QPainterPath has no equal neighbouring points, so a closed line has at least three
+5d7324766889 isOverflow() -> false: the limit of the points only ends the work sooner, the next attempt begins
+f88dd59cc2a9 1 -> 0: the first segment has no length and is left out
+35d179a5c122 segment.length > 0.0 -> true: QPainterPath has no equal neighbouring points
+52cdf8fad7b0 > -> >=: QPainterPath has no equal neighbouring points
+999a33075b8e !isClosed -> true: the added point is on the side of the last segment
+4336d1474e19 > -> >=: exactly at the limit both ways are right
+53671da52ac3 <= -> <: exactly at the limit both ways are right
+cd33b33b8be1 0.5 -> 0.55: the sides of both segments go around the same area in both ways
+fa4c0403ea9c 0.5 -> 0.45: the sides of both segments go around the same area in both ways
+c2a98a2f098e >= -> >: exactly at the limit both ways are right
+3633260ffae6 isSmooth -> false: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
+49fe94dfcf8f halfCosine > 0.0 -> true: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
+f57d7d018e8a > -> >=: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
+eb1bf23d1061 <= -> <: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
+37ba890da572 > -> >=: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
+f04700aa0081 0.0 -> 1.0: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
+83ec265c89d9 1.0 -> 0.9: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
+777fb3da97ec ceil -> floor: one side less of an arc with more than fifty of them
+f2a9b769f0d8 1.0 -> 1.1: the end point is added twice or the number is at least one
+680b0977f3a1 1.0 -> 0.9: the end point is added twice or the number is at least one
+8ba224fd750d < -> <=: the end point is added twice or the number is at least one
+9e1dcf67b937 1.0 -> 1.1: the end point is added twice or the number is at least one
+eb3df796a930 1.0 -> 0.9: the end point is added twice or the number is at least one
+8615c12c8f61 8.0 -> 8.8: a tenth more or less of the parts
+1bc32ef298b8 8.0 -> 7.2: a tenth more or less of the parts
+b2e0c5b569d3 0.5 -> 0.55: a tenth more or less of the parts
+bd75895f117d 0.5 -> 0.45: a tenth more or less of the parts
+7c57486424c2 0 -> 1: the depth only ends the division of extreme curves
+e714a9bb5ea8 !m_limit.isLast -> true: in the last attempt each curve is one line, which is always under the limit
+0d6346fb790a > -> >=: exactly at the limit
+da9429a0f950 40 -> 41: the depth only ends the division of extreme curves
+d805f566b271 40 -> 39: the depth only ends the division of extreme curves
+03e3e7c2c009 12 -> 13: the depth only ends the division of extreme curves
+819127cf358f 12 -> 11: the depth only ends the division of extreme curves
+741ec01d6f47 64.0 -> 70.4: a few parts more or less, then the curve is halved: the points are closer
+a74a2dcd16f4 64.0 -> 57.6: a few parts more or less, then the curve is halved: the points are closer
+f0794aa20864 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+a9dc31cad215 false -> true: an empty path has no segment to be moved
+0e1a28c62e94 < -> <=: exactly at the limit both ways are right
+d94095ab3ae6 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+bd4800f83db2 maximumX < m_visibleArea->left() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+f0e71323f15b minimumX > m_visibleArea->right() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+83488d7bc738 > -> >=: exactly at the limit both ways are right
+848f47d5c180 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+0e29d75a8ced maximumY < m_visibleArea->top() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+a3b656ff8aaa < -> <=: exactly at the limit both ways are right
+5605d839a4f2 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+b029f762d0cb minimumY > m_visibleArea->bottom() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+3f3e47361272 > -> >=: exactly at the limit both ways are right
+13181183fd16 0 -> 1: the other difference is right; this one becomes a leg of the control polygon, which is longer, so more parts
+e15981096abb 1 -> 2: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+d60bdb6b6a78 1 -> 0: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+237aa5610c5f 2 -> 3: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+5dc8ceaded65 2 -> 1: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+24cf74b3a651 1 -> 2: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+68d0df433d64 1 -> 0: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+1eded7f12b34 2 -> 3: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+90d06c8345be 2 -> 1: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+0f9ba48ed17b 3 -> 4: a read or write out of an array, which these tests do not see: for AddressSanitizer
+475d5f738c16 3 -> 2: the other difference is right; this one becomes at least the length of a leg of the control polygon, so more parts
+bb245745ce42 0.75 -> 0.8250000000000001: a tenth more or less of the distance from the curve
+6f64d4304eae 0.75 -> 0.675: a tenth more or less of the distance from the curve
+e75a19c8e4f3 !(partCount <= MAXIMUM_EVEN_PARTS) -> false: the caller halves a curve with more parts than the limit too
+ad4498b7f8c4 <= -> <: exactly at the limit both ways are right
+eded822b53ef 0.01 -> 0.011000000000000001: a tenth of the length, under which a leg has no direction
+7704e1f55303 0.01 -> 0.009000000000000001: a tenth of the length, under which a leg has no direction
+26ad5dd0be80 1 -> 0: a read or write out of an array, which these tests do not see: for AddressSanitizer
+62744af9a79c < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+ca83f3d0db56 - -> +: a read or write out of an array, which these tests do not see: for AddressSanitizer
+4a560a0c7523 1 -> 2: a read or write out of an array, which these tests do not see: for AddressSanitizer
+2945f89e0280 PDFRasterFillFlattener::getLength(leg) <= minimumLength -> false: a leg without a length gives an infinite tangent, the curve is halved
+3bf3c73af579 <= -> <: a leg without a length gives an infinite tangent, the curve is halved
+1037440be1a0 previous, leg -> leg, previous: the product does not depend on the order
+b571b77612a1 > -> >=: the tangent of a right angle is infinite, the result is the same
+c0430ba7a8f7 <= -> <: exactly at the limit both ways are right
+52c64a62c834 0.6 -> 0.66: a tenth more or less of the turn, up to which a piece is divided evenly
+c07474237e32 0.6 -> 0.54: a tenth more or less of the turn, up to which a piece is divided evenly
+a3cc02b6cc61 ceil -> floor: the factor 1.5 is a reserve: the turn of a part is at most a third over the limit, the sides are under two tolerances
+bf13e177d79e 1.5 -> 1.6500000000000001: a tenth more or less of the parts
+10712f02b8fb 1.5 -> 1.35: a tenth more or less of the parts
+81abb23bdeff * -> /: the tangent is at most 0.6 here, so there are more parts
+9968e126acb5 m_visibleArea -> true: the depth only ends the division of extreme curves
+e76e86ec29ac 1.0 -> 0.9: the depth only ends the division of extreme curves
+ab6dd670feac <= -> <: exactly at the limit both ways are right
+9185dca3b980 1.0 -> 1.1: the number of the parts is an integer; the other conditions only end the work sooner
+a2f2581525b4 1.0 -> 0.9: the number of the parts is an integer; the other conditions only end the work sooner
+fcfa8fab3586 || -> &&: the number of the parts is an integer; the other conditions only end the work sooner
+e9814a26502b partCount <= 1.0 -> false: the number of the parts is an integer; the other conditions only end the work sooner
+e26c14dc3ffd depth >= maximumDepth -> false: the number of the parts is an integer; the other conditions only end the work sooner
+2beaedc9249e >= -> >: exactly at the limit both ways are right
+ebc42650d84a || -> &&: the number of the parts is an integer; the other conditions only end the work sooner
+e24ab5580586 isOverflow() -> false: the number of the parts is an integer; the other conditions only end the work sooner
+3eb085d38594 partCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved more times than needed
+9c73f9993a6f <= -> <: exactly at the limit both ways are right
+652779e56118 1 -> 0: the end point is added twice or the number is at least one
+6f17f626f55b < -> <=: the end point is added twice or the number is at least one
+7cac1d521c86 + -> -: the depth only ends the division of extreme curves
+371f7ca85ce6 1 -> 0: the depth only ends the division of extreme curves
+80c24086c4dd + -> -: the depth only ends the division of extreme curves
+2edd1496dcac 1 -> 0: the depth only ends the division of extreme curves
+688208daa12d 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+eff7a086b7a2 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+7a2f7d49d385 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+6b825643eaa6 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+711580eff200 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+a773871360ea 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+49c72f98d044 right <= page.left() || left >= page.right() || bottom <= page.top() || top >= page.bot...: the curve or the shape is computed although nothing of it is in the page, only the speed
+7664576c4169 <= -> <: the curve or the shape is computed although nothing of it is in the page, only the speed
+55e81f9666c4 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+b29c115eb1d9 right <= page.left() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+33c48e960497 left >= page.right() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+74155a1ef6f9 >= -> >: the curve or the shape is computed although nothing of it is in the page, only the speed
+f6787d10eb7d || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+e7b85a2a0062 bottom <= page.top() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+7a2e597e15a9 <= -> <: the curve or the shape is computed although nothing of it is in the page, only the speed
+7159e7119df6 || -> &&: the curve or the shape is computed although nothing of it is in the page, only the speed
+6e83f71adba6 top >= page.bottom() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+1c4b44248158 >= -> >: the curve or the shape is computed although nothing of it is in the page, only the speed
+bafef527193a >= -> >: exactly at the limit both ways are right
+b628fa33180e top >= page.top() - CUT_MARGIN -> true: a far shape is not cut, its coverage is the same
+f1363e82acdb >= -> >: exactly at the limit both ways are right
+0edb48f2ef3a <= -> <: exactly at the limit both ways are right
+ad9b147e869f bottom <= page.bottom() + CUT_MARGIN -> true: a far shape is not cut, its coverage is the same
+2421eaa59959 <= -> <: exactly at the limit both ways are right
+c5ff85b628bb 1024.0 -> 1126.4: the margin only decides whether the outline of a glyph is shared
+7aa96e4c395d toDevice.m11(), toDevice.m12() -> toDevice.m12(), toDevice.m11(): a key with the items in another order
+188ed46c51e3 toDevice.m12(), toDevice.m21() -> toDevice.m21(), toDevice.m12(): a key with the items in another order
+b1132e1ed8f4 toDevice.m21(), toDevice.m22() -> toDevice.m22(), toDevice.m21(): a key with the items in another order
+bdb8699241fe < -> <=: a box over the page or under it has no pixels by its negative height
+d4e7eb594aca pixelTop < pixelBottom -> true: a box over the page or under it has no pixels by its negative height
+be301ab25d79 < -> <=: a box over the page or under it has no pixels by its negative height
+d908a3c49629 !outline->edges.empty() -> true: an empty outline has an empty box
+20df6554bc92 !shape.isEmpty() -> true: an empty shape with an outline is empty too
+0cc94e6c3ea3 < -> <=: another point with the same coordinate is taken
+3fde7259c229 < -> <=: another point with the same coordinate is taken
+1ea5e936823f box.isOutside(pageRect) -> false: an outline out of the page gives an empty box later, only the speed
+a91f07be1274 polygons.points.size() == 4 -> false: a rectangle is computed as any other outline, with the same coverage
+ed33d48383f9 4 -> 5: a rectangle is computed as any other outline, with the same coverage
+19c2f5a9e88c 4 -> 3: a rectangle is computed as any other outline, with the same coverage
+d258a4d056f0 1 -> 2: a rectangle is computed as any other outline, with the same coverage
+b0f83c590dc8 2 -> 1: a rectangle is computed as any other outline, with the same coverage
+293f2fe03921 <= -> <: exactly at the limit both ways are right
+5bab68638ebb 0 -> 1: both kinds of the normalization give the same coverage
+233e078b7ad9 3 -> 4: a read or write out of an array, which these tests do not see: for AddressSanitizer
+ad439ca28a47 elements.back() == Element::Close -> true: a rectangle, which is not recognized, is computed as any other outline
+eee8ba99b935 0 -> 1: a rectangle, which is not recognized, is computed as any other outline
+32fe132870c9 elementCount != pointCount -> false: the numbers differ only by curves and closed subpaths, the next condition refuses both
+6c67f709758a (pointCount != 5 || geometry.points[4] != geometry.points[0]) -> true: a closed rectangle of five points is computed as any other outline
+72274d149a1d 5 -> 6: a sixth point behind a closed rectangle is a line there and back; five points are computed as any other outline
+b6331f462647 5 -> 4: the number is not 4 here, so five points are computed as any other outline
+276b0470866d 4 -> 5: a read or write out of an array, which these tests do not see: for AddressSanitizer
+048b38f85c70 4 -> 3: the fourth point of a rectangle is not the first one: computed as any other outline
+0a6f871e91ff < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+2f94fe733fc4 count == 0 -> !(count == 0): the first point is left out or each point is a new beginning: a thin area stays thin, PDFDeviceGeometry decides
+da07d8d9bfb3 count == 0 -> true: the first point is left out or each point is a new beginning: a thin area stays thin, PDFDeviceGeometry decides
+6eb88d615cbf == -> !=: the first point is left out or each point is a new beginning: a thin area stays thin, PDFDeviceGeometry decides
+fd3bcd050b71 0 -> 1: the first point is left out or each point is a new beginning: a thin area stays thin, PDFDeviceGeometry decides
+dffa0a512a86 0.0 -> 1.0: a larger box, so an area is taken as thin more often; PDFDeviceGeometry decides
+0131713a552b 0.0 -> 1.0: a larger box, so an area is taken as thin more often; PDFDeviceGeometry decides
+990308693829 0.0 -> 1.0: a larger box, so an area is taken as thin more often; PDFDeviceGeometry decides
+964a4372661c 0.0 -> 1.0: a larger box, so an area is taken as thin more often; PDFDeviceGeometry decides
+a9fadfae6447 += -> -=: only the sign of the area
+4361761873ff * -> /: the first point gives 0 / 0, so the area is not a number and it is taken as thin; PDFDeviceGeometry decides
+8b73abfafb5d * -> /: the first point gives 0 / 0, so the area is not a number and it is taken as thin; PDFDeviceGeometry decides
+b5b37d29e856 > -> >=: areas are taken as thin more often; PDFDeviceGeometry decides
+f4ff5fd3691e > -> <=: areas are taken as thin more often; PDFDeviceGeometry decides
+583a6908b7a4 1 -> 0: areas are taken as thin more often; PDFDeviceGeometry decides
+6c98cad38300 && -> ||: areas are taken as thin more often; PDFDeviceGeometry decides
+5b218b4a6817 count > 1 -> true: areas are taken as thin more often; PDFDeviceGeometry decides
+1170545170ff !(minimumWidth >= 1.001 * PDFDeviceGeometry::MINIMUM_WIDTH) -> true: areas are taken as thin more often; PDFDeviceGeometry decides
+a31042186774 >= -> >: areas are taken as thin more often; PDFDeviceGeometry decides
+e3717c7120e8 1.001 -> 1.1011: areas are taken as thin more often; PDFDeviceGeometry decides
+d348b72fb77c 1.001 -> 0.9008999999999999: areas are taken as thin more often; PDFDeviceGeometry decides
+fc92f798fe21 * -> /: areas are taken as thin more often; PDFDeviceGeometry decides
+5fb47774042e 0.0 -> 1.0: assigned at the first point
+fd16e3d78769 0 -> 1: the first operator m sets it to 0 again
+1adcb8ee582d false -> true: each area is taken as thin; PDFDeviceGeometry decides
+83e5aee329d9 geometry.points.empty() -> false: the callers do not ask for an empty geometry
+ffa1d8a55284 front -> back: the first value of the box can be any point
+759ba7ae4d48 += -> -=: zero, or not a number, by both ways
+1ed49fbead63 x -> y: zero, or not a number, by both ways
+d49e42c8ea79 + -> -: zero, or not a number, by both ways
+3a0cc3344901 y -> x: zero, or not a number, by both ways
+261559bb9575 left -> right: a number, which is not finite, is found by the sum
+f487417a563f right -> left: a number, which is not finite, is found by the sum
+73e20ff85733 bottom -> top: a number, which is not finite, is found by the sum
+ee46a3b0ad4b page.isEmpty() -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+60fec6626953 deviceBox->isOutside(pageRect) -> false: the curve or the shape is computed although nothing of it is in the page, only the speed
+77c7281029ee < -> <=: the last attempt has no overflow, so there is never one more
+43a09e97eecd 4 -> 5: only the allocated memory
+710250885c54 4 -> 3: only the allocated memory
+5c0be2d13e3e * -> /: only the allocated memory
+2513ee0de701 false -> true: both kinds of the normalization give the same coverage
+000c9f2fc877 geometry.isEmpty() || !toDevice.isAffine() || !hasThinSubpath(geometry, toDevice) -> false: createFill refuses the same geometry and matrix, and both ways give the same shape
+a0f3e26a70ed || -> &&: createFill refuses the same geometry and matrix, and both ways give the same shape
+7072e577b26f geometry.isEmpty() -> false: createFill refuses the same geometry and matrix, and both ways give the same shape
+fb2199aab0da !toDevice.isAffine() -> false: createFill refuses the same geometry and matrix, and both ways give the same shape
+e2940d175327 || -> &&: createFill refuses the same geometry and matrix, and both ways give the same shape
+ada80d3f4a45 !hasThinSubpath(geometry, toDevice) -> false: createFill refuses the same geometry and matrix, and both ways give the same shape
+bba0ca199ff0 fill.path.isEmpty() -> false: the union with an empty shape is the shape of the thin ones
+df094a9a54f4 false -> true: the union with an empty shape is the shape of the thin ones
+98e560c0df39 true -> false: a small shape is normalized in both ways
+854a28e08639 false -> true: the shape is over the limit of the normalization in both ways, the coverage is the same
+f35a05f9b957 0.0 -> 1.0: the area of the thin rectangles is always positive here
+b9771a88e2d1 - -> +: the rectangles of the thin subpaths always have this direction, only the sign of the area matters
+8df430522baf 2.0 -> 2.2: the rectangles of the thin subpaths always have this direction, only the sign of the area matters
+6010a62634cf 2.0 -> 1.8: the point of reference does not matter in the area of a closed polygon
+9436189d8136 * -> /: the point of reference does not matter in the area of a closed polygon
+50e687b95b66 0 -> 1: the point of reference does not matter in the area of a closed polygon
+6316373b8d08 x -> y: the point of reference does not matter in the area of a closed polygon
+1af2c94a1ff8 < -> <=: the rectangles of the thin subpaths always have this direction
+bfe569a4b85f area > 0.0 -> true: the rectangles of the thin subpaths always have this direction
+69291cca5a44 > -> >=: the rectangles of the thin subpaths always have this direction
+9ed655cf9e0e || -> &&: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+f3008e7cf4e6 geometry.isEmpty() -> false: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+3dac147fd6b5 page.isEmpty() -> false: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+1a21efdc0d98 || -> &&: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+16e5beb9d929 !toDevice.isAffine() -> false: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+8ec83367bb9c stroke.join == Qt::MiterJoin -> false: the stroker makes a miter of each style, which is neither round nor beveled
+bd5a8a19fb58 dashArray.cbegin(), dashArray.cend() -> dashArray.cend(), dashArray.cbegin(): a read or write out of an array, which these tests do not see: for AddressSanitizer
+6d1a575f2e0b length > 0.0 -> true: QPen draws a pattern of zeros as a solid line
+6de068b51039 > -> >=: QPen draws a pattern of zeros as a solid line
+b7794ee33e0b isDashed -> true: QPen without a pattern is a solid one
+b0995c29c553 0.5 -> 0.55: a tenth more or less of the parts
+75a424826871 0.5 -> 0.45: a tenth more or less of the parts
+510b77e49697 0.5 -> 0.55: a tenth more or less of the parts
+9101f8bf9d06 0.5 -> 0.45: a tenth more or less of the parts
+0293e398472f !std::isfinite(radius) -> false: the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+5b3c2e5eec90 1.0 -> 1.1: the first one is only a reserve; the last one is under 1.5
+4295a818f222 1.0 -> 0.9: the first one is only a reserve; the last one is under 1.5
+81118e5014f0 1.5 -> 1.6500000000000001: only more parts of the curves out of the page
+be7ec6e6b3ef 1.5 -> 1.35: the corner of a square cap reaches 1.42 of the radius: only a curve, which is whole farther than 1.35, and only the direction of its cap
+4a2caa9494a6 pen.joinStyle() == Qt::SvgMiterJoin -> true: only more parts of the curves out of the page
+a6e23136a032 1.0 -> 1.1: the first one is only a reserve; the last one is under 1.5
+5102916b5d14 1.0 -> 0.9: the first one is only a reserve; the last one is under 1.5
+06e9d9830911 < -> <=: the last attempt has no overflow, so there is never one more
+dcbef8f51468 isDashed -> true: the curves are divided also out of the page
+48c9c85277e2 line.pen.style() == Qt::NoPen -> false: the path without a pen is empty
+ff8b71914924 line.isUserSpace -> true: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+75ac5b3c0408 line.isUserSpace -> false: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+aeca6709dbe8 2.0 -> 2.2: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+b49412ea8b5c 2.0 -> 1.8: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+869e32e150ce * -> /: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+d0728d24fb14 / -> *: the size of the pen in the device by the other formula, or a tenth more or less of the parts
+719aa8933664 <= -> <: the point is on the side of the page, or the distances are different here
+eb6d56f18db6 previousDistance != currentDistance -> true: the point is on the side of the page, or the distances are different here
+8f425752eebb < -> <=: the point is on the side of the page, or the distances are different here
+62c861d099ff > -> >=: only for numbers near to 5e-324
+271f7f7a7c9f 0.0 -> 1.0: only for numbers near to 5e-324
+10a89990d6b3 points.size() >= 3 -> true: two points are a line and the same line back
+b08c623f765d 3 -> 2: two points are a line and the same line back
+797e9de9342d !(top < bottom) -> false: the loop behind it finds no part
+bef03b3ae5ca < -> <=: the loop behind it finds no part
+30534d32be85 < -> <=: an edge that only touches the side, or getY limited by the ends of the edge
+ce39bb381e8e maximum > left -> true: an edge that only touches the side, or getY limited by the ends of the edge
+3af09f98dd5b > -> >=: an edge that only touches the side, or getY limited by the ends of the edge
+5605757fa3d1 > -> >=: an edge that only touches the side, or getY limited by the ends of the edge
+bb9def0235e3 < -> <=: an edge that only touches the side, or getY limited by the ends of the edge
+32229af2c32b minimum < right -> true: an edge that only touches the side, or getY limited by the ends of the edge
+2fc95c8cfc97 > -> >=: an edge that only touches the side, or getY limited by the ends of the edge
+b7884746e837 > -> >=: an edge that only touches the side, or getY limited by the ends of the edge
+f0907fb16875 < -> <=: an edge that only touches the side, or getY limited by the ends of the edge
+e89b6be26777 maximum <= left || minimum >= right -> false: getX is limited by both ends of the edge, which are on the side
+cd4f515871e2 <= -> <: getX is limited by both ends of the edge, which are on the side
+a07d67c42f0d || -> &&: getX is limited by both ends of the edge, which are on the side
+1edef03db2c0 maximum <= left -> false: getX is limited by both ends of the edge, which are on the side
+555e2fb5402b minimum >= right -> false: getX is limited by both ends of the edge, which are on the side
+264aeb283588 >= -> >: getX is limited by both ends of the edge, which are on the side
+f8b10b4a7c90 1 -> 2: getX is limited by both ends of the edge, which are on the side
+d89b9ef602ab 1 -> 0: getX is limited by both ends of the edge, which are on the side
+afe636411dfb std::isnan(sides[i]) -> true: getX is limited by both ends of the edge, which are on the side
+93d439848541 > -> >=: getX is limited by both ends of the edge, which are on the side
+e721d73382ed part.y1 > edge.y1 -> true: getX is limited by both ends of the edge, which are on the side
+fcefd0e75f11 < -> <=: getX is limited by both ends of the edge, which are on the side
+3d2531ea308c part.y2 < edge.y2 -> true: getX is limited by both ends of the edge, which are on the side
+16e4eb069ebc 0.0 -> 1.0: getX is limited by both ends of the edge, which are on the side
+bf9fe1d8d503 & -> |: the box of the result is empty then too, or the box limits it
+14c89d6094c5 page.isEmpty() -> false: the box of the result is empty then too, or the box limits it
+07bf016a3357 result.isEmpty() -> false: the box of the result is empty then too, or the box limits it
+79441c87384e && -> ||: more edges are given to the intersection than needed
+5b6f0005f762 shape.m_isCut -> true: more edges are given to the intersection than needed
+66a74e0f9079 shape.m_right <= box.right -> true: more edges are given to the intersection than needed
+0d3eeb75df94 shape.m_isCut && shape.m_right <= box.right -> true: more edges are given to the intersection than needed
+5cc39b85d20c edge.y2 <= box.top || edge.y1 >= box.bottom || (edge.x1 > right && edge.x2 > right) -> fal: more edges are given to the intersection than needed
+c11557116393 <= -> <: more edges are given to the intersection than needed
+4fe2fe254459 || -> &&: more edges are given to the intersection than needed
+e177e02e9f92 edge.y2 <= box.top -> false: more edges are given to the intersection than needed
+0a066280de17 edge.y1 >= box.bottom -> false: more edges are given to the intersection than needed
+a281701df58e >= -> >: more edges are given to the intersection than needed
+ee4c3772d6a2 || -> &&: more edges are given to the intersection than needed
+c435acd0651d (edge.x1 > right && edge.x2 > right) -> false: more edges are given to the intersection than needed
+5764e9d4c7e6 > -> >=: more edges are given to the intersection than needed
+d3714666c1fc > -> >=: more edges are given to the intersection than needed
+ff26fd6b035f shape.m_isCut -> true: more edges are given to the intersection than needed
+a25d7b80ac1c && -> ||: the answer is "crossed" more often, then the intersection is computed
+1d29d9c092d2 shape.m_isCut -> true: the answer is "crossed" more often, then the intersection is computed
+8212efc34026 !(shape.m_left <= pixels.left() && shape.m_top <= pixels.top() && shape.m_right >= doub...: the answer is "crossed" more often, then the intersection is computed
+20af16b9f8bd <= -> <: the answer is "crossed" more often, then the intersection is computed
+35e14ddfc3b2 <= -> <: the answer is "crossed" more often, then the intersection is computed
+5561014d4289 >= -> >: exactly at the limit both ways are right
+86e01ddfbe47 left -> right: the answer is "crossed" more often, then the intersection is computed
+78b978e2debe width -> height: the answer is "crossed" more often, then the intersection is computed
+289704065642 >= -> >: exactly at the limit both ways are right
+a7bdf2b795ec top -> bottom: the answer is "crossed" more often, then the intersection is computed
+20070ab7ed6d height -> width: the answer is "crossed" more often, then the intersection is computed
+0b15dd9f18b3 - -> +: the shape of a clip is always at its place, m_x and m_y are 0
+d47b7581da38 - -> +: the shape of a clip is always at its place, m_x and m_y are 0
+f1a30e6b80b2 <= -> <: the answer is "crossed" more often, then the intersection is computed
+7a452c628dfd >= -> >: the answer is "crossed" more often, then the intersection is computed
+e18809a2a892 (edge.x1 >= right && edge.x2 >= right) -> false: the answer is "crossed" more often, then the intersection is computed
+79a6532952eb >= -> >: the answer is "crossed" more often, then the intersection is computed
+b4886a1f56f5 >= -> >: the answer is "crossed" more often, then the intersection is computed
+078a10328c4c max -> min: the answer is "crossed" more often, then the intersection is computed
+fb61b5843445 >= -> >: the answer is "crossed" more often, then the intersection is computed
+f7c04fb4475c >= -> >: the answer is "crossed" more often, then the intersection is computed
+72b4e70a47be > -> >=: the answer is "crossed" more often, then the intersection is computed
+8e1a08d01173 > -> >=: the answer is "crossed" more often, then the intersection is computed
+66bbfbf5e3ac <= -> <: the answer is "crossed" more often, then the intersection is computed
+2f8c37cbb106 += -> -=: the sign of the winding number does not matter, only whether it is zero or odd
+3eb85735b43e < -> <=: the answer is "crossed" more often, then the intersection is computed
+528ca122f6d2 < -> <=: the answer is "crossed" more often, then the intersection is computed
+6a5245e0622d && -> ||: the answer is "crossed" more often, then the intersection is computed
+a06a67de5fdf i < changes.size() -> true: a read or write out of an array, which these tests do not see: for AddressSanitizer
+3b73cdfe2b7c changes[i].first == y -> true: the answer is "crossed" more often, then the intersection is computed
+9daa21e34fae += -> -=: the answer is "crossed" more often, then the intersection is computed
+e0cd6078d347 <= -> <: a contained shape is cut by the rectangle, with the same result
+631a08fbdcca <= -> <: a contained shape is cut by the rectangle, with the same result
+feba5cd733d0 >= -> >: a contained shape is cut by the rectangle, with the same result
+e6554f856e20 left -> right: a contained shape is cut by the rectangle, with the same result
+82c2daa0ff6c >= -> >: a contained shape is cut by the rectangle, with the same result
+b7a0062519ec & -> |: the result is computed from more edges, or it is empty in the next steps
+099f04f53305 max -> min: the result is computed from more edges, or it is empty in the next steps
+699556f4c057 max -> min: the result is computed from more edges, or it is empty in the next steps
+e583e43c3467 min -> max: the result is computed from more edges, or it is empty in the next steps
+3ee354545f79 min -> max: the result is computed from more edges, or it is empty in the next steps
+a192e07897f7 common.isEmpty() || !(box.left < box.right) || !(box.top < box.bottom) -> false: the result is computed from more edges, or it is empty in the next steps
+0b0c981f167c || -> &&: the result is computed from more edges, or it is empty in the next steps
+883168f3a8da common.isEmpty() -> false: the result is computed from more edges, or it is empty in the next steps
+139201ecb4fc !(box.left < box.right) -> false: the result is computed from more edges, or it is empty in the next steps
+e19791dfcd4c < -> <=: the result is computed from more edges, or it is empty in the next steps
+0796d46b78cd || -> &&: the result is computed from more edges, or it is empty in the next steps
+506fac3bf71d !(box.top < box.bottom) -> false: the result is computed from more edges, or it is empty in the next steps
+5b843968cea8 < -> <=: the result is computed from more edges, or it is empty in the next steps
+22598c13d67e shapeOutline.isNormalized == clipOutline.isNormalized -> true: the same edges have the same area, normalized or not
+1954546d8c9d shapeOutline.isNormalized -> false: the same edges have the same area, normalized or not
+d5b12afa4c84 0 -> 1: one unit of the work
+18308b373ea3 result.isNormalized() -> true: only the counted work
+be367c818913 0 -> 1: only the counted work
+ef3c752d4174 isIntersected -> true: only the counted work
+d53a87510c2a 0 -> 1: only the counted work
+a52ee065c6bb > -> >=: an additional part with the height or the width zero
+2f021eceb2cb 0.5 -> 0.45: the rounding moved by a twentieth of its step
+1b3f8f5f8b04 < -> <=: both numbers are the same
+e198e9854bf6 < -> <=: both numbers are the same
+e65678df975a * -> /: the winding number of an edge is 1 or -1
+f23b4245dc20 >= -> >: a part that only touches the area
+086fcb02235b * -> /: the winding number of an edge is 1 or -1
+057dd591e33c 1.0e-200 -> 2e-200: the squares of such a width are zero
+093bc2378590 1.0e-200 -> 5e-201: the squares of such a width are zero
+ab3e02e78608 1 -> 2: the pixel behind the edge gets the same value by the general formula
+463e8d3a9a6f < -> <=: the area over the whole height is limited by it, the pixel behind gets the same rest in this step
+cfd9547f069b 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+37386195db5a * -> /: the winding number of an edge is 1 or -1
+e02af0d78373 * -> /: the winding number of an edge is 1 or -1
+81e18e169f1e edge.y2 <= m_top || edge.y1 >= m_bottom -> false: an edge out of the area adds nothing in the loop
+8dba0a794c43 <= -> <: an edge out of the area adds nothing in the loop
+2309cba9716c || -> &&: an edge out of the area adds nothing in the loop
+f3fc43423c11 edge.y2 <= m_top -> false: an edge out of the area adds nothing in the loop
+ed8dacb4b304 edge.y1 >= m_bottom -> false: an edge out of the area adds nothing in the loop
+948ada9ce3b4 >= -> >: an edge out of the area adds nothing in the loop
+f292c439cb56 edge.x1 >= m_right && edge.x2 >= m_right -> false: an edge out of the area adds nothing in the loop
+7f4f3f604234 >= -> >: an edge out of the area adds nothing in the loop
+321b45abf5af >= -> >: an edge out of the area adds nothing in the loop
+97807a2f1643 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+a884f55f2816 > -> >=: at the top both ways give the same x
+a4e2f3c992c3 >= -> >: the rounded height of a whole row is ONE too
+b672bc47f20f 1 -> 2: the rounded height of a whole row is ONE too
+80c18227f4f5 < -> <=: getX at the end gives the end
+5cea56718158 partBottom < edge.y2 -> true: getX at the end gives the end
+56b65d919a92 isWholeRow -> false: the rounded height of a whole row is ONE too
+e6c77a2e7a54 partX, partEndX -> partEndX, partX: both x can be exchanged
+1c713aa96f5b 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+59db589e590b x != other.x -> true: only the order of crossings of one place
+f95a52b66409 < -> <=: only the order of crossings of one place
+7804481230bc < -> <=: only the order of crossings of one place
+966e737353a4 < -> >=: only the order of crossings of one place
+1ea09f2486ab > -> >=: the value is the limit itself
+35ea53bc6c85 < -> <=: the value is the limit itself
+4d5aa3b6390e 0 -> 1: the area of an unused product is empty
+d008ab679b6d - -> (nothing): the area of an unused product is empty
+e2376add1273 1 -> 2: the area of an unused product is empty
+1c0eaf8806a2 1 -> 0: the area of an unused product is empty
+dd5b6e9028c5 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+543a99b0320d differenceMemory.getSize() < count * sizeof(int) -> true: the memory is allocated once more
+001a2da355e0 < -> <=: the memory is allocated once more
+d974caf6d602 (isEmpty || isFull) -> true: the loop only ends sooner
+608a7ae612fe fill == PDFRasterFill::Partial -> true: a plane that is not used is written
+f0d941dd0675 rowEnd == 0 -> false: the kernel gives the same constant row
+3dfec32dc7dc 0 -> 1: the kernel gives the same constant row
+ee37b9137964 0 -> 1: the first value is cleared by the line before
+6bed60a871e4 4 -> 5: only when the sorting begins again
+80289fce6e1b 4 -> 3: only when the sorting begins again
+3f69583669a5 1 -> 0: only when the sorting begins again
+f1427a4eb897 i - position > remainingMoves -> !(i - position > remainingMoves): only when the sorting begins again
+a0aab8366c06 i - position > remainingMoves -> true: only when the sorting begins again
+40fcc4f28df3 i - position > remainingMoves -> false: only when the sorting begins again
+7f021f0a8892 - -> +: only when the sorting begins again
+69a26d4bf712 > -> >=: only when the sorting begins again
+88cad4208ef2 > -> <=: only when the sorting begins again
+8169de6708d0 -= -> +=: only when the sorting begins again
+450613768619 - -> +: only when the sorting begins again
+903f8da5b91f 1.0 -> 1.1: a default value; every object is made with its values, or they are assigned before the first use
+7f7e87ec17f6 1.0 -> 0.9: a default value; every object is made with its values, or they are assigned before the first use
+2312e71b38c2 begin, double(left) -> double(left), begin: an interval without a width
+277a258a9629 < -> <=: an interval without a width
+011ed38dd75f 1 -> 2: one more value
+653869c4840e < -> <=: an edge that only touches the rows
+23759ed9779b edge.y1 < bottom -> true: an edge that only touches the rows
+45135b7f1406 > -> >=: an edge that only touches the rows
+0e16a525ee6b 0 -> 1: only the counted work
+1dae657ca201 0.5 -> 0.55: the lines or the rounding moved by a tenth of their distance
+2f1f3f3e58dd 0.5 -> 0.45: the lines or the rounding moved by a tenth of their distance
+6095e43ec9d1 < -> <=: an edge without a height
+d4c28f9e4be0 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+b93a05999cf0 0.0 -> 1.0: a default value; every object is made with its values, or they are assigned before the first use
+13cceed8995a += -> -=: the sign of the winding number does not matter, only whether it is zero or odd
+8f23a7f2a57c isInsideNow -> true: the beginning is set again by the next crossing
+5e4d769d18c8 isInside -> true: outside, a crossing always goes inside
+ee49a31c1ebc + -> -: the lines or the rounding moved by a tenth of their distance
+b45df51ca27f 0.5 -> 0.55: the lines or the rounding moved by a tenth of their distance
+f422e9827681 0.5 -> 0.45: the lines or the rounding moved by a tenth of their distance
+df59ddb43d68 !common.isEmpty() -> true: more pixels than needed, or an empty part that the callers leave out
+d7fd4fb30e88 left -> right: more pixels than needed, or an empty part that the callers leave out
+e396e370039c - -> +: more pixels than needed, or an empty part that the callers leave out
+acecb18ace0c 1 -> 0: more pixels than needed, or an empty part that the callers leave out
+0e54b854add8 1 -> 2: only the size of the memory, or the whole row is cleared anyway
+08226775b157 top -> bottom: more edges are taken than needed
+934d57d8cc5e left -> right: whole rows are filled, the column is not used
+f66bb44591ff left -> right: whole rows are filled, the column is not used
+d4137d837190 offset.x() == 0.0 && offset.y() == 0.0 -> false: the shape is moved by zero
+f5413dea6cc9 blockBottoms.empty() -> true: without the blocks all edges are taken
+686cdfc088fe edges[begin].y1 + m_y >= bottom -> false: more edges are taken than needed, or an edge that only touches the part
+5d4ca0a5f8ff + -> -: more edges are taken than needed, or an edge that only touches the part
+bf66d2dcb80e >= -> >: more edges are taken than needed, or an edge that only touches the part
+8814c731d9a1 blockBottoms[block] + m_y <= top -> false: more edges are taken than needed, or an edge that only touches the part
+6240448befef <= -> <: more edges are taken than needed, or an edge that only touches the part
+191d2fb33b7f !(part.y1 < part.y2) -> false: an edge without a height, or one behind the cell, changes nothing
+dcf21fa8c57b < -> <=: an edge without a height, or one behind the cell, changes nothing
+7917ca699dfe > -> >=: an edge without a height, or one behind the cell, changes nothing
+2825dd577f00 part.y1 > edge.y1 -> true: an edge without a height, or one behind the cell, changes nothing
+25ed7d9b28c5 < -> <=: an edge without a height, or one behind the cell, changes nothing
+992aa11b7c3c part.y2 < edge.y2 -> true: an edge without a height, or one behind the cell, changes nothing
+38a7f2534597 part.x1 < right || part.x2 < right -> true: an edge without a height, or one behind the cell, changes nothing
+c54d3627400d < -> <=: an edge without a height, or one behind the cell, changes nothing
+0e20a17f64b9 < -> <=: an edge without a height, or one behind the cell, changes nothing
+a5ccbdd66891 change.y, top -> top, change.y: what is under the cell is not drawn
+2a1021f020a1 side.y1 < side.y2 && side.winding != 0 -> true: an edge without a height or with the winding number 0
+18bd4ecf1be9 < -> <=: an edge without a height or with the winding number 0
+737d104e1408 && -> ||: an edge without a height or with the winding number 0
+31047f532925 side.y1 < side.y2 -> true: an edge without a height or with the winding number 0
+912cbb80a7e1 side.winding != 0 -> true: an edge without a height or with the winding number 0
+da63f4a76796 !leftPart.isEmpty() -> true: both changes cancel each other; a cut by the own box
+3c77d7c3c06e m_isCut -> true: both changes cancel each other; a cut by the own box
+258f668eb421 0 -> 1: only the counted work
+eb801e6da733 1 -> 2: only the size of the memory, or the whole row is cleared anyway
+956785fc0841 1 -> 2: only the size of the memory, or the whole row is cleared anyway
+532cb9d4d8b5 y + 1 <= m_top || y >= m_bottom -> false: a row, which could be filled or copied, is computed
+6aa483b3edf0 1 -> 2: a row, which could be filled or copied, is computed
+74413092ca26 <= -> <: a row, which could be filled or copied, is computed
+31326a68db03 || -> &&: a row, which could be filled or copied, is computed
+10a68ece7701 y + 1 <= m_top -> false: a row, which could be filled or copied, is computed
+a508341fbbbe y >= m_bottom -> false: a row, which could be filled or copied, is computed
+74f46d7a71dd >= -> >: a row, which could be filled or copied, is computed
+4eaf2c798bc1 >= -> >: a row, which could be filled or copied, is computed
+0ced41255ca0 >= -> <: a row, which could be filled or copied, is computed
+48bd429cd98e 1 -> 2: a row, which could be filled or copied, is computed
+abef7e4ac0eb <= -> <: a row, which could be filled or copied, is computed
+c27256eb86f6 <= -> >: a row, which could be filled or copied, is computed
+fb3122df1452 isWhole && wholeRow -> false: a row, which could be filled or copied, is computed
+558c69865c63 max -> min: only the size of the memory, or the whole row is cleared anyway
+d8e0fb89df2f 0 -> 1: only the size of the memory, or the whole row is cleared anyway
+dfc85ac3cf4a isWhole -> false: a row, which could be filled or copied, is computed
+a03b41784b42 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+512f200565e5 isOverLimit() -> false: only the counted work
+e2b71eb75a0c isNormalizedAtOnce -> true: only the counted work
+831ec05490af &first == &second -> false: the same object has the same content; the hash contains the points
+2d93a9a89abb first.points == second.points -> true: the same object has the same content; the hash contains the points
+d2b4c8caa270 ^ -> |: only the number of the collisions, the content is compared
+c85b2b2c1f22 * -> /: only the number of the collisions, the content is compared
+f8794bdfec71 0x9E3779B97F4A7C15ull -> 11400714819323198486ull: only the number of the collisions, the content is compared
+fb8c73f359e4 0x9E3779B97F4A7C15ull -> 11400714819323198484ull: only the number of the collisions, the content is compared
+a15016852ac3 >> -> <<: only the number of the collisions, the content is compared
+30885f17d43d 29 -> 30: only the number of the collisions, the content is compared
+8024afb42bb3 29 -> 28: only the number of the collisions, the content is compared
+699cb6db6fa5 x -> y: only the number of the collisions, the content is compared
+4bddd118d11c y -> x: only the number of the collisions, the content is compared
+7b386beeb9f4 1 -> 2: any negative number is "not prepared"
+66ef70e13307 1 -> 2: any negative number is "not prepared"
+b398a7054df8 0 -> 1: the first node is the root, it is prepared by endPreparation
+2b670d821404 0 -> 1: only the first number of the identifiers
+92aab4f65832 m_indices.front() < 0 -> true: the first node is the root, it is prepared by endPreparation
+85447d3d27bb < -> <=: the first node is the root, it is prepared by endPreparation
+b5360edb60fb 0 -> 1: the first node is the root, it is prepared by endPreparation
+b0715e8d85ef size_t(clip) == sources.size() -> false: behind the end of the vector: AddressSanitizer
+da30d9168824 hasParent -> true: a node without a parent has the number -1, any negative one is the same
+ddeea8f2262d 1 -> 2: a node without a parent has the number -1, any negative one is the same
+209b388f5bf5 false -> true: the outline of a box with the origin or without it, the same coverage
+2bdbad19cabd source.type != PDFRasterClipNode::Type::Everything -> true: a node of this type has no path: the result is the node 0
+e580ef374af6 1 -> 2: a node without a parent has the number -1, any negative one is the same
+883ba256875a shape.isEmpty() -> false: an empty node instead of the node 0, which is empty too
+5c38157fe9fe pathIndex >= 0 -> true: the index -1 is never stored in the map
+e43ac76b631f pathIndex >= 0 -> true: only paths that are not shared, or exactly at the limit
+bea2c893d2ee node.bounds.isEmpty() -> false: an empty node instead of the node 0, which is empty too
+c792d068c6ec >= -> >: only paths that are not shared, or exactly at the limit
+0cc7cc384eea 0 -> 1: a default value; every object is made with its values, or they are assigned before the first use
+69e85dc42fe3 isRepeated -> true: small paths are looked up too, only the speed
+6ccf1eef9a31 it->second.matrix == matrix -> true: only the number of the collisions, the content is compared
+b75792ab44e8 !PDFRasterShapeBuilder::getRectangle(*path, matrix) -> true: a rectangle over the limit as a repeated shape
+916e3b2b4f2a shape.isRectangle() -> true: both ways give the same clip, only the memory
+2586b6931326 !node->shape.isRectangle() -> true: both ways give the same clip, only the memory
+6e54803135f5 intersection->m_outline -> true: both ways give the same clip, only the memory
+ed402ec1af58 0 -> 1: only the counted work
+cfea5dc2c9c5 0 -> 1: only how often the operation control is asked
+eac33f44dee8 256 -> 257: only how often the operation control is asked
+52cc19e00097 256 -> 255: only how often the operation control is asked
+020b1b053119 !shape.isEmpty() -> true: an empty shape paints nothing
+8bbcbbdd8095 !box -> false: a wrong access without a value: AddressSanitizer
+ce2ea513417b node->bounds.isEmpty() -> false: the mask of an empty node is never drawn
+99f39a7153c0 front -> back: a mask that is a box has one shape
+8367dde5ae0c front -> back: a mask that is a box has one shape
+832be73e092b front -> back: the bounds of the node have both boxes already
+db25ba5fda66 &= -> |=: the bounds of the node have both boxes already
+38c3c250305e clip < 0 -> false: a negative number is larger than each size
+37303c08b60a node.hasShape -> true: a node without a shape has an empty one, which is no rectangle
+d6952e7523f0 * -> /: the size of the memory: AddressSanitizer
+7892af44fb57 fill == PDFRasterFill::Full && shapePart.area == plane.area -> false: a full mask as a plane of ones
+7a316fb061a8 *targetFill == PDFRasterFill::Empty -> false: the callers end before with an empty target
+22b7bf3f0d23 product.memory.getSize() < planeSize * sizeof(float) -> true: the memory is allocated once more
+5760c7b0ab79 < -> <=: the memory is allocated once more
+6c66a95c4fb3 m_boxClip != 0 -> true: the clip without a box has an empty shape
+6dfa660f6403 0 -> 1: the clip without a box has an empty shape
+b98d149d88d5 result == PDFRasterFill::Empty || node.mask < 0 -> false: the product without a mask is full, or an empty target stays empty
+00e1b36901df || -> &&: the product without a mask is full, or an empty target stays empty
+93e55fa76e79 result == PDFRasterFill::Empty -> false: the product without a mask is full, or an empty target stays empty
+6785b2e0a6d1 node.mask < 0 -> false: the product without a mask is full, or an empty target stays empty
+58e4b6be3dab !node.hasShape -> false: a node without a shape has an empty one, which can be moved
+af4879ffced2 node.bounds.isEmpty() -> false: the shape of an empty node is empty, it is no rectangle
+b0b173e9f878 || -> &&: the next condition is true too
+b3d377220d6b !node.hasShape -> false: a node without a shape has an empty one, which is no rectangle
+f3a2388d4bf5 shape->isEmpty() -> false: an empty shape has empty bounds, which intersect nothing
+af4c191dd232 continue -> (nothing): the loop behind it has no column then
+f1f34db9aea6 grid->m_changes.reserve(changes.size()) -> (nothing): only the allocated memory
+d3225f554bcd edges.shrink_to_fit() -> (nothing): only the allocated memory
+f18e201db566 blockBottoms.reserve(edges.size() / BLOCK_SIZE + 1) -> (nothing): only the allocated memory
+b6641c39eb88 blockBottoms.push_back(blockBottom) -> (nothing): without the blocks all edges are taken
+dedc9aa69d5b return -> (nothing): the limit of the points only ends the work sooner, the next attempt begins
+271545ce9853 return -> (nothing): the limit of the points only ends the work sooner, the next attempt begins
+d969126fe932 continue -> (nothing): a leg without a direction makes the curve only be halved more times
+f9b651fb6a3f return partCount -> (nothing): the larger of both numbers is taken then
+eba62d7ccd7f return PDFRasterShape() -> (nothing): the curve or the shape is computed although nothing of it is in the page, only the speed
+e74d689a5e52 return createRectangle((*rectangle)[0], (*rectangle)[1], (*rectangle)[2], (*rectangle)[...: a rectangle is computed as any other outline, with the same coverage
+c111079ce727 edges->reserve(edges->size() + polygons.points.size()) -> (nothing): only the allocated memory
+9a65fc7ec8df geometry.fillRule = path.fillRule() -> (nothing): only the fill rule of a path with subpaths, which do not cross each other
+a24ab5744122 geometry.elements.reserve(size_t(elementCount)) -> (nothing): only the allocated memory
+141530f749a7 geometry.points.reserve(size_t(elementCount)) -> (nothing): only the allocated memory
+bd05875f5c6e break -> (nothing): the next case does nothing, or it is not reached
+80f9d08b1524 break -> (nothing): the next case does nothing, or it is not reached
+39295e0ce6a4 path->closeSubpath() -> (nothing): a filled subpath is closed anyway
+b1f7aa502d39 path->setFillRule(geometry.fillRule) -> (nothing): only the fill rule of a path with subpaths, which do not cross each other
+e56b69e448d3 add(control1) -> (nothing): a thin area without one of its points is thin too; PDFDeviceGeometry decides
+b6ad6f2cc89a add(control2) -> (nothing): a thin area without one of its points is thin too; PDFDeviceGeometry decides
+e1048096ff81 add(point) -> (nothing): a thin area without one of its points is thin too; PDFDeviceGeometry decides
+3972e5e48d87 previous = QPointF() -> (nothing): hasThinSubpath only asks PDFDeviceGeometry more often, which decides
+6726442372a1 area += previous.x() * relative.y() - previous.y() * relative.x() -> (nothing): hasThinSubpath only asks PDFDeviceGeometry more often, which decides
+f24f9236f59c previous = relative -> (nothing): the area is zero, so each one is taken as thin; PDFDeviceGeometry decides
+b62d8f5581c6 return std::nullopt -> (nothing): the callers do not ask for an empty geometry
+d39b56414d8d return PDFRasterShape() -> (nothing): the curve or the shape is computed although nothing of it is in the page, only the speed
+cba20e511f97 polygons = PDFRasterPolygons() -> (nothing): the points are replaced
+5f2258762947 polygons.points.reserve(4 * geometry.points.size()) -> (nothing): only the allocated memory
+bd3d92fb0432 return createFill(geometry, toDevice, page, false) -> (nothing): createFill refuses the same geometry and matrix, and both ways give the same shape
+0938a24e834a path = PDFDeviceGeometry::getDrawablePath(path, toDevice) -> (nothing): the outline is cut to the page behind it; only a thin area far over the limit of the coordinates is divided more coarsely
+bcc324e38881 return createFill(createGeometry(fill.thinPath), toDevice, page, false) -> (nothing): the union with an empty shape is the shape of the thin ones
+ef0baf624404 pen.setStyle(Qt::CustomDashLine) -> (nothing): setDashPattern sets the style too
+6b9819d7b279 return PDFRasterShape() -> (nothing): the matrices of a page are affine and the numbers are limited; an empty page has empty shapes
+be96fc031d87 return PDFRasterShape() -> (nothing): the path without a pen is empty
+10c2610c1957 return -> (nothing): the loop behind it finds no part
+027527ab7cd1 sides[1] = maximum <= left ? left : right -> (nothing): getX is limited by both ends of the edge, which are on the side
+e91f76808fbc part.lineY = part.y1 -> (nothing): getX is limited by both ends of the edge, which are on the side
+3767d0e96ec0 part.slope = 0.0 -> (nothing): getX is limited by both ends of the edge, which are on the side
+bc1d810c6f43 return PDFRasterShape() -> (nothing): the box of the result is empty then too, or the box limits it
+d23990189a12 continue -> (nothing): more edges are given to the intersection than needed
+85b1ee1ddd1b std::sort(changes.begin(), changes.end()) -> (nothing): the answer is "crossed" more often, then the intersection is computed
+b528526f7d68 return PDFRasterShape() -> (nothing): the result is computed from more edges, or it is empty in the next steps
+b45f599b3bf4 return -> (nothing): an edge out of the area adds nothing in the loop
+a793cca7cbb5 return -> (nothing): an edge right of the area adds nothing in the loop
+a910f383d676 return -> (nothing): only when the sorting begins again
+731a16bdac5a remainingMoves -= i - position -> (nothing): only when the sorting begins again
+50c4dcfdff52 return getCoverage(plane, workspace) -> (nothing): the shape is moved by zero
+8e79cf75b489 return -> (nothing): without the blocks all edges are taken
+3aa39c560288 break -> (nothing): more edges are taken than needed
+e41794431f5c continue -> (nothing): more edges are taken than needed, or an edge that only touches the part
+8306568810e2 return -> (nothing): an edge without a height, or one behind the cell, changes nothing
+6cf510441ecc side.y2 = top -> (nothing): the first part has the winding number 0
+6902c918ebfe std::sort(ownChanges.begin(), ownChanges.end()) -> (nothing): the changes of the cells are sorted already
+b94efa42079f continue -> (nothing): a row, which could be filled or copied, is computed
+f70be0dc3710 continue -> (nothing): a row, which could be filled or copied, is computed
+ffc81de5e088 wholeRow = target -> (nothing): each whole row is computed again, with the same result
+58867bd77295 hash ^= hash >> 29 -> (nothing): only the number of the collisions, the content is compared
+341b9ffda61b add(point.x()) -> (nothing): only the number of the collisions, the content is compared
+7fce5ceded19 add(point.y()) -> (nothing): only the number of the collisions, the content is compared
+5a4081e6d66c add(value) -> (nothing): only the number of the collisions, the content is compared
+90110eba6029 endPreparation() -> (nothing): only the memory
+cf18f0b6d942 break -> (nothing): behind the end of the vector: AddressSanitizer
+fae394f10a57 node.bounds = shape.getBounds() -> (nothing): the shape itself is empty then
+5b4cb87a2c41 return 0 -> (nothing): an empty node instead of the node 0, which is empty too
+eae48bb034ac return 0 -> (nothing): an empty node instead of the node 0, which is empty too
+c19e99ab3a70 hash = Preparation::getHash(*path, matrix) -> (nothing): only the number of the collisions, the content is compared
+fc320d1dead4 break -> (nothing): only how often the operation control is asked
+41418e288738 return mask -> (nothing): the mask of an empty node is never drawn
+6a30dee0966c return -> (nothing): the mask of an empty node is never drawn
+2bde9cedc8db mask.depth = parentDepth -> (nothing): the depth stays over the limit in both ways
+7d4502d31e8a mask.bounds = mask.shapes.front().getBounds() -> (nothing): the bounds of the node have both boxes already
+2ba0e595315c node->bounds &= mask.bounds -> (nothing): the bounds of the node have both boxes already
+c8e89f342a0f break -> (nothing): a full mask as a plane of ones
+2532ee6071d9 continue -> (nothing): a full mask as a plane of ones
+ba6806ba73fc return result -> (nothing): the product without a mask is full, or an empty target stays empty
+8a0a5b2f60fa return true -> (nothing): the shape is empty already, an intersection of it is empty too
+
+# pdfrastercoverage.h
+e806dde12554 0 -> 1: a default value, assigned before the first use
+95c0dd5955b3 0.0 -> 1.0: a default value, assigned before the first use
+ca7c236a5e72 0.0 -> 1.0: a default value, assigned before the first use
+ac29ed412447 0.0 -> 1.0: a default value, assigned before the first use
+af300742d8a8 0.0 -> 1.0: a default value, assigned before the first use
+f0f5b7eef57b 0.0 -> 1.0: a default value, assigned before the first use
+bc5cdd1c2ed5 0.0 -> 1.0: a default value, assigned before the first use
+e3a4f3460516 1 -> 2: another limit of the work: the outline is computed by cells or later, the coverage is the same
+f45ede2956de 26 -> 27: another limit of the work: the outline is computed by cells or later, the coverage is the same
+778e41e90ca2 26 -> 25: another limit of the work: the outline is computed by cells or later, the coverage is the same
+995c523c2540 1 -> 2: another limit of the work: the outline is computed by cells or later, the coverage is the same
+322790459dbd 26 -> 27: another limit of the work: the outline is computed by cells or later, the coverage is the same
+5fe4f37315be 26 -> 25: another limit of the work: the outline is computed by cells or later, the coverage is the same
+a344747b3d2b 1 -> 2: another limit of the work: the outline is computed by cells or later, the coverage is the same
+42b689a0b7c1 27 -> 28: another limit of the work: the outline is computed by cells or later, the coverage is the same
+c206b9f4888d 27 -> 26: another limit of the work: the outline is computed by cells or later, the coverage is the same
+4fefae4df5ea 1 -> 2: another limit of the work: the outline is computed by cells or later, the coverage is the same
+05233360f2fe 28 -> 29: another limit of the work: the outline is computed by cells or later, the coverage is the same
+4b262d71dee4 28 -> 27: another limit of the work: the outline is computed by cells or later, the coverage is the same
+ff235da354eb 0 -> 1: a default value, assigned before the first use
+192546615816 m_boxClip != 0 -> true: the node 0 has no box
+fc58da22e8ec 1 -> 2: a default value, assigned before the first use
+c096c3c07ba8 - -> (nothing): a default value, assigned before the first use
+96b04cd2c9f4 1 -> 2: a default value, assigned before the first use
+6415cd4ae5c5 1 -> 0: a default value, assigned before the first use
+8e0364a0f04b 0 -> 1: a default value, assigned before the first use
+06c925796891 0 -> 1: a default value, assigned before the first use
+
+# pdfrasterresolver.cpp
+050c40a1126b false -> true: there is no second outline in resolve, its rule is not used
+2914ae9a593d < -> <=: both positions are different here
+3f71f34320c7 < -> <=: the order of equal edges is not defined for std::sort (for AddressSanitizer)
+c34bf754635f 0.0 -> 1.0: used only without edges, then the loop does not begin
+d4a8fb5515ed < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+6a1cc4813aa1 && -> ||: a read or write out of an array, which these tests do not see: for AddressSanitizer
+5fae99fcb406 false -> true: the states are computed once more, with the same result
+deb18b6369b3 > -> >=: the bottom is never at the top with valid edges, all that begin there are inserted
+c9cb4151dab9 false -> true: the crossings are looked for in each band, there are none
+3f5cb1a97430 < -> <=: two edges at the same place at the bottom are looked at, the distance zero is no crossing
+f97e6caace08 0 -> 1: the state is set again behind it, or the edge is removed
+ffd1f6e168ed !next || next->y1 != bottom || next->x1 != active.x || next->winding != active.edge->wi...: the next edge is inserted in the next step with the same state, the pieces are the same
+2ccd999dd4c4 m_result.reserve(edges->size()) -> (nothing): only the allocated memory
+79a0af995417 return false -> (nothing): a check that valid edges never reach
+
+# pdfrasterresolver.h
+c4a3f8f29c79 0.0 -> 1.0: a default value, each edge gets its numbers before the first use
+896927dbc8bd 0.0 -> 1.0: a default value, each edge gets its numbers before the first use
+758146658132 < -> <=: only for equal heights, where both are the same
+6f1b28a582c7 > -> >=: the value is the limit itself
+b672cf3d9431 < -> <=: the value is the limit itself
+cb450c9ebaf6 0.0 -> 1.0: a default value, the insertion sets it
+af624bbec335 > -> >=: crossings of one ratio can be taken in any order
+
+# pdfrastershading.cpp
+5e789b4e0f6a 0.0 -> 1.0: only a smaller circle with exactly the radius 1; for the radius 0 the region is everything in both ways
+b205263ad668 16 -> 15: one part less in a cell, each part is tested in the same way
+e2b960a2ced2 1 -> 2: only the estimate of the number of the colors
+03b0b8640b01 256 -> 255: the number is a power of two, so the limit is reached at the same one
+bb907de302dc 8.0 -> 8.8: the cells are longer by a tenth, each part is tested
+d637478ccc99 < -> <=: twice more cells at the exact limit
+8f390ced968a count < MAXIMUM -> true: more cells of a very long shading; only those in the page have a table and their memory is limited
+44d99e581655 * -> /: only the counted memory
+1177df219281 + -> -: only the counted memory
+af7520878885 - -> +: a shift by more whole words of 32 bits: the processor takes only its lowest five bits (not defined in C++: UBSan)
+021a39265316 1 -> 2: any negative number is no cell
+9125274e5a5e 64 -> 65: only more memory or another place in it
+51cf36460cb7 1.0f -> 0.9f: a tenth more or less of the tolerance, which is a half of the allowed error
+ab70b7ae5813 2048.0f -> 1843.2f: a tenth more or less of the tolerance, which is a half of the allowed error
+803fd9ec316d 2 -> 3: only more memory or another place in it
+ef1024c54fb7 2 -> 3: only more memory or another place in it
+89a53c9f5fca 1 -> 2: a bit behind the last part, which is never read
+5941f9465f42 1 -> 0: all bits are set, also those behind the last part
+07f96eb1c876 << -> >>: all bits are set, also those behind the last part
+4fd93138406f 4096 -> 4097: one item more at the limit
+94bfbcb0d2bf true -> false: a jump is tested as a bend: the color in it is far from the line, so its part is exact too
+e8642802ae9c <= -> <: exactly at the tolerance
+79588adc1281 1 -> 0: the tests are in the thirds of a part, the error stays in the allowed one
+6e0fe7b652ce true -> false: each cell is tested, also a smooth one: some more colors for a cell
+0528bb2a6480 * -> /: the span of the nodes is another one, more cells are tested
+b3dc685d3f0f + -> -: another combination of the nodes is not near the line, more cells are tested
+1a5f6842d723 - -> +: another combination of the nodes is not near the line, more cells are tested
+b4bea1b885de / -> *: another combination of the nodes is not near the line, more cells are tested
+df0b8e9f4608 && -> ||: a cell is smooth by one of both conditions, each of them limits the error in a part
+903757d1ff6d || -> &&: only the change of the slope is tested less; the distance from the line of four parts limits the error
+659d47cd81fd i == 0 -> false: the node before the first one (for AddressSanitizer)
+ca36168739c9 nodes[size_t(i - 1)], nodes[size_t(i)] -> nodes[size_t(i)], nodes[size_t(i - 1)]: another combination of the nodes is not near the line, more cells are tested
+a9c5a6fd7d6a 1 -> 2: only the change of the slope is tested less; the distance from the line of four parts limits the error
+61f37614a5b9 1 -> 0: only the change of the slope is tested less; the distance from the line of four parts limits the error
+cb37b727e053 0 -> 1: the first tested point has the color of the first node, the others test the part
+ead4644137d5 / -> *: the colors are tested in wrong places, more parts are exact
+3497d11032fa / -> *: the colors are tested in wrong places, more parts are exact
+c45687eb704b * -> /: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+d2a74f2a3118 && -> ||: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+9b6e4fe01086 computeTints(parameters.data(), PART_COUNT * TEST_COUNT, tests, memory) -> true: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+0399ca5e03e4 1 -> 2: the change of the slope marks the same part, when the distance from the line is over the allowed error
+cc889e73e915 % -> *: the value before a node is taken instead of it, more parts are exact
+9ec79d16a0c6 1 -> 2: the item before the first one (for AddressSanitizer)
+2e228f5c2f66 - -> +: another combination of the points is not straight, more parts are exact
+883d2d3d56f6 + -> -: another combination of the points is not straight, more parts are exact
+03885da29eb8 1 -> 2: the part on the left side of a node is marked by its last tested point too
+e1f51d31b638 | -> &: the part on the left side of a node is marked by its last tested point too
+02cb9d09ece1 << -> >>: the part on the left side of a node is marked by its last tested point too
+a17830f8fb07 1.0e-9 -> 2e-09: a constant much larger than the rounding and much smaller than a part
+72bfc0efa5b1 1.0e-9 -> 5e-10: a constant much larger than the rounding and much smaller than a part
+b4c8a2d3d861 1 -> 0: the last part and the one behind it, whose bit is never read
+2a50d2d2a0fa < -> <=: a place exactly at the end of the cell, it is tested in the next one too
+0211d0f1e7b8 0 -> 1: one more point is tested
+6118bff6b449 <= -> <: a place exactly at the end of the cell, it is tested in the next one too
+fbc60ef868c2 it->isJump -> false: a jump is tested as a bend: the color in it is far from the line, so its part is exact too
+a3e9897d20b8 1 -> 2: a jump between two nodes is marked by the other of both places, one in a node is found by the tested points
+f754cc19d425 | -> &: a jump between two nodes is marked by the other of both places, one in a node is found by the tested points
+c50b403aadaa && -> ||: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+b62474371cf3 isApplied -> true: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+05583000be5e 0 -> 1: the first known place of a cell is a node or near to it, the tested points show it
+29714acf2b13 + -> -: another ratio, more parts are exact
+17fcc85b9ed8 isNear(nodes[size_t(part)], nodes[size_t(part + 1)], ratio, bends[size_t(i)]) -> false: the parts with a known bend are exact
+955b31ef3c26 0 -> 1: the loop goes over a row without an exact color
+64a521c6e0b4 < -> <=: one item behind the row (for AddressSanitizer)
+1da09082f5f2 tile.exactCounts[y] > 0 -> true: the loop goes over a row without an exact color
+73b6704ed06a m_domainStart != m_domainEnd -> true: a shading of one color, which is right in both ways
+a9c6707f37c2 0.0 -> 1.0: the length 1 is under the smallest one
+66a469014a65 >= -> >: a position in a table is at least 2
+2f8a6d92aed4 0.0f -> 1.0f: a position in a table is at least 2
+9b6c0a8d5297 1.0 -> 0.9: the range is only larger
+6c2e0d5c462a max -> min: the cells are longer in a stretched space, a part of the colors is exact
+7d8eaa9181bd 1.0 -> 0.9: the length is a tenth of the first radius shorter, only the number of the cells
+5de91db640c0 + -> -: only when both products cancel each other: the exact colors
+93859a881a0f + -> -: the range of the parameters of an object that is not at the top of the page: more exact colors, the picture stays
+327630fb3f96 0.0 -> 1.0: more cells get a table
+49220b577663 0.0 -> 1.0: only for circles whose radii differ by exactly 1: all cells get a table
+9614aadb88cd left -> right: the other half of a diagonal has the same length
+504cb2fc5a10 y -> x: a shorter diagonal: more exact colors at the sides, the picture stays
+4084af56c98d || -> &&: a check of numbers that overflow, the transformation of a shading is finite
+74c60413b324 !std::isfinite(minimum) -> false: a check of numbers that overflow, the transformation of a shading is finite
+4e6496511a5d !std::isfinite(maximum) -> false: a check of numbers that overflow, the transformation of a shading is finite
+f819b2e67d24 0.0 -> 1.0: a check of numbers that overflow, the transformation of a shading is finite
+6282fc03519d 1.0 -> 0.9: a check of numbers that overflow, the transformation of a shading is finite
+2958ff0e4d3e minimum, 0.0 -> 0.0, minimum: the same as long as the number is at most 1; not defined: a limit under the lower one
+cec82ba8cf0f 1.0 -> 1.1: the last cell is limited behind it
+d820b1747290 m_length == 0.0 || area.isEmpty() -> false: a range without a pixel: only more cells
+9e4bd949a011 || -> &&: a range without a pixel: only more cells
+f34eca3f5311 area.isEmpty() -> false: a range without a pixel: only more cells
+cdb5496e3d35 -BLOCK_SIZE, -1 -> -1, -BLOCK_SIZE: a smaller margin: only the colors on the edge of an object are exact
+d5eb4e358302 -1, BLOCK_SIZE -> BLOCK_SIZE, -1: a smaller margin: only the colors on the edge of an object are exact
+96411ce703f7 BLOCK_SIZE, 1 -> 1, BLOCK_SIZE: a smaller margin: only the colors on the edge of an object are exact
+aa3d09947758 1 -> 0: a smaller margin: only the colors on the edge of an object are exact
+867f72d9e3bf left -> right: one limit or one cell more or less, or tables of cells that are not used
+fe474af54568 4 -> 5: one limit or one cell more or less, or tables of cells that are not used
+6c71e160f39f * -> /: one limit or one cell more or less, or tables of cells that are not used
+132ce68959f2 1 -> 2: one limit or one cell more or less, or tables of cells that are not used
+42dbf9713173 - -> +: one limit or one cell more or less, or tables of cells that are not used
+cf19e0e2a585 < -> <=: one limit or one cell more or less, or tables of cells that are not used
+a55ff06fab9d return ALL_PARTS -> (nothing): a cell out of the range, reached only with a wrong range; then ASAN
+09cf70b812b8 isApplied = computeTints(parameters.data(), PART_COUNT * TEST_COUNT, tests, memory) && ...: the function fails only between the nodes: the colors of the tested points are not near the line, so their parts are exact
+2f34b12b6cd4 continue -> (nothing): no color is computed then, but an item before the first one is read (for AddressSanitizer)
+7aa594b20b2c continue -> (nothing): a pixel out of the shape gets a color, which is not seen
+fffdbc204e1d maximum = parameter + std::max(width, 0.0) + std::max(height, 0.0) -> (nothing): more cells get a table
+
+# pdfdecodedimage.cpp
+acaa00affc1a std::isfinite(value) -> true: the numbers of a document are finite
+55a8de0ec5dc 1.0e6 -> 500000.0: another limit of numbers that are far out of each range
+4a0714e0071c >= -> >: the last eight bits are copied by the rest
+64195b6ce73a <= -> <: the last eight bytes are counted by the rest
+e3aeccbbf6a5 > -> >=: exactly at the limit of the reduction
+8e3825ab98c0 0 -> 1: both kernels give the same means
+bea151129896 1e-9 -> 5e-10: another length much smaller than a sample
+b43c14c637c9 1 -> 2: only the counted memory
+12b05ad9a8ab 1 -> 0: only the counted memory
+fac889682db6 m_limited.empty() -> false: more memory than needed
+324567cc2ae3 2 -> 1: less memory than needed, the reserve of the other parts is enough in the tests (for AddressSanitizer)
+2a57103362c4 * -> /: less memory than needed, the reserve of the other parts is enough in the tests (for AddressSanitizer)
+96e11927aa42 isWeighted() -> true: more memory than needed
+e50dc7047576 1 -> 2: more memory than needed
+0d39e79daf60 + -> -: the kernel reads behind the end of the data (for AddressSanitizer)
+39fdc089904d * -> /: less memory than needed, a write behind it (for AddressSanitizer)
+256d05115622 m_bitsPerSample <= 8 -> false: another way to read the same samples, only the speed
+318e48cada8f 8 -> 9: another way to read the same samples, only the speed
+f07b06ba48ef m_bitsPerSample == 1 -> false: another way to read the same samples, only the speed
+5af0ac6fee94 % -> *: another way to read the same samples, only the speed
+d9d7f978b916 == -> !=: another way to read the same samples, only the speed
+c5068bf510d1 16 -> 17: another way to read the same samples, only the speed
+ee16a25d1255 rowOffset + 2 * (first + readSize) <= m_data.size() -> true: the kernel reads behind the end of the data (for AddressSanitizer)
+5914ea35de5d 2 -> 3: another way to read the same samples, only the speed
+155c43a45582 >= -> >: the weights of a row are computed again, with the same result
+f18561409cb0 0 -> 1: the weights of a row are computed again, with the same result
+89550b0af481 0 -> 1: only an image of one column, where the second weight is an empty one: no shortcut
+e0144d9f97df || -> &&: the shortcut for a row of equal weights is not used
+55bb552ebf46 weight == first -> false: the shortcut for a row of equal weights is not used
+46d5df934777 !isEqual && columns.factors != columns.weights -> true: the factors are written once more with the same numbers
+a6b9831421fc ! -> (nothing): both kernels give the same means
+388a57f654dc !x.isNearest -> true: both kernels give the same means
+ae4c5c557e85 stride == 4 -> false: both kernels give the same means
+34084f63cf58 4 -> 3: both kernels give the same means
+433152422bef !data.isValid() -> false: the parser gives no mask without samples; the image has a valid one then
+d7a5d0ba546d 2 -> 3: only a number in the text of an error
+fdf3a83ee348 2 -> 1: only a number in the text of an error
+b38590601eb0 0 -> 1: an image without a color space is refused by the reader of images, so the null pointer is never here
+baf2412e8624 componentCount != spaceComponentCount -> false: another check behind it refuses the image too
+55d8751f74b5 2 -> 3: only a number in the text of an error
+c6c3f7fcbbe3 * -> /: only a number in the text of an error
+2d7b1fc18547 colorKey[i + 1], PDFInteger(0) -> PDFInteger(0), colorKey[i + 1]: only an upper limit over 32 bits
+ca765687c375 1.0 -> 1.1: the reduction 1.1 gives the image itself too
+e645651a6ff3 / -> *: a range behind the last one (for AddressSanitizer)
+5f96bf0e3517 16 -> 17: the number of the bits of a level is not used
+c40296e18456 stepY == BITONAL_STEP -> true: a step of 8 columns has always 8 rows
+0269d775d166 4 -> 3: less memory than needed (for AddressSanitizer)
+c8f87b686067 < -> <=: one more strip without a column
+be9e4a668aff 0 -> 1: only how often the operation control is asked
+5e0bd987c9fc columns.weightRow = row -> (nothing): the weights of a row are computed again, with the same result
+6aba0be97dda columns.maskRow = maskRow -> (nothing): the weights of a row are computed again, with the same result
+09f827232386 throw PDFException(PDFTranslationContext::tr("Invalid size of soft mask.")) -> (nothing): the parser gives no mask without samples; the image has a valid one then
+
+# pdfdecodedimage.h
+c3c1747d020f 0 -> 1: a default value, it is assigned before the first use
+0b8db6a3d667 2e-6 -> 1e-06: another length much smaller than a sample
+88b8f3ee8793 0 -> 1: a default value, it is assigned before the first use
+98c190df3b95 0 -> 1: a default value, it is assigned before the first use
+8289a10f0069 0 -> 1: a default value, it is assigned before the first use
+c4f0496176ff 0 -> 1: a default value, it is assigned before the first use
+a2cf0e90e871 64 -> 65: only how often the operation control is asked
+
+# pdftilerenderer.cpp
+2924c6c16c31 1 -> 2: any negative index is no plane
+ad2681f0635d 0 -> 1: the group 1 is inside of the group 0, so the planes are only cleared once more; without it a read behind the vector (for AddressSanitizer)
+f27b568b43f5 qCeil -> qFloor: the row cut by the top edge belongs to the drawn region, which is cleared anyway
+12217c3ef0c6 + -> -: the list of the mask has the size of the cell, beside it nothing is painted
+aaa7ffd75d6d m_elements.size() == first -> false: nothing is painted without elements, the planes stay as they are
+8d7000f398a9 element.group < 0 -> true: only a shortcut: the box is computed though all is inside of it, where it is 1
+2150faa8754f 0 -> 1: the group 0 is the list itself, no element has it
+a0d1879aa20b element.group < 0 && element.partCount > 0 -> false: only a shortcut: the box is computed though all is inside of it, where it is 1
+4c7a0c9d6d23 m_boxPixels.contains(region.area) || std::all_of(m_elements.cbegin() + qsizetype(first)...: only a shortcut: the box is computed though all is inside of it, where it is 1
+992e4bdf81b0 || -> &&: only a shortcut: the box is computed though all is inside of it, where it is 1
+5913ecd56b39 std::all_of(m_elements.cbegin() + qsizetype(first), m_elements.cend(), isInside) -> false: only a shortcut: the box is computed though all is inside of it, where it is 1
+6198f0bf14e4 y < region.rows && m_isBoxPartial -> false: the pixels are behind the right edge of the picture
+d76bf494dcf6 0 -> 1: the pixels are behind the right edge of the picture
+4eb4051d240d + -> -: a write before the plane (for AddressSanitizer)
+1bb7e9a09ad0 < -> <=: one row behind the region, which is not drawn; behind the last plane (for AddressSanitizer)
+cf6d65239c06 >= -> >: the group 0 is the list itself, no element has it
+99779ce60b80 isClip -> false: more pixels of the clip are computed than needed
+00223835e941 element.isAlphaShape -> false: only a shortcut, the masked element is painted with the mask 0
+9e08e4d3e964 m_outer->m_errors = std::move(m_errors) -> (nothing): the message is made when a clip is missing, which the preparation reports first
+3104a487b101 buffers.isEmpty = planes.isEmpty -> (nothing): the planes are cleared once more before the first element, they were cleared or empty
+2e95b181061a std::fill_n(layer.planes.begin(), PDFRasterComponents::MAXIMUM_PROCESS, nullptr) -> (nothi: a component that the space of the parent does not have
+
+# pdftilerenderer.h
+3cb0b10daf1b !isKept(component) && (constants ? constants[component] == 0.0f : !planes[size_t(compon...: only a shortcut, a component without a color is painted as zero
+
+# pdfrastercolors.cpp
+afe0df9d279d isDirect() -> false: the general way gives the same colors, only slower
+2d7ed0440793 reportRenderErrorOnce(type, message) -> (nothing): nothing calls this function during a conversion, each message goes to the other one
+37de0c0e8273 break -> (nothing): the last case of the switch, nothing follows
+45f8dfd9b2eb color.push_back(input[i]) -> (nothing): the color is only made up to get the messages of the conversion, its number is not used
+
+# pdfrastercolors.h
+dcdbe0ab9ac4 0 -> 1: a default value, assigned before the first use
+
+# pdfrasterpattern.cpp
+8e342e834d4c 1e-6 -> 5e-07: a half of the allowed difference of a place, 1e-6 pixel
+27ea069586ac false -> true: inverted sets it
+0124337204be right -> left: the other sides are not finite then either
+f877daf41b56 std::isfinite(1.0 / area) -> true: a step so small is refused by the number of the cells too
+bd0fccb01f9b / -> *: a step so small is refused by the number of the cells too
+b4dd64a65927 area > 0.0 -> true: 1 / area is not finite for the area 0
+5fe6f162260f width -> height: a cell without a width has nothing in its box
+f4e8a3075807 std::max(std::abs(rounded.x()), std::abs(rounded.y())) < 1.0e6 -> true: steps over a million pixels give no small period by their determinant; a step over 2^31 is not defined in C++ (UBSan)
+74cb67ea6800 < -> <=: another limit of the steps, far over the largest period
+0f1a81877195 1.0e6 -> 500000.0: another limit of the steps, far over the largest period
+4268663523b7 1.0 -> 1.1: the estimate of the number of the cells only limits the difference of a place, which stays far under the tolerance
+4227536c7e7c 1.0 -> 1.1: the estimate of the number of the cells only limits the difference of a place, which stays far under the tolerance
+9e0d509decbb width -> height: the estimate of the number of the cells only limits the difference of a place, which stays far under the tolerance
+ef102860b47e x -> y: the estimate of the number of the cells only limits the difference of a place, which stays far under the tolerance
+c5bc6b29ca82 max -> min: the estimate of the number of the cells only limits the difference of a place: 1e-6 pixel times their number
+5569b7b6366e + -> -: the estimate of the number of the cells only limits the difference of a place: 1e-6 pixel times their number
+e89fb67ba3be + -> -: the rest can be negative, copyRows takes its rest again
+6d3c295f1b6c sides[i], sides[j] -> sides[j], sides[i]: only the sign of the area
+3d3c64a617eb m_column.vector, m_row.vector -> m_row.vector, m_column.vector: only the sign of the area
+4940d8aa69b2 + -> -: the same sides from the other end
+7c23ee2b102d height > 0.0 -> true: both ends of a horizontal side are ends of its neighbors
+0cfc9dd3a063 1.0 -> 1.1: more cells are visited, those without a pixel are left out, or the end belongs to the next side
+2c7573927d78 > -> >=: more cells are visited, those without a pixel are left out, or the end belongs to the next side
+3a78548d035e > -> <=: more cells are visited, those without a pixel are left out, or the end belongs to the next side
+8754e8706c38 height > 0.0 -> true: more cells are visited, those without a pixel are left out, or the end belongs to the next side
+ed3251ace7c3 left > right -> false: a row between the first and the last one always touches the area
+441d7ad020e7 max -> min: the larger pixels of a cell are cut by the area, when it is drawn
+a7345e02bb34 min -> max: the larger pixels of a cell are cut by the area, when it is drawn
+8241480416fa - -> +: the larger pixels of a cell are cut by the area, when it is drawn
+ea8403cf41b6 1 -> 0: one more pixel at the side of a cell, which has the coverage 0
+d936476e97ae 1 -> 0: one more pixel at the side of a cell, which has the coverage 0
+351bfd4ab064 0 -> 1: one unit of the work
+8f5ae7f3cd66 0 -> 1: one unit of the work
+d20016bed3a5 < -> <=: the group 0 is the page, no pattern has it as its cell
+7892ccce14c1 0 -> 1: the page is used only to estimate the number of the cells
+97ba7df6aced qCeil -> qFloor: the free pixel on the right side is only a reserve
+0d96e9e77d7d m_period.width > 0 -> true: without a period all its sizes are 0, nothing is computed
+381ed8fa1641 width -> height: without a period all its sizes are 0, nothing is computed
+e010ce7fb1d2 0 -> 1: one unit of the work
+cc74df1592e8 ! -> (nothing): the shape is computed when the list is not opaque; else it is the alpha, only the memory is another one
+792b6692e0fe width -> height: both sizes of a period are over 0 together
+9976a9695600 > -> >=: another number at the limit of the cells
+2682c6024adf - -> +: another number at the limit of the cells
+7a2eadb083b7 false -> true: there are no cells then, as with the return
+c2413aafc8de false -> true: the shape is computed when the list is not opaque; else it is the alpha, only the memory is another one
+22ac8231381c width -> height: both sizes are over 0 together
+af600d858bd8 0 -> 1: a period of one pixel: the work of its cells is counted, though it is only copied
+9c4133d95e0b m_cells.empty() || drawing.area.isEmpty() -> false: an empty area has no pixels to be added
+3a0130a94738 || -> &&: an empty area has no pixels to be added
+edb769cfae24 > -> >=: exactly at the number, from which the mean number of the cells is used
+43bc7f7d33a6 front -> back: the renderer needs any of the lists
+d67378a12a48 m_isAlphaUsed -> true: the alpha is computed also where it is 1
+9ba4627dbc11 floor -> ceil: the same for a whole number
+d53ef6cc3f79 != -> ==: only how often the operation control is asked
+47130a6ba53a 1.0f -> 1.1f: the sum is over 1 only by the rounding
+1aae610840f3 count = steps -> (nothing): the places are not adjusted to whole pixels, they differ by less than 1e-6 pixel
+2b5a1ca052ba m_column = column -> (nothing): the places are not adjusted to whole pixels, they differ by less than 1e-6 pixel
+23d24a2fb8dd continue -> (nothing): a row between the first and the last one always touches the area
+91b922384ac8 return -> (nothing): the cells for each place are not valid either
+cbf2173f5b73 return -> (nothing): there are no cells then, as with the return
+3a2bca8d7ad9 root.isShapeNeeded = !isMoved -> (nothing): the shape is computed when the list is not opaque; else it is the alpha, only the memory is another one
+e64892f0d2d5 isValid = cell.drawList->isValid() -> (nothing): a list over a limit is empty, the others are painted
+
+# pdfrasterdrawlist.cpp
+d183d4dd146b 29 -> 30: a limit of the coordinates far over the size of a picture
+96444fd25ef1 1 -> 0: a default value, assigned before the first use
+e30122f4f69d 0 -> 1: a default value, assigned before the first use
+a8b8e6c1520b false -> true: a default value, assigned before the first use
+1e8bc49d1010 0 -> 1: a default value, assigned before the first use
+44aa8bd291c2 isStroke -> true: the source gets the backdrop also when it is not needed
+8204d8bae2d7 2 -> 3: any negative number except -1 is a refused mask
+e5a8342651da m_root.groupColors -> true: a cell always has the colors of its group
+c15e9c074409 m_boxClip != 0 -> true: the bounds of the clip 0 are the page
+d161ea296fe8 + -> -: the sum and the difference of finite numbers in the range of a page are both finite
+22c95045201f 1e-6 -> 2e-06: another number much smaller than a pixel
+02e6ba924fd9 m_root.group >= 0 -> true: a negative number is larger than each size
+e71e6541374d > -> >=: exactly at the limit, or another limit of the time
+069effed93ff node.fill.isPainted -> true: without the fill the glyphs are painted one after another, with the same result
+840a98b51332 clipBox -> true: the value of an empty optional (not defined in C++) (for AddressSanitizer)
+f0fcf97ea377 shape.isEmpty() -> false: an empty shape has empty bounds
+c7ca0ac57035 item.fill.type == PDFRasterPaint::Type::Color -> true: the pattern of a stencil is prepared earlier, with the same source
+09bf40315565 1 -> 2: any negative index is none
+a70a906c446f clip == 0 -> false: the image is cut by the page, out of which nothing is drawn
+b33f23e198f5 m_boxClip != 0 -> true: the box of the clip by the other function
+e39fd7d61fc8 strips.size() < 2 -> false: one image as an object of joined ones has the same area and colors
+8392bf7c4128 isPainted(item.strokePaint) -> true: asked only for objects with a stroke
+99dc0266d2ab !error.isEmpty() -> false: only the message of an error is missing
+bd428492ba51 0 -> 1: the group 0 is the page, which is visited already: the same error
+3e2016a7713e front -> back: the components of the last group come to the first one in the loop behind it
+f195f9f93ed5 front -> back: the components of the last group come to the first one in the loop behind it
+b3c509d57e47 group.isBackdropUsed -> true: more memory than needed
+eefc19054eb1 0 -> 1: more memory than needed
+df9822dd6a12 & -> |: more memory than needed
+86f3fac0bda9 0 -> 1: more memory than needed
+ea1982e66fe9 ! -> (nothing): less memory than needed, the reserve of the other parts is enough in the tests; without it a write to a null pointer (for AddressSanitizer)
+fa85f1ec7b90 group.isBackdropUsed -> true: more memory than needed
+c8433c2a8f56 1 -> 2: more memory than needed
+50c566f155d1 return -> (nothing): the error is reported a few steps later
+59761d3dab7a m_list.m_isOpaque = isOpaque(nodes) -> (nothing): a list is not known as opaque, only the speed
+a84b821ccb70 break -> (nothing): the last case of the switch, nothing follows
+4e931e3e0076 break -> (nothing): the last case of the switch, nothing follows
+d5bad9804844 return -> (nothing): the loops behind it have no tile
+
+# pdfrasterdrawlist.h
+d88e12b1cc1b 1.0 -> 1.1: only an estimate for the speed
+20b6f36bd044 false -> true: each source or mask has its own function
+737fdcf5b93f 0 -> 1: each source or mask has its own function
+7e17ac3e4a7b false -> true: each source or mask has its own function
+ccae33800db7 0 -> 1: each source or mask has its own function
+a9a0a5f4e836 - -> (nothing): a default value, set for each painted object
+8a420a8de3dd 1 -> 0: a default value, set for each painted object
+fdb1d08de3cc 1 -> 0: a default value, set for each painted object
+3c187ca7b167 1 -> 0: a default value, set for each painted object
+91fe80fdfdca 0.0 -> 1.0: a default value, assigned with the first image
+9f5977092561 0.0 -> 1.0: a default value, assigned with the first image
+f3597152f4fa 35 -> 36: exactly at the limit, or another limit of the time
+cdffa00274ed !takeBudget(0, memory) -> false: the memory that only makes the drawing faster is not counted in the whole budget
+3bbdfca01f86 0, memory -> memory, 0: the memory that only makes the drawing faster is not counted in the whole budget
+9e696710774d 0 -> 1: a default value, the constructor sets it
+4d72ab979085 0 -> 1: a default value, the constructor sets it
+
+# pdfcolorspaces.cpp
+80a316d2790f > -> >=: 16 bits without the table of the samples: the same numbers by the general formula
+2107f3c2f257 2 -> 3: only a number in the text of an error
+42a5a433c51a || -> &&: only a warning that is not needed, nothing is removed without a matte color
+b5ebbb9a5e17 0.0f -> 1.0f: a default value, assigned before the first use
+0af5e0421aa6 255 -> 254: one step of 8 bits in the black of a CMYK image
+1b336f94ff28 8 -> 7: the shortcut for images with the usual decode is not used
+664f03e72ffd decode[i] != PDFReal(i % 2) -> !(decode[i] != PDFReal(i % 2)): the shortcut for images with the usual decode is not used
+b975a8d5d422 decode[i] != PDFReal(i % 2) -> true: the shortcut for images with the usual decode is not used
+501b383935a6 3 -> 4: only the allocated memory
+e3183641cf0f 3 -> 2: only the allocated memory
+a3715de83729 < -> <=: a write behind the matrix (for AddressSanitizer)
+41dd11e5e764 / -> *: the white is 1 up to the rounding of the matrix
+db4bb8803acf qMin -> qMax: a color with less components is refused before; else a read behind it (for AddressSanitizer)
+e3d9ecea8380 1.0f -> 1.1f: a profile Lab has three components, the fourth range is not used
+cbf133f91928 1.0f -> 0.9f: a profile Lab has three components, the fourth range is not used
+7f9a71b2b41b 128 -> 127: a file of 127 bytes is no profile either
+3dfdcaf616d8 0.0f -> 1.0f: the black point is not used by the conversion
+dc2492aac1f3 0.0f -> 1.0f: the black point is not used by the conversion
+c72e63785300 value, PDFColorComponent(m_maxValue) -> PDFColorComponent(m_maxValue), value: the limits in the other order give the same number
+fca6f494744a imageData.getBitsPerComponent() > MAXIMUM_TABLE_BITS -> !(imageData.getBitsPerComponent() : an Indexed image with or without the table of the samples has the same colors
+d2826cbe3757 imageData.getBitsPerComponent() > MAXIMUM_TABLE_BITS -> false: an Indexed image with or without the table of the samples has the same colors
+7b48c1718e5b > -> <=: an Indexed image with or without the table of the samples has the same colors
+7caed2aa219e m_tintTransform, typedOther->getTintTransform() -> typedOther->getTintTransform(), m_tintT: the comparison is symmetric
+0ba55acce98e decode.reserve(2 * componentCount) -> (nothing): only the allocated memory
+ebcfd12aed2a transformedInputColorsVector.reserve(sourceColors * 3) -> (nothing): only the allocated memory
+44c412061238 break -> (nothing): the last case of the switch, nothing follows
+7e42a6f3d105 return true -> (nothing): the same object has the same parameters
+
+# pdfgraphicskernel_impl.cpp
+a9da4716ea0a 1.0f -> 1.1f: the saturation under which a color is a gray, a tenth more
+b8e02ff5f67f < -> <=: both numbers are the same
+1903681c2eca < -> <=: both numbers are the same
+a503ddf1d6c9 1.0f -> 0.9f: between a gray and a color of two steps of 16 bits, the transition a tenth longer
+0db6f8def9a6 + -> -: only the sign of a zero
+8ec99d2a7823 br, bg -> bg, br: the saturation does not depend on the order of the components
+e3fcd4ee8baa sr, sg -> sg, sr: the saturation does not depend on the order of the components
+f051705e1fa8 sg, sb -> sb, sg: the saturation does not depend on the order of the components
+3a3d37e98e87 min -> max: the subtracted number cancels in the difference from the luminosity, the sum of its weights is 1
+316063caff30 br, bg -> bg, br: the saturation does not depend on the order of the components
+8bf45c38507e sourceRed, sourceGreen -> sourceGreen, sourceRed: the saturation does not depend on the order of the components
+406d23b11e2f sourceGreen, sourceBlue -> sourceBlue, sourceGreen: the saturation does not depend on the order of the components
+c533dc09c7b4 sr, sg -> sg, sr: the saturation does not depend on the order of the components
+41f8f6206dcc min -> max: the subtracted number cancels in the difference from the luminosity, the sum of its weights is 1
+4556f4843a9e bg, bb -> bb, bg: the saturation does not depend on the order of the components
+9cf9ff877c49 dr, dg -> dg, dr: the smallest and the largest difference do not depend on the order
+306a6756a453 dg, db -> db, dg: the smallest and the largest difference do not depend on the order
+10ed0681a5e4 sourceCount == 4 -> false: the general loop gives the same values
+4e28e87cf2e7 4 -> 3: the general loop gives the same values
+ba3e6a9947ce targetCount == 3 -> false: the general loop gives the same values
+a36588c7cd57 < -> <=: one more block without a pixel
+f50ff6a96559 return -> (nothing): the general loop gives the same values
+
+# pdfgraphicskernel.cpp
+66f0ac238fb0 4 -> 5: one more item, which is not used
+471110574338 static_cast<unsigned int>(values[0]) >= leaf -> true: every processor of the tests has the asked leaf
+66b9a9eb734b 0 -> 1: only a processor or a system without the asked leaf
+eb30e5aa304d 2 -> 3: read from the present processor; the levels are tested with made processors, the reading cannot be compared with anything else
+a71f321ebf79 27 -> 26: the bits differ only in a system that does not save the registers; the made processors have both
+772531912c4f << -> >>: a shift by zero bits in both directions
+9987d2031394 return -> (nothing): only a processor or a system without the asked leaf
+554732763e0b std::abort() -> (nothing): a check of the program itself: the table is found before
+
+# pdfgraphicskernelmemory.cpp
+a11b7ae0bad5 pixelSize < 4 -> true: 64 / 4 is 16 too, and no row has larger pixels
+a979350dfb0b > -> >=: exactly at the limit, which is more than a memory has
+257dfbe9c369 0 -> 1: assigned again behind the allocation
+f33bdddc8f83 count, sizeof(float) -> sizeof(float), count: the product is the same, and a count that would not fit is refused in both orders
+164a3a58e465 count, sizeof(int) -> sizeof(int), count: the product is the same, and a count that would not fit is refused in both orders
+3d7f162547d6 < -> <=: the same mark is set again

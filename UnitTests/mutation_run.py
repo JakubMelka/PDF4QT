@@ -108,12 +108,12 @@ TESTS = {
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterImage,UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterSink,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
     'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
     'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
-    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage',
+    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterPattern:randomPages',
     'pdfimage': 'UnitTestsImageOptimizer,UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
     'pdfrastersoftmask': 'UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages',
     'pdfrasterpattern': 'UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
@@ -398,7 +398,8 @@ class Source:
         self.path = path
         self.text = text
         if text is None:
-            with open(path, encoding='utf-8', newline='') as file:
+            # Without the mark at the beginning, which must not be behind the declarations of a changed source
+            with open(path, encoding='utf-8-sig', newline='') as file:
                 self.text = file.read()
         self.newline = '\r\n' if '\r\n' in self.text else '\n'
         self.text = self.text.replace('\r\n', '\n')

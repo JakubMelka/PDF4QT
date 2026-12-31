@@ -1456,6 +1456,20 @@ void RasterColorTest::equalProfiles()
             QVERIFY2(spaces[i]->equals(spaces[j].data()) == isEqual, qPrintable(QString("%1 and %2").arg(i).arg(j)));
         }
     }
+
+    // The alternate space is not used with a valid profile of gray or CMYK either
+    RasterTestPage otherPage;
+    const QByteArray inks = otherPage.createDeviceN({ "Orange", "Green", "Violet", "Black" }, { { 0, 0.5, 1, 0 }, { 1, 0, 1, 0 }, { 1, 1, 0, 0 }, { 0, 0, 0, 1 } });
+    std::vector<std::pair<QByteArray, QByteArray>> pairs;
+    for (const auto& [count, profile, alternate] : { std::tuple(QByteArray("1"), RasterTestProfiles::createGray(1.0), QByteArray("[/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 3 >>]")), std::tuple(QByteArray("4"), RasterTestProfiles::createCmyk(), inks) })
+    {
+        pairs.emplace_back("[/ICCBased " + otherPage.addStream("/N " + count, profile) + "]", "[/ICCBased " + otherPage.addStream("/N " + count + " /Alternate " + alternate, profile) + "]");
+    }
+    const pdf::PDFDocument otherDocument = otherPage.build();
+    for (const auto& [first, second] : pairs)
+    {
+        QVERIFY2(parseSpace(first, otherDocument)->equals(parseSpace(second, otherDocument).data()), first.constData());
+    }
 }
 
 void RasterColorTest::equalSpaces()
@@ -1537,6 +1551,8 @@ void RasterColorTest::equalSpaces()
             add("refused profile", "[/ICCBased " + page.addStream("/N 3 /Alternate /DeviceRGB", profile) + "]");
             add("alternate space of a refused profile", "[/ICCBased " + page.addStream("/N 3 /Alternate [/CalRGB << /WhitePoint [0.9505 1 1.089] >>]", profile) + "]");
         }
+        add("refused profile of CMYK", "[/ICCBased " + page.addStream("/N 4 /Alternate /DeviceCMYK", RasterTestProfiles::createRgb(1.0)) + "]");
+        add("alternate space of a refused profile of CMYK", "[/ICCBased " + page.addStream("/N 4 /Alternate " + page.createDeviceN({ "Orange", "Green", "Violet", "Black" }, { { 0, 0.5, 1, 0 }, { 1, 0, 1, 0 }, { 1, 1, 0, 0 }, { 0, 0, 0, 1 } }), RasterTestProfiles::createRgb(1.0)) + "]");
     }
 
     // The attributes have no effect on the colors (Table 71)

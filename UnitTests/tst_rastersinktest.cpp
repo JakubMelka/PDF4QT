@@ -451,6 +451,27 @@ void RasterSinkTest::shapeOfVisibleBox()
             }
         }
     }
+
+    // The operator sh has no shape of its own, it paints whole rows
+    const RasterTestTree areaTree = createTree(QSize(100, 60), { Node::fill(QRectF(0, 0, 100, 60), RasterSourceColor::cmyk(0.1, 0.2, 0.3, 0.4)).withSource(false, false) });
+    settings = areaTree.createSettings();
+    settings.isPageShapeUsed = true;
+    pdf::PDFRasterScene areaScene = areaTree.createScene();
+    areaScene.pageBox = scene.pageBox;
+    areaScene.items.front().type = pdf::PDFRasterItem::Type::Shading;
+    const pdf::PDFRasterDrawList areaList(areaScene, settings);
+    QCOMPARE(areaList.getElementCount(), 1);
+    InkSink areaSink(areaList, RasterTestTree::createSpace(Model::CMYK));
+    pdf::PDFTileRenderer(areaList, areaSink).draw(QRect(0, 0, 100, 60));
+    for (int y = 0; y < 60; ++y)
+    {
+        for (int x = 0; x < 100; ++x)
+        {
+            const double expected = QRect(21, 13, 50, 30).contains(x, y) ? 1.0 : 0.0;
+            QCOMPARE(areaSink.getValue(InkSink::ALPHA, QPoint(x, y)), expected);
+            QCOMPARE(areaSink.getValue(InkSink::SHAPE, QPoint(x, y)), expected);
+        }
+    }
 }
 
 void RasterSinkTest::intentOfPage()

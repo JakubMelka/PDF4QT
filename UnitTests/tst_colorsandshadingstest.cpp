@@ -1894,6 +1894,25 @@ void ColorsAndShadingsTest::imageOfManyBits()
         const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image }), points, 0.005);
         QVERIFY2(difference.isEmpty(), (QByteArray::number(bits) + decode + ": " + difference).constData());
     }
+
+    // Each row has its own samples, the first one is at the top
+    for (const int bits : { 4, 16, 24 })
+    {
+        QByteArray samples;
+        for (const int row : { 0, 1, 2, 3 })
+        {
+            samples += QByteArray(2 * bits / 8, char(0x11 * (2 + 4 * row)));
+        }
+        const QByteArray image = Helper::createImage(2, 4, "/ColorSpace /DeviceGray /BitsPerComponent " + QByteArray::number(bits), samples);
+        std::vector<Helper::Point> points;
+        for (const int row : { 0, 1, 2, 3 })
+        {
+            const double gray = (2 + 4 * row) / 15.0;
+            points.push_back({ 50.5, 175.5 - 50.0 * row, { gray, gray, gray } });
+        }
+        const QByteArray difference = Helper::compare(Helper::createDocument("/XObject << /I 5 0 R >>", "200 0 0 200 0 0 cm /I Do", { image }), points, 0.005);
+        QVERIFY2(difference.isEmpty(), (QByteArray::number(bits) + ": " + difference).constData());
+    }
 }
 
 void ColorsAndShadingsTest::imageRefused()

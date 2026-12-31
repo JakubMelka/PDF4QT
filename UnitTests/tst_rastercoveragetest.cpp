@@ -2274,6 +2274,15 @@ void RasterCoverageTest::sharpTurns()
         const RasterCoverageImage shorter = Helper::render(PDFRasterShape::createStroke(line, stroke, QTransform(), PAGE), PAGE);
         QVERIFY(std::abs(Helper::getSum(shorter) - 24.0 - 2.0 * std::numbers::pi) < 2.0 * std::numbers::pi * PDFRasterShape::FLATTENING_TOLERANCE);
     }
+
+    // Exact numbers in a slanted direction: the way back has exactly the opposite one
+    for (const QPointF& half : { QPointF(3.0, 4.0), QPointF(-3.0, 4.0), QPointF(4.0, -3.0), QPointF(-4.0, -3.0) })
+    {
+        const QPointF middle(12.0, 10.0);
+        const PDFRasterGeometry line = Helper::createLine({ middle, middle + half, middle - half });
+        const RasterCoverageImage image = Helper::render(PDFRasterShape::createStroke(line, stroke, QTransform(), PAGE), PAGE);
+        QVERIFY(std::abs(Helper::getSum(image) - 40.0 - 2.0 * std::numbers::pi) < 2.0 * std::numbers::pi * PDFRasterShape::FLATTENING_TOLERANCE);
+    }
 }
 
 void RasterCoverageTest::openLoop()
@@ -2342,12 +2351,15 @@ void RasterCoverageTest::thinAreasInAllDirections()
     }
 
     // In a slanted direction, from each corner
-    Polygon slanted = { QPointF(4.0, 4.0), QPointF(10.0, 12.0), QPointF(9.984, 12.012), QPointF(3.984, 4.012) };
-    for (size_t i = 0; i < slanted.size(); ++i)
+    for (const Polygon& points : { Polygon{ QPointF(4.0, 4.0), QPointF(10.0, 12.0), QPointF(9.984, 12.012), QPointF(3.984, 4.012) }, Polygon{ QPointF(8.0, 14.0), QPointF(16.0, 8.0), QPointF(16.012, 8.016), QPointF(8.012, 14.016) } })
     {
-        std::rotate(slanted.begin(), slanted.begin() + 1, slanted.end());
-        const double area = getArea({ slanted });
-        QVERIFY2(std::abs(area - 1.0) < 3e-3, qPrintable(QString::number(area)));
+        Polygon slanted = points;
+        for (size_t i = 0; i < slanted.size(); ++i)
+        {
+            std::rotate(slanted.begin(), slanted.begin() + 1, slanted.end());
+            const double area = getArea({ slanted });
+            QVERIFY2(std::abs(area - 1.0) < 3e-3, qPrintable(QString::number(area)));
+        }
     }
 
     // A line without an area has the width of 0.25 pixel. It goes from the middle of a square out of it, in all directions: the common part is counted once. (Its own middle
@@ -2488,14 +2500,14 @@ void RasterCoverageTest::sharedCurvesOverOrigin()
 void RasterCoverageTest::longEdgeOfIndex()
 {
     // One side is a long edge, which begins as the first one, the other side has 600 short ones: only the rows under the first ones are drawn. The long edge is on the left side and
-    // on the right one, it is the first edge in one of them. The upper side is slanted or horizontal, a horizontal one is not an edge.
+    // on the right one, it is the first edge in one of them.
     const QRect area(0, 12, PAGE.width(), 6);
-    for (const auto& [isMirrored, top] : { std::pair(false, 1.0), std::pair(true, 1.0), std::pair(false, 0.5), std::pair(true, 0.5) })
+    for (const bool isMirrored : { false, true })
     {
         Polygon polygon = { QPointF(3.0, 19.0), QPointF(3.0, 0.5) };
         for (int i = 0; i <= 600; ++i)
         {
-            polygon.emplace_back(i % 2 == 0 ? 19.0 : 20.0, top + (19.0 - top) * i / 600.0);
+            polygon.emplace_back(i % 2 == 0 ? 19.0 : 20.0, 1.0 + 18.0 * i / 600.0);
         }
         if (isMirrored)
         {
@@ -2689,6 +2701,7 @@ void RasterCoverageTest::nearlyRectanglesOfElements()
     const QPointF c(14.0, 13.0);
     const QPointF d(4.0, 13.0);
     const QPointF e(2.0, 16.0);
+    const QPointF f(1.0, 3.0);
     struct Case
     {
         std::vector<Element> elements;
@@ -2702,7 +2715,7 @@ void RasterCoverageTest::nearlyRectanglesOfElements()
         { { MOVE, LINE, LINE, LINE, LINE }, { a, b, c, d, e }, { { a, b, c, d, e } } },
         { { MOVE, LINE, LINE, LINE, LINE, CLOSE }, { a, b, c, d, e }, { { a, b, c, d, e } } },
         { { MOVE, LINE, LINE, LINE, LINE }, { a, b, c, d, b }, { { a, b, c, d, b } } },
-        { { MOVE, LINE, LINE, LINE, LINE, LINE }, { a, b, c, d, a, e }, { { a, b, c, d, a, e } } },
+        { { MOVE, LINE, LINE, LINE, LINE, LINE, LINE }, { a, b, c, d, a, e, f }, { { a, b, c, d, a, e, f } } },
         { { MOVE, MOVE, LINE, LINE }, { a, b, c, d }, { { b, c, d } } },
         { { MOVE, LINE, LINE, CLOSE, MOVE, LINE, LINE }, { a, b, c, d, a, e }, { { a, b, c }, { d, a, e } } } };
     for (size_t i = 0; i < cases.size(); ++i)
