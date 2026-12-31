@@ -119,8 +119,8 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 Start an [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) and install the 64-bit Windows build tools and libraries.
 
 ```bash
-pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja} \
-  mingw-w64-ucrt-x86_64-qt6-{base,tools,svg,speech,translations} \
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja,python} \
+  mingw-w64-ucrt-x86_64-qt6-{base,tools,svg,imageformats,speech,translations} \
   mingw-w64-ucrt-x86_64-{openssl,zlib,freetype,openjpeg2,libjpeg-turbo,libpng,lcms2,clipper2,sqlite3}
 ```
 
@@ -145,6 +145,31 @@ Run `build-ucrt64/bin/PDF4QT.exe` in this shell to load the matching runtime DLL
 OCR requires a UCRT64 build of Tesseract and Leptonica. The scanner backend requires WIA 2.0 transfer interfaces
 and WRL. Set `PDF4QT_SCANNER_REQUIRED=ON` to reject a build without scanner support.
 
+#### Packaging the Windows runtime
+
+Use Python 3.9 or newer. The packaging targets use the Qt6 installation selected by CMake.
+Run the following in the same UCRT64 shell after configuring a Release build.
+
+```bash
+cmake --build build-ucrt64 --target test-deploy
+cmake --build build-ucrt64 --target release-zip
+cmake --build build-ucrt64 --target verify-deploy
+```
+
+The `deploy` target stages `PDF4QT.exe`, `PdfTool.exe`, their libraries, translations, notices and enabled OCR
+data in `build-ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
+adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
+and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
+It also includes the OpenSSL legacy provider needed to read older PKCS#12 files.
+
+On Windows, deployment runs `PDF4QT.exe --version` and a temporary Qt probe with the development directories
+removed from the search path. The probe checks the Windows platform, TLS, JPEG and SVG plugins without
+a network request. The deployment replaces a previously generated bundle only after validation.
+`verify-deploy` rechecks the file hashes and imports recorded in `deployment-manifest.json`.
+`release-zip` runs deployment and writes `PDF4QT-<version>-UCRT64.zip` in the build directory.
+Extract the whole ZIP together. To include the runtime in a normal CMake installation, set
+`-DPDF4QT_INSTALL_DEPENDENCIES=ON`, build the default target, then run `cmake --install`.
+
 #### Cross-compiling from Linux
 
 Install a UCRT-targeting `x86_64-w64-mingw32` GCC toolchain including `windres`. Extract the Windows dependency
@@ -161,7 +186,9 @@ cmake --build build-cross-ucrt64 --target Pdf4QtApp PdfTool
 
 The toolchain looks up programs on the host and libraries, headers and package configurations in the target prefix.
 Configuration checks the compiler's UCRT and x86-64 target macros before looking for Qt. Run the resulting binaries
-and tests on Windows with the corresponding UCRT64 runtime dependencies.
+and tests on Windows with the corresponding UCRT64 runtime dependencies. The cross-build `release-zip`
+target collects the Windows plugins and audits PE imports using the extracted target prefix. It skips
+`windeployqt` and records the Windows startup check as skipped in the deployment manifest.
 
 ### Compiling with vcpkg
 
