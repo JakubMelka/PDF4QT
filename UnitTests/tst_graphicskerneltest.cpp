@@ -830,6 +830,35 @@ std::vector<TestKernel> GraphicsKernelTest::createKernels()
             }
             return d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(innerCount + 1) + d.mask[3][i] * getPixel(innerCount + 2);
         });
+    kernels.push_back({ "reducePixels", [](const Table& t, Data& d)
+        {
+            // Three or four components, the pixels begin in the first row of the image
+            std::array<float*, Data::MAXIMUM_COMPONENTS> targets = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.end(), targets.begin(), [](const TestTarget<float>& target) { return target.data(); });
+            t.reducePixels(targets.data(), 3 + d.componentCount % 2, d.image.data(), d.column.data(), d.row.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.mask[3].data(), d.count);
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            const int stride = 3 + d.componentCount % 2;
+            for (int k = 0; k < stride; ++k)
+            {
+                const auto getPixel = [&d, i, k, stride](int j) { return double(d.image[d.column[i] + k + j * stride]); };
+                double sum = 0.0;
+                for (int j = 1; j <= d.row[i]; ++j)
+                {
+                    sum += getPixel(j);
+                }
+                result[size_t(k)] = d.mask[0][i] * getPixel(0) + d.mask[1][i] * sum + d.mask[2][i] * getPixel(d.row[i] + 1) + d.mask[3][i] * getPixel(d.row[i] + 2);
+            }
+            return result;
+        },
+        [](const Data& d, int i) -> Result
+        {
+            Result result = { };
+            std::transform(d.targetComponents.begin(), d.targetComponents.begin() + 3 + d.componentCount % 2, result.begin(), [i](const TestTarget<float>& target) { return target[i]; });
+            return result;
+        } });
     add("mixColumns", [](const Table& t, Data& d) { t.mixColumns(d.target[0].data(), d.image.data(), Data::STRIDE, d.index.data(), d.mask[0].data(), d.mask[1].data(), d.mask[2].data(), d.count); },
         [](const Data& d, int i)
         {

@@ -32,9 +32,11 @@
 #include <QTransform>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace pdf
 {
@@ -132,6 +134,75 @@ private:
     Axis m_x;       ///< Columns of the image
     Axis m_y;       ///< Rows of the image
     PDFDecodedImagePlanePointer m_plane;
+};
+
+/// Conversion of the colors of images. An image of a space with one component (a profile of gray, CalGray, a Separation) has after its reduction only the
+/// 65,536 values of PDFDecodedImagePlane::finishRow, and the color management needs a hundred times more time for a color than the rest of the drawing for a
+/// pixel. So the tints of each value are computed only once, when a pixel needs them, and kept for all the tiles, threads and images with the same
+/// conversion. They are the same numbers as without it. It is prepared by one thread before the drawing.
+class PDF4QTLIBCORESHARED_EXPORT PDFRasterImageColors
+{
+public:
+    /// \param space Space of the samples
+    /// \param group Group with the image
+    /// \param mode Conversion of the image
+    /// \param offset The color of a value is offset + value * factor. Used only for a space with one component.
+    /// \param factor Factor
+    explicit PDFRasterImageColors(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
+
+    /// Are two spaces the same, with all their colors? PDFAbstractColorSpace::equals does not compare the functions of the tints.
+    static bool isSameSpace(const PDFAbstractColorSpace* first, const PDFAbstractColorSpace* second);
+
+    /// The common object of the equal conversions
+    static std::shared_ptr<PDFRasterImageColors> create(PDFRasterPreparation& preparation, const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
+
+    /// Has it the same results as this one?
+    bool isEqual(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor) const;
+
+    const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
+
+    /// Pixels to be drawn by the conversion
+    void addPixels(qint64 count) { m_pixelCount += count; }
+
+    /// Creates the table for the tints, if it is useful for the pixels added until now and if there is memory for it
+    void createTable(PDFRasterPreparation& preparation);
+
+    bool hasTable() const { return m_table != nullptr; }
+
+    /// Converts values by the table
+    /// \param values Numbers i / 65535 as PDFDecodedImagePlane::finishRow gives them, before the offset and the factor
+    /// \param planes As in PDFRasterObjectColorConversion::convert
+    /// \param count Number of the values, a multiple of 16
+    /// \param memory Memory with at least getMemorySize free bytes
+    void convert(const float* values, float* const* planes, int count, PDFGraphicsKernelMemory& memory) const;
+
+    /// Working memory of \p convert, or of the conversion without the table
+    qint64 getMemorySize(int count) const;
+
+private:
+    static constexpr int VALUE_COUNT = 65536;
+
+    /// Fewer pixels are faster without the table, which has to be cleared. They are those of four tiles.
+    static constexpr qint64 MINIMUM_PIXEL_COUNT = 65536;
+
+    /// Can be the tints kept?
+    bool isPossible() const { return m_conversion.getSourceCount() == 1 && m_conversion.isPainted() && !m_conversion.isDirect(); }
+
+    /// Computes the tints of the values
+    void computeValues(const int* values, int count, PDFGraphicsKernelMemory& memory) const;
+
+    PDFColorSpacePointer m_space;
+    PDFRasterGroupColorsPointer m_group;
+    PDFRasterConversionMode m_mode;
+    PDFRasterObjectColorConversion m_conversion;
+    float m_offset = 0.0f;
+    float m_factor = 1.0f;
+    qint64 m_pixelCount = 0;
+    std::vector<int> m_planes;                  ///< The painted planes
+
+    /// The bits of the tints of each value for all the planes, increased by one; 0 = not computed yet. The first plane is written as the last one. More threads
+    /// can compute the same value at once, they write the same numbers.
+    std::unique_ptr<std::atomic<quint32>[]> m_table;
 };
 
 /// Images beside each other, for example the strips of a scan, painted one after another. Areas thinner than a pixel cannot be painted one by one:

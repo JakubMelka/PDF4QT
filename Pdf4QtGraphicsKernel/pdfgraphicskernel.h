@@ -317,7 +317,11 @@ struct PDFGraphicsKernelTable
     /// target[i] = first[i] * s[0] + inner[i] * (s[1] + ... + s[n]) + beforeLast[i] * s[n + 1] + last[i] * s[n + 2].
     void (*reduceColumns)(float* target, const float* source, int stride, const int* index, const int* innerCount, const float* first, const float* inner, const float* beforeLast, const float* last, int count);
 
-    /// The same without the inner pixels: target[i] = first[i] * s[0] + beforeLast[i] * s[1] + last[i] * s[2]
+    /// The same for all the components at once: targets[k][i] is target[i] of reduceColumns for source + k and the stride componentCount, which is 3 or 4. The
+    /// sums of the components do not wait for each other, so it takes about a half of the time.
+    void (*reducePixels)(float* const* targets, int componentCount, const float* source, const int* index, const int* innerCount, const float* first, const float* inner, const float* beforeLast, const float* last, int count);
+
+    /// reduceColumns without the inner pixels: target[i] = first[i] * s[0] + beforeLast[i] * s[1] + last[i] * s[2]
     void (*mixColumns)(float* target, const float* source, int stride, const int* index, const float* first, const float* beforeLast, const float* last, int count);
 
     // ---------------------------------------------------------------------------------------------
