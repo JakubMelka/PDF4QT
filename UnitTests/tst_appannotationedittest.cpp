@@ -1407,7 +1407,7 @@ void AppAnnotationEditTest::contextMenuSingle()
 
     // A right click on the selection: the engine request, the menu 1019:18817
     bool ok = false;
-    const QPoint position = pdftest::AppDocumentFixture::pageToWidget(tab->getView(), 0, QPointF(40, 122), &ok);
+    pdftest::AppDocumentFixture::pageToWidget(tab->getView(), 0, QPointF(40, 122), &ok);
     QVERIFY(ok);
     QVERIFY(pdftest::AppDocumentFixture::clickPage(tab->getView(), 0, QPointF(40, 122), Qt::NoModifier, Qt::RightButton));
     fixture.settle();

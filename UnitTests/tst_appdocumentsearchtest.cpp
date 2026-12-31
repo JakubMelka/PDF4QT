@@ -2338,7 +2338,6 @@ void AppDocumentSearchTest::trustDialogLifetime()
 
     // The window goes while a dialog is open
     QVERIFY(!panel->getCards().empty());
-    card = panel->getCards().front();
     pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
     fixture.settle();
 }
