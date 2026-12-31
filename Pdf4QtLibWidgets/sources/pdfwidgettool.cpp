@@ -1470,10 +1470,24 @@ void PDFScreenshotTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRecta
     PDFWidgetSnapshot snapshot = getProxy()->getSnapshot();
     if (const PDFWidgetSnapshot::SnapshotItem* pageSnapshot = snapshot.getPageSnapshot(pageIndex))
     {
+        // The canvas can show a reduced JPEG during compilation. Never
+        // copy a temporary preview or a pending white page to the clipboard.
+        if (!pageSnapshot->compiledPage || !pageSnapshot->compiledPage->isValid())
+        {
+            Q_EMIT messageDisplayRequest(tr("The page is still rendering. Select the area again when it is ready."), 5000);
+            return;
+        }
+
         QRect selectedRectangle = pageSnapshot->pageToDeviceMatrix.mapRect(pageRectangle).toRect();
         if (selectedRectangle.isValid())
         {
             QImage image(selectedRectangle.size(), QImage::Format_RGB888);
+            if (image.isNull())
+            {
+                Q_EMIT messageDisplayRequest(tr("Could not allocate the selected image."), 5000);
+                return;
+            }
+            image.fill(Qt::white);
 
             {
                 QPainter painter(&image);
