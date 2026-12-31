@@ -1297,10 +1297,13 @@ void PDFDocumentSanitizer::sanitize()
             break;
         }
 
-        const auto phase = m_progress ? m_phaseOfStep.find(int(step)) : m_phaseOfStep.cend();
-        if (phase != m_phaseOfStep.cend())
+        if (m_progress)
         {
-            m_progress->beginPhase(phase->second);
+            const auto phase = m_phaseOfStep.find(int(step));
+            if (phase != m_phaseOfStep.cend())
+            {
+                m_progress->beginPhase(phase->second);
+            }
         }
 
         switch (step)
