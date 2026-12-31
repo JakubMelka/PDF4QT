@@ -1803,6 +1803,9 @@ e83f31ecf400 clip != 0 -> true: the intersection with no clip changes nothing
 9d2879d54384 1.0 -> 1.1: the opacity is limited to 1
 
 # pdfimage.cpp
+7f047dc46d12 <= -> >: a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
+a10dd30b0456 precision <= TABLE_PRECISION -> !(precision <= TABLE_PRECISION): a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
+d58606ab37be precision <= TABLE_PRECISION -> true: a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
 b84f6df72749 <= -> <: the table only saves the time of the computation
 f87efb3f96fa precision <= TABLE_PRECISION -> false: the table only saves the time of the computation
 4e8523a22c73 1 -> 2: the first number is 0 as in a new table; the size of a table is larger by one, or the last number is computed

@@ -30,6 +30,7 @@
 #include "rastercoveragetesthelper.h"
 
 #include <array>
+#include <iterator>
 #include <numbers>
 
 /// Definition of a stroke in the user space: the union of the rectangles of the segments, of the joins and of the caps (ISO 32000-2, 8.4.3)
@@ -162,11 +163,11 @@ struct RasterCurveStrokeReference
         const double t = 0.5 * (start + end);
         const double s = 1.0 - t;
         const QPointF derivative = (points[1] - points[0]) * (s * s) + (points[2] - points[1]) * (2.0 * s * t) + (points[3] - points[2]) * (t * t);
-        const bool isEven = std::abs(cross(startDirection + endDirection, derivative)) < 0.002 * 2.0 * std::hypot(derivative.x(), derivative.y());
+        const bool isEven = std::abs(cross(startDirection + endDirection, derivative)) < 0.0005 * 2.0 * std::hypot(derivative.x(), derivative.y());
         const bool isNear = isEven && QPointF::dotProduct(startDirection, endDirection) > std::cos(0.03) && end - start < 0.05;
-        if (!isNear && end - start > 1e-9)
+        if (!isNear && end - start > 1e-12)
         {
-            if (std::hypot(derivative.x(), derivative.y()) > 1e-9)
+            if (std::hypot(derivative.x(), derivative.y()) > 1e-12)
             {
                 addSamples(samples, points, start, t, getUnit(derivative));
                 addSamples(samples, points, t, end, endDirection);
@@ -397,11 +398,14 @@ private slots:
     void endsOfCurves();
     void tightCurves_data();
     void tightCurves();
+    void randomTightCurves_data();
     void randomTightCurves();
+    void manyTightCurves();
     void capsOfWidenedPen();
     void joinsOfCurves_data();
     void joinsOfCurves();
     void miterLimitOfCurves();
+    void miterAtLimit();
     void dashesOfCurves_data();
     void dashesOfCurves();
     void shortDashOfTightCurve();
@@ -458,6 +462,13 @@ private:
     static PDFRasterStroke createPen(double width, Qt::PenCapStyle cap = Qt::FlatCap, const std::vector<PDFReal>& dash = { }, double phase = 0.0);
 
     using CurvePoints = std::array<QPointF, 4>;
+
+    /// The picture of the polygons of the reference. It is computed four times larger: with many edges in a pixel the area is not exact.
+    static RasterCoverageImage renderReference(const RasterCurveStrokeReference& reference, const QTransform& matrix);
+
+    /// A random curve in the middle of the page
+    /// \param kind Any one, with a cusp, nearly with a cusp, with legs of very different lengths
+    static CurvePoints createTightCurve(int kind, std::mt19937& generator);
 
     /// Curves one after another: the first point, then three points of each curve, or one point of a line in a list of one point
     static PDFRasterGeometry createCurves(const QPointF& start, const std::vector<std::vector<QPointF>>& curves, bool isClosed = false);
@@ -878,7 +889,7 @@ void RasterCoverageTest::compareStroke(const PDFRasterGeometry& geometry, const 
                                        const QTransform& referenceMatrix, double tolerance)
 {
     const RasterCoverageImage image = Helper::render(PDFRasterShape::createStroke(geometry, stroke, matrix, PAGE), PAGE);
-    const RasterCoverageImage expected = Helper::render(PDFRasterShape::createFill(Helper::createGeometry(reference.polygons), referenceMatrix, PAGE, false), PAGE);
+    const RasterCoverageImage expected = renderReference(reference, referenceMatrix);
     QVERIFY(Helper::getSum(expected) > 0.0);
     double error = 0.0;
     QPoint pixel;
@@ -1015,6 +1026,11 @@ void RasterCoverageTest::tightCurves_data()
     QTest::newRow("cusp at another parameter") << CurvePoints{ getCuspPoint(0, 0, 0), getCuspPoint(0, 0, 1), getCuspPoint(0, 1, 1), getCuspPoint(1, 1, 1) } << 6.0 << QTransform();
     QTest::newRow("cusp, thin pen") << cusp << 1.5 << QTransform();
     QTest::newRow("cusp, skewed") << cusp << 7.0 << skewed;
+
+    // A cusp whose points are rounded far from the origin: the legs of its pieces are only the rounding there
+    CurvePoints farCusp = { QPointF(11.79860374954831, 8.1835821235840402), QPointF(8.9318359944412737, 9.8889075249690297), QPointF(10.626062788436002, 8.8283516361279109), QPointF(9.6252305448812248, 9.4873311784933527) };
+    std::for_each(farCusp.begin(), farCusp.end(), [](QPointF& point) { point.rx() += 600.0; });
+    QTest::newRow("cusp far from the origin") << farCusp << 10.243295066258659 << QTransform::fromTranslate(-600.0, 0.0) * skewed;
     QTest::newRow("small cusp") << CurvePoints{ QPointF(11.0, 11.0), QPointF(13.0, 9.0), QPointF(11.0, 9.0), QPointF(13.0, 11.0) } << 12.0 << QTransform();
     QTest::newRow("near a cusp") << CurvePoints{ QPointF(6.0, 14.0), QPointF(17.8, 5.0), QPointF(6.2, 5.0), QPointF(18.0, 14.0) } << 7.0 << QTransform();
     const CurvePoints loop = { QPointF(6.0, 14.0), QPointF(24.0, 3.0), QPointF(0.0, 3.0), QPointF(18.0, 14.0) };
@@ -1061,33 +1077,131 @@ void RasterCoverageTest::tightCurves()
     QVERIFY2(error < 1.5 / SAMPLES + CURVE_ERROR, qPrintable(QString::number(error)));
 }
 
+void RasterCoverageTest::randomTightCurves_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::newRow("any") << 0;
+    QTest::newRow("cusps") << 1;
+    QTest::newRow("nearly cusps") << 2;
+    QTest::newRow("sharp bends") << 3;
+}
+
+RasterCoverageImage RasterCoverageTest::renderReference(const RasterCurveStrokeReference& reference, const QTransform& matrix)
+{
+    constexpr int SCALE = 4;
+    const QRect page(PAGE.topLeft() * SCALE, PAGE.size() * SCALE);
+    const RasterCoverageImage image = Helper::render(PDFRasterShape::createFill(Helper::createGeometry(reference.polygons), matrix * QTransform::fromScale(SCALE, SCALE), page, false), page);
+    RasterCoverageImage result = Helper::render(PDFRasterShape(), PAGE);
+    for (int y = PAGE.top(); y <= PAGE.bottom(); ++y)
+    {
+        for (int x = PAGE.left(); x <= PAGE.right(); ++x)
+        {
+            double sum = 0.0;
+            for (int i = 0; i < SCALE * SCALE; ++i)
+            {
+                sum += image.get(SCALE * x + i % SCALE, SCALE * y + i / SCALE);
+            }
+            result.values[size_t(y - PAGE.top()) * size_t(PAGE.width()) + size_t(x - PAGE.left())] = float(sum / (SCALE * SCALE));
+        }
+    }
+    return result;
+}
+
+RasterCoverageTest::CurvePoints RasterCoverageTest::createTightCurve(int kind, std::mt19937& generator)
+{
+    std::uniform_real_distribution<double> position(-1.0, 1.0);
+    const double size = std::array<double, 3>{ 1.0, 3.0, 7.0 }[generator() % 3];
+    const auto getVector = [&]() { return QPointF(size * position(generator), size * position(generator)); };
+    const QPointF start = QPointF(12.0, 10.0) + getVector();
+    std::array<QPointF, 3> legs = { getVector(), getVector(), getVector() };
+    if (kind == 0)
+    {
+        return { start, QPointF(12.0, 10.0) + legs[0], QPointF(12.0, 10.0) + legs[1], QPointF(12.0, 10.0) + legs[2] };
+    }
+    if (kind == 3)
+    {
+        // Legs of very different lengths
+        for (QPointF& leg : legs)
+        {
+            leg *= std::pow(10.0, position(generator) - 1.0);
+        }
+        legs[generator() % 3] = getVector();
+    }
+    else
+    {
+        // The derivative is zero at the parameter t, or it is small there
+        const double t = 0.5 + 0.4 * position(generator);
+        const double s = 1.0 - t;
+        legs[1] = (legs[0] * (s * s) + legs[2] * (t * t)) / (-2.0 * s * t);
+        if (kind == 2)
+        {
+            legs[1] += getVector() * std::pow(10.0, 2.5 * position(generator) - 3.5);
+        }
+    }
+    return { start, start + legs[0], start + legs[0] + legs[1], start + legs[0] + legs[1] + legs[2] };
+}
+
 void RasterCoverageTest::randomTightCurves()
 {
-    // Curves in a small place, with loops and sharp bends, by wide pens. The curve is divided by its control polygon, which
-    // does not say where it turns the most, so a line can turn by more than the others.
-    constexpr double RANDOM_CURVE_ERROR = 5.0 * PDFRasterShape::FLATTENING_TOLERANCE;
-    std::mt19937 generator(19);
-    std::uniform_real_distribution<double> position(-1.0, 1.0);
-    for (int i = 0; i < 300; ++i)
+    // Curves in a small place, with loops, cusps and sharp bends, by thin and wide pens. The curve is divided by its control polygon, which does not say
+    // where it turns the most.
+    QFETCH(int, kind);
+    std::mt19937 generator(Helper::getSeed(19));
+    std::uniform_real_distribution<double> width(0.3, 15.0);
+    const int count = Helper::getRunCount(250);
+    for (int i = 0; i < count; ++i)
     {
-        const double size = i % 3 == 0 ? 1.0 : i % 3 == 1 ? 3.0 : 7.0;
-        CurvePoints points;
-        std::generate(points.begin(), points.end(), [&]() { return QPointF(12.0 + size * position(generator), 10.0 + size * position(generator)); });
-        const double width = i % 2 == 0 ? 6.0 : 11.0;
+        const CurvePoints points = createTightCurve(kind, generator);
         const bool isDashed = i % 5 == 4;
         RasterCurveStrokeReference reference;
-        reference.width = width;
+        reference.width = width(generator);
         reference.cap = i % 4 < 2 ? Qt::FlatCap : Qt::SquareCap;
         reference.addCurve(points);
         reference.create(0, 0, false);
         const QTransform matrix = i % 7 < 4 ? QTransform() : QTransform(1.0, 0.2, -0.5, 0.7, 5.0, 1.0);
-        compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(width, reference.cap, isDashed ? std::vector<PDFReal>{ 1000.0, 1.0 } : std::vector<PDFReal>()), matrix, reference, RANDOM_CURVE_ERROR);
+
+        // Large coordinates have a larger rounding in the device.
+        const QPointF offset(i % 3 == 2 ? 600.0 : 0.0, 0.0);
+        const PDFRasterGeometry geometry = createCurves(points[0] + offset, { { points[1] + offset, points[2] + offset, points[3] + offset } });
+        const PDFRasterStroke stroke = createPen(reference.width, reference.cap, isDashed ? std::vector<PDFReal>{ 1000.0, 1.0 } : std::vector<PDFReal>());
+        compareStroke(geometry, stroke, QTransform::fromTranslate(-offset.x(), -offset.y()) * matrix, reference, matrix, CURVE_ERROR);
         if (QTest::currentTestFailed())
         {
-            qWarning() << "Curve" << i << points[0] << points[1] << points[2] << points[3];
+            qWarning().noquote() << QString("Curve %1, width %2").arg(i).arg(reference.width, 0, 'g', 17);
+            std::for_each(points.cbegin(), points.cend(), [](const QPointF& point) { qWarning().noquote() << QString("%1 %2").arg(point.x(), 0, 'g', 17).arg(point.y(), 0, 'g', 17); });
             return;
         }
     }
+}
+
+void RasterCoverageTest::manyTightCurves()
+{
+    // When there are too many points of the curves, the tolerance is larger. Thin lines have to stay nearly the same area, also in the cusps and the bends.
+    constexpr int COUNT = 320;
+    constexpr int STEP = 5;
+    const std::array<QPointF, 3> points = { QPointF(3.0, -2.0), QPointF(-1.95, 5.2), QPointF(5.0, 4.0) };
+    const QRect page(0, 0, COUNT * STEP, COUNT * STEP);
+    const auto createRows = [&points](int rowCount)
+    {
+        PDFRasterGeometry curves;
+        for (int row = 0; row < rowCount; ++row)
+        {
+            curves.elements.push_back(Element::Move);
+            curves.points.push_back(QPointF(0.0, row * STEP + 4.0));
+            for (int column = 0; column < COUNT; ++column)
+            {
+                curves.elements.push_back(Element::Cubic);
+                std::transform(points.cbegin(), points.cend(), std::back_inserter(curves.points), [&](const QPointF& point) { return point + QPointF(column * STEP, row * STEP); });
+            }
+        }
+        Helper::finish(curves);
+        return curves;
+    };
+    const auto getArea = [&](int rowCount) { return Helper::getSum(Helper::render(PDFRasterShape::createStroke(createRows(rowCount), createPen(0.5), QTransform(), page), page)) / rowCount; };
+    const double expected = getArea(1);
+    const double area = getArea(COUNT);
+    QVERIFY(expected > 0.0);
+    QVERIFY2(std::abs(area - expected) < 0.1 * expected, qPrintable(QString("%1, expected %2").arg(area).arg(expected)));
 }
 
 void RasterCoverageTest::capsOfWidenedPen()
@@ -1238,6 +1352,40 @@ void RasterCoverageTest::miterLimitOfCurves()
                 if (QTest::currentTestFailed())
                 {
                     qWarning() << "Bend" << bend << "turn" << turn << "limit" << miterLimit;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void RasterCoverageTest::miterAtLimit()
+{
+    // 8.4.3.5: only a miter over the limit is a bevel. The limit is exactly the length of the miter; two straight curves are the same as two lines.
+    for (const auto& [angle, limit] : { std::pair<double, double>(60.0, 2.0), std::pair<double, double>(90.0, std::numbers::sqrt2) })
+    {
+        for (int i = 0; i < 60; ++i)
+        {
+            const auto getEnd = [](double degrees) { return QPointF(12.0, 10.0) + 9.0 * QPointF(std::cos(degrees * std::numbers::pi / 180.0), std::sin(degrees * std::numbers::pi / 180.0)); };
+            const QPointF start = getEnd(6.0 * i);
+            const QPointF center(12.0, 10.0);
+            const QPointF end = getEnd(6.0 * i + angle);
+            for (const bool isMiter : { false, true })
+            {
+                RasterCurveStrokeReference reference;
+                reference.width = 4.0;
+                reference.miterLimit = isMiter ? 10.0 : 1.0;
+                reference.addLine(start, center);
+                reference.addLine(center, end);
+                reference.create(0, 1, false);
+                PDFRasterStroke stroke = createPen(4.0);
+                stroke.miterLimit = isMiter ? limit : 0.999999 * limit;
+                compareStroke(createCurves(start, { { center }, { end } }), stroke, QTransform(), reference, CURVE_ERROR);
+                compareStroke(createCurves(start, { { start + (center - start) / 3.0, start + (center - start) / 1.5, center }, { center + (end - center) / 3.0, center + (end - center) / 1.5, end } }),
+                              stroke, QTransform(), reference, CURVE_ERROR);
+                if (QTest::currentTestFailed())
+                {
+                    qWarning() << "Angle" << angle << "turned by" << 6 * i << "miter" << isMiter;
                     return;
                 }
             }

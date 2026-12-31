@@ -494,9 +494,6 @@ public:
 
     }
 
-    /// Legs of a control polygon that are not longer have no direction: the ends of the leg are one point
-    double getMinimumLegLength() const { return 0.01 * tolerance; }
-
     const double tolerance;
     const size_t maximumCount;
     const bool isLast;
@@ -547,16 +544,17 @@ public:
         return points[0] * (s * s * s) + points[1] * (3.0 * s * s * t) + points[2] * (3.0 * s * t * t) + points[3] * (t * t * t);
     }
 
-    /// Halves of a curve
-    static std::pair<std::array<QPointF, 4>, std::array<QPointF, 4>> divide(const std::array<QPointF, 4>& points)
+    /// The parts of a curve before and after a parameter
+    static std::pair<std::array<QPointF, 4>, std::array<QPointF, 4>> divide(const std::array<QPointF, 4>& points, double t = 0.5)
     {
-        // The halves before the sums, the largest numbers would overflow
-        const QPointF p01 = points[0] * 0.5 + points[1] * 0.5;
-        const QPointF p12 = points[1] * 0.5 + points[2] * 0.5;
-        const QPointF p23 = points[2] * 0.5 + points[3] * 0.5;
-        const QPointF p012 = p01 * 0.5 + p12 * 0.5;
-        const QPointF p123 = p12 * 0.5 + p23 * 0.5;
-        const QPointF center = p012 * 0.5 + p123 * 0.5;
+        // The parts before the sums, the largest numbers would overflow
+        const double s = 1.0 - t;
+        const QPointF p01 = points[0] * s + points[1] * t;
+        const QPointF p12 = points[1] * s + points[2] * t;
+        const QPointF p23 = points[2] * s + points[3] * t;
+        const QPointF p012 = p01 * s + p12 * t;
+        const QPointF p123 = p12 * s + p23 * t;
+        const QPointF center = p012 * s + p123 * t;
         return { { points[0], p01, p012, center }, { center, p123, p23, points[3] } };
     }
 
@@ -660,6 +658,7 @@ struct PDFRasterFlattenedCurves
         int curve = 0;          ///< Index of the curve
         bool isFirst = false;   ///< Does the curve of the document begin by the first line?
         bool isLast = false;
+        bool isAfterInflection = false;     ///< Does the curve begin to turn to the other side by the first line?
 
         int getLastElement() const { return element + count - 1; }
     };
@@ -670,6 +669,14 @@ struct PDFRasterFlattenedCurves
     /// Vector in the direction of the tangent; zero, if the curve has no direction there. At the ends it goes to the next control point that is another one.
     /// \param minimumLength Control points that are not farther from the end in the device are the same point
     static QPointF getDirection(const Curve& curve, double t, const QTransform& toDevice, double minimumLength);
+
+    /// Legs of a control polygon that are not longer in the device have no direction: the ends of the leg are one point. Near a cusp the legs are short
+    /// and their directions different, so the length is as small as the rounding allows; QPainterPath takes points nearer than 1e-12 of their coordinates
+    /// as one point.
+    static double getMinimumLegLength(const Curve& curve, const QTransform& toDevice, const PDFRasterPointLimit& limit)
+    {
+        return std::max(1e-7 * limit.tolerance, 4e-11 * PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(toDevice, curve[0])));
+    }
 };
 
 /// Creates the outline of a line by polygons, whose union (nonzero rule) is the stroke: the area of each segment, the joins and the caps. No
@@ -723,6 +730,9 @@ private:
         bool isPart = false;    ///< Is the segment only a part of a line of the curve, at the end of a dash?
     };
 
+    /// Has the segment no size in the device? The pen only turns there.
+    bool isPoint(const Segment& segment) const { return PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, segment.end - segment.start)) < m_limit.tolerance; }
+
     bool hasStart(const Segment& segment) const { return segment.ends >= 0 && m_ends[size_t(segment.ends)].hasStart; }
     bool hasEnd(const Segment& segment) const { return segment.ends >= 0 && m_ends[size_t(segment.ends)].hasEnd; }
     const QPointF& getStartDirection(const Segment& segment) const { return hasStart(segment) ? m_ends[size_t(segment.ends)].start : segment.direction; }
@@ -746,6 +756,9 @@ private:
     /// Adds the points between the ends of the left side of a tight segment. Where the perpendicular lines cross each other, the outline goes through
     /// their crossing, and the area behind it, which is passed in the opposite direction, is a polygon of its own.
     void addTightSide(const Segment& segment);
+
+    /// Adds the left side of a segment that is a point, where the pen turns. \returns false, if it does not turn there.
+    bool addTurn(const Segment& segment);
 
     /// Part of the first side, where it crosses the second one; nullopt, if they do not cross each other
     /// \param line From the beginning of the first side to that of the second one
@@ -788,7 +801,8 @@ private:
 
     /// Visits the point between two segments of one curve. If the curve is bent there more than the pen, the segments get its direction at this point.
     /// \param index Index of the second segment
-    void visitCurvePoint(size_t index);
+    /// \param isInflection Is it a point of inflection? The directions of the segments do not say how far the curve has turned there.
+    void visitCurvePoint(size_t index, bool isInflection);
     Ends& getEnds(Segment& segment);
 
     /// Sets the directions of the segments of a dash, whose ends can be anywhere in the curves
@@ -810,6 +824,9 @@ private:
     /// A larger angle between two lines of a curve is there only in a cusp, also when the pen is thin
     static constexpr double MINIMUM_COSINE = 0.8;
 
+    /// The limit of the miter is exceeded only by more than the rounding of the directions (8.4.3.5)
+    static constexpr double MITER_TOLERANCE = 1.0 + 1e-9;
+
     const QTransform m_matrix;
     const PDFRasterPointLimit& m_limit;
     PDFRasterPolygons* m_polygons;
@@ -819,7 +836,7 @@ private:
     const double m_miterLimit;
     double m_arcStep = 0.0;         ///< Largest angle of a part of an arc
     double m_smoothCosine = 0.0;    ///< Joins with a smaller angle (a larger cosine of its half) are the same for all styles
-    double m_turnCosine = 0.0;      ///< The same for the whole angle
+    double m_visibleTurnCosine = 0.0;   ///< A smaller angle moves the ends of the pen by less than the tolerance
     std::vector<Segment> m_segments;
     std::vector<Ends> m_ends;
     std::vector<QPointF> m_crossings;           ///< Of the present crossed area
@@ -834,7 +851,7 @@ private:
     bool m_isPartEntered = false;
     int m_nextElement = 0;          ///< Where the part begins, or ends
     bool m_isInsideCurve = false;   ///< Does the curve of the last segment continue?
-    double m_minimumLength = 0.0;   ///< Shorter segments have no size in the device
+    bool m_isInflection = false;    ///< Does the last segment begin at a point of inflection?
     QTransform m_curvesToPen;
     QTransform m_curvesToDevice;
 };
@@ -854,8 +871,7 @@ PDFRasterStroker::PDFRasterStroker(const QPen& pen, const QTransform& matrix, do
     const double ratio = limit.tolerance / deviceRadius;
     m_arcStep = 2.0 * std::acos(std::max(0.5, 1.0 - ratio));
     m_smoothCosine = std::max(0.9, 1.0 / (1.0 + ratio));
-    m_turnCosine = 2.0 * m_smoothCosine * m_smoothCosine - 1.0;
-    m_minimumLength = limit.tolerance / maximumScale;
+    m_visibleTurnCosine = std::cos(std::min(ratio, std::acos(-1.0)));
 }
 
 void PDFRasterStroker::addPath(const QPainterPath& path, const std::vector<double>& positions, const PDFRasterFlattenedCurves& curves, const QTransform& curvesToPen)
@@ -921,7 +937,9 @@ const PDFRasterFlattenedCurves::Part* PDFRasterStroker::findPart(double element)
 QPointF PDFRasterStroker::getDirection(const PDFRasterFlattenedCurves::Part& part, double element, double position) const
 {
     const double t = (part.index + (element - part.element) + position) / part.division;
-    const QPointF tangent = PDFRasterFlattenedCurves::getDirection(m_curves->curves[size_t(part.curve)], t, m_curvesToDevice, m_limit.getMinimumLegLength());
+    const PDFRasterFlattenedCurves::Curve& curve = m_curves->curves[size_t(part.curve)];
+    const double minimumLength = PDFRasterFlattenedCurves::getMinimumLegLength(curve, m_curvesToDevice, m_limit);
+    const QPointF tangent = PDFRasterFlattenedCurves::getDirection(curve, t, m_curvesToDevice, minimumLength);
     const QPointF direction = PDFRasterFillFlattener::mapLinear(m_curvesToPen, tangent);
     const double length = PDFRasterFillFlattener::getLength(direction);
     return length > 0.0 ? direction / length : QPointF();
@@ -929,8 +947,8 @@ QPointF PDFRasterStroker::getDirection(const PDFRasterFlattenedCurves::Part& par
 
 void PDFRasterStroker::setDirection(Segment& segment, const QPointF& direction, bool isStart)
 {
-    // A larger angle is not in a divided curve, but in one that is outside of the page or over the limits
-    if (!(QPointF::dotProduct(direction, segment.direction) >= 0.5))
+    // A larger angle is not in a divided curve, but in one that is outside of the page or over the limits, or that is nearly a point
+    if (direction.isNull() || (!(QPointF::dotProduct(direction, segment.direction) >= 0.5) && !isPoint(segment)))
     {
         return;
     }
@@ -949,19 +967,26 @@ PDFRasterStroker::Ends& PDFRasterStroker::getEnds(Segment& segment)
     return m_ends[size_t(segment.ends)];
 }
 
-void PDFRasterStroker::visitCurvePoint(size_t index)
+void PDFRasterStroker::visitCurvePoint(size_t index, bool isInflection)
 {
     // The same condition as in addJoin: the sides of the segments do not meet
     Segment& previous = m_segments[index - 1];
     Segment& next = m_segments[index];
-    const double cosine = QPointF::dotProduct(previous.direction, next.direction);
-    const double sine = previous.direction.x() * next.direction.y() - previous.direction.y() * next.direction.x();
-    if (cosine >= MINIMUM_COSINE && m_radius * std::abs(sine) <= 0.5 * std::min(previous.length, next.length))
+    const auto isBentLittle = [&](const QPointF& direction)
     {
-        return;
+        const double sine = previous.direction.x() * direction.y() - previous.direction.y() * direction.x();
+        return QPointF::dotProduct(previous.direction, direction) >= MINIMUM_COSINE && m_radius * std::abs(sine) <= 0.5 * std::min(previous.length, next.length);
+    };
+    const double element = getElement(previous);
+    if (isBentLittle(next.direction))
+    {
+        const PDFRasterFlattenedCurves::Part* part = isInflection ? findPart(element) : nullptr;
+        if (!part || isBentLittle(getDirection(*part, element, 1.0)))
+        {
+            return;
+        }
     }
 
-    const double element = getElement(previous);
     const PDFRasterFlattenedCurves::Part* part = !hasEnd(previous) || !hasStart(next) ? findPart(element) : nullptr;
     if (part)
     {
@@ -994,7 +1019,7 @@ void PDFRasterStroker::visitCurvePoint(size_t index)
         nextEnds.hasStart = true;
     }
     const Ends& ends = m_ends[size_t(previous.ends)];
-    const bool isTurn = QPointF::dotProduct(ends.end, nextEnds.start) < m_turnCosine;
+    const bool isTurn = QPointF::dotProduct(ends.end, nextEnds.start) < m_visibleTurnCosine;
     m_ends[size_t(previous.ends)].isEndTurn = isTurn;
     nextEnds.isStartTurn = isTurn;
 }
@@ -1043,7 +1068,7 @@ void PDFRasterStroker::setDirectionsOfDash(bool isClosed)
         }
         if (i > 0 && startPosition == 0.0 && !(isFirstLine && part->isFirst))
         {
-            visitCurvePoint(i);
+            visitCurvePoint(i, isFirstLine && part->isAfterInflection);
         }
     }
 }
@@ -1061,6 +1086,7 @@ void PDFRasterStroker::setDirectionsOfLastSegment(int element)
             {
                 setDirection(m_segments.back(), part, element, 0.0, true);
             }
+            m_isInflection = part.element == element && part.isAfterInflection;
             m_isInsideCurve = true;
             m_isPartEntered = true;
             m_nextElement = part.getLastElement();
@@ -1102,10 +1128,11 @@ void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, size_t fir
             if (!isDash)
             {
                 const bool isInsideCurve = m_isInsideCurve;
+                m_isInflection = false;
                 setDirectionsOfLastSegment(int(firstElement + i));
                 if (isInsideCurve && m_segments.size() > 1)
                 {
-                    visitCurvePoint(m_segments.size() - 1);
+                    visitCurvePoint(m_segments.size() - 1, m_isInflection);
                 }
             }
         }
@@ -1252,6 +1279,36 @@ void PDFRasterStroker::addTurnSector(const TurnSector& sector)
     finishPolygon();
 }
 
+bool PDFRasterStroker::addTurn(const Segment& segment)
+{
+    const QPointF& startDirection = getStartDirection(segment);
+    const QPointF& endDirection = getEndDirection(segment);
+    const double cosine = QPointF::dotProduct(startDirection, endDirection);
+    if (cosine >= m_visibleTurnCosine)
+    {
+        return false;
+    }
+
+    finishCrossedArea();
+    const double angle = std::atan2(startDirection.x() * endDirection.y() - startDirection.y() * endDirection.x(), cosine);
+    const QPointF startSide = getSide(startDirection);
+    const QPointF endSide = getSide(endDirection);
+    addPoint(segment.start + startSide);
+    if (angle > 0.0)
+    {
+        // The inner side
+        addPoint(segment.start);
+        addPoint(segment.end);
+        m_turnSectors.push_back(TurnSector{ segment.start, endSide, -angle });
+    }
+    else
+    {
+        addArc(segment.start, startSide, angle);
+    }
+    addPoint(segment.end + endSide);
+    return true;
+}
+
 void PDFRasterStroker::addSide(bool isClosed)
 {
     if (isClosed)
@@ -1269,6 +1326,10 @@ void PDFRasterStroker::addSide(bool isClosed)
         {
             addJoin(m_segments[i - 1], segment);
         }
+        if (segment.ends >= 0 && isPoint(segment) && addTurn(segment))
+        {
+            continue;
+        }
         if (isSideTight(segment))
         {
             addTightSide(segment);
@@ -1276,18 +1337,6 @@ void PDFRasterStroker::addSide(bool isClosed)
         else
         {
             finishCrossedArea();
-        }
-        if (segment.ends >= 0 && segment.length < m_minimumLength)
-        {
-            // Nearly a cusp: the pen turns at one point
-            const QPointF& startDirection = getStartDirection(segment);
-            const QPointF& endDirection = getEndDirection(segment);
-            const double cosine = QPointF::dotProduct(startDirection, endDirection);
-            if (cosine < m_turnCosine)
-            {
-                const double angle = std::atan2(startDirection.x() * endDirection.y() - startDirection.y() * endDirection.x(), cosine);
-                m_turnSectors.push_back(TurnSector{ segment.start, getSide(angle > 0.0 ? endDirection : startDirection), -std::abs(angle) });
-            }
         }
     }
     finishCrossedArea();
@@ -1313,10 +1362,22 @@ void PDFRasterStroker::addCurveJoin(const Segment& previous, const Segment& next
     if (isTurn && sine >= 0.0)
     {
         // This side is the inner one, or both are, when the curve returns. The outer sector is an arc in the outline.
-        m_turnSectors.push_back(TurnSector{ center, nextSide, -std::abs(std::atan2(sine, cosine)) });
+        const auto getTurn = [this](const Segment& segment)
+        {
+            const QPointF& start = getStartDirection(segment);
+            const QPointF& end = getEndDirection(segment);
+            return start.x() * end.y() - start.y() * end.x();
+        };
+
+        // Near a cusp the pen goes on turning to the side, to which it turned before. If this is the longer way between both directions, it paints the
+        // whole circle.
+        const double previousTurn = getTurn(previous);
+        const bool isWhole = cosine < 0.0 && previousTurn * getTurn(next) > 0.0 && previousTurn * sine < 0.0;
+        m_turnSectors.push_back(TurnSector{ center, nextSide, isWhole ? -2.0 * std::acos(-1.0) : -std::abs(std::atan2(sine, cosine)) });
     }
-    if (isSmooth)
+    if (isSmooth && !(isTurn && sine > 0.0))
     {
+        // On the inner side of a turn the next line can be much shorter than the way between the ends of the pen, the outline would return there
         addPoint(center + (previousSide + nextSide) / (1.0 + cosine));
         return;
     }
@@ -1329,7 +1390,7 @@ void PDFRasterStroker::addCurveJoin(const Segment& previous, const Segment& next
         addPoint(center + nextSide);
         return;
     }
-    if (!isTurn && m_join != Qt::RoundJoin && m_join != Qt::BevelJoin && halfCosine > 0.0 && 1.0 / halfCosine <= m_miterLimit)
+    if (!isTurn && m_join != Qt::RoundJoin && m_join != Qt::BevelJoin && halfCosine > 0.0 && 1.0 / halfCosine <= m_miterLimit * MITER_TOLERANCE)
     {
         addPoint(center + (previousSide + nextSide) / (1.0 + cosine));
     }
@@ -1376,7 +1437,7 @@ void PDFRasterStroker::addJoin(const Segment& previous, const Segment& next)
 
     const double halfCosine = std::sqrt(std::max(0.0, 0.5 * (1.0 + cosine)));
     const bool isSmooth = halfCosine >= m_smoothCosine;
-    if (isSmooth || (m_join != Qt::RoundJoin && m_join != Qt::BevelJoin && halfCosine > 0.0 && 1.0 / halfCosine <= m_miterLimit))
+    if (isSmooth || (m_join != Qt::RoundJoin && m_join != Qt::BevelJoin && halfCosine > 0.0 && 1.0 / halfCosine <= m_miterLimit * MITER_TOLERANCE))
     {
         // The miter length divided by the line width is 1 / sin(half of the angle between the segments) (8.4.3.5)
         addPoint(getMeetingPoint());
@@ -1437,6 +1498,7 @@ public:
         m_matrix(matrix),
         m_toPen(toPen),
         m_scale(scale),
+        m_radius(radius),
         m_visibleArea(visibleArea),
         m_limit(limit),
         m_path(path),
@@ -1445,6 +1507,7 @@ public:
         // The angle, which moves the sides of the line by the tolerance: radius * (1 - cos(angle / 2)) with cos(x) = 1 - x * x / 2
         const double angle = std::min(std::sqrt(8.0 * limit.tolerance / radius), 0.5);
         m_maximumTangent = std::tan(angle);
+        m_visibleTangent = limit.tolerance / radius;
     }
 
     void move(const QPointF& point)
@@ -1480,6 +1543,9 @@ private:
     static constexpr int MAXIMUM_DASHED_DEPTH = 12;
     static constexpr double MAXIMUM_EVEN_PARTS = 64.0;
 
+    /// The largest length of a curve, which is nearly a point, as a part of the tolerance. It is less than 1: the stroker looks at the length of the line.
+    static constexpr double MAXIMUM_POINT_LENGTH = 0.9;
+
     void addCurve(const std::array<QPointF, 4>& points, int depth);
 
     /// Adds the lines of a curve divided evenly in its parameter
@@ -1488,16 +1554,26 @@ private:
     /// Number of parts, to which the curve can be divided evenly in its parameter; infinity, if it has to be halved first
     double getPartCount(const std::array<QPointF, 4>& points) const;
 
+    /// The parameters of the points of inflection, where the curve begins to turn to the other side; none, if it turns so little that it cannot be seen
+    std::pair<double, double> getInflections(const std::array<QPointF, 4>& points) const;
+
+    /// Does each line of a curve divided evenly in its parameter turn little and evenly?
+    /// \param count Number of the lines
+    /// \param tangent The change of the direction of the whole curve
+    bool isDivisionEven(const std::array<QPointF, 4>& points, int count, double tangent) const;
+
     bool isOutside(const std::array<QPointF, 4>& points) const;
 
     const QTransform& m_matrix;
     const QTransform& m_toPen;
     const double m_scale;
+    const double m_radius;
     const QRectF* m_visibleArea;
     const PDFRasterPointLimit& m_limit;
     QPainterPath* m_path;
     PDFRasterFlattenedCurves* m_curves;
     double m_maximumTangent = 0.0;
+    double m_visibleTangent = 0.0;      ///< A smaller angle moves the ends of the pen by less than the tolerance
     QPointF m_start;
     QPointF m_current;
     bool m_hasSegment = false;
@@ -1509,7 +1585,33 @@ void PDFRasterLineFlattener::cubic(const QPointF& control1, const QPointF& contr
     std::vector<PDFRasterFlattenedCurves::Part>& parts = m_curves->parts;
     const size_t firstPart = parts.size();
     const std::array<QPointF, 4> points = { m_current, control1 * m_scale, control2 * m_scale, point * m_scale };
-    addCurve(points, 0);
+
+    // At a point of inflection the pen has turned the farthest to one side. If it was inside of a line, the area under this end of the pen would be missing.
+    std::array<QPointF, 4> rest = points;
+    double restStart = 0.0;
+    size_t restPart = firstPart;
+    const auto markInflection = [&parts](size_t part, double start)
+    {
+        if (part < parts.size())
+        {
+            parts[part].isAfterInflection = start > 0.0;
+        }
+    };
+    const auto [firstInflection, secondInflection] = getInflections(points);
+    for (const double inflection : { firstInflection, secondInflection })
+    {
+        if (inflection > restStart && inflection < 1.0)
+        {
+            const auto [begin, end] = PDFRasterFillFlattener::divide(rest, (inflection - restStart) / (1.0 - restStart));
+            addCurve(begin, 0);
+            markInflection(restPart, restStart);
+            restPart = parts.size();
+            rest = end;
+            restStart = inflection;
+        }
+    }
+    addCurve(rest, 0);
+    markInflection(restPart, restStart);
     m_current = points[3];
     m_hasSegment = true;
 
@@ -1542,6 +1644,38 @@ void PDFRasterLineFlattener::finish()
     m_isClosed = false;
 }
 
+std::pair<double, double> PDFRasterLineFlattener::getInflections(const std::array<QPointF, 4>& points) const
+{
+    const auto getCross = [](const QPointF& first, const QPointF& second) { return first.x() * second.y() - first.y() * second.x(); };
+    const auto isTurned = [&](const QPointF& first, const QPointF& second) { return std::abs(getCross(first, second)) > m_visibleTangent * QPointF::dotProduct(first, second); };
+    std::array<QPointF, 3> legs;
+    for (size_t i = 0; i < legs.size(); ++i)
+    {
+        legs[i] = PDFRasterFillFlattener::mapLinear(m_toPen, points[i + 1] - points[i]);
+    }
+    const std::pair<double, double> none(0.0, 0.0);
+    if (m_limit.isLast || (!isTurned(legs[0], legs[1]) && !isTurned(legs[1], legs[2]) && !isTurned(legs[0], legs[2])))
+    {
+        return none;
+    }
+
+    // The cross product of the first and of the second derivative is zero: first * s * s + middle * s * t + last * t * t with s = 1 - t
+    const double first = getCross(legs[0], legs[1]);
+    const double middle = getCross(legs[0], legs[2]);
+    const double last = getCross(legs[1], legs[2]);
+    const double a = first - middle + last;
+    const double b = middle - 2.0 * first;
+    const double discriminant = b * b - 4.0 * a * first;
+    if (!(discriminant >= 0.0))
+    {
+        return none;
+    }
+    const double q = -0.5 * (b + std::copysign(std::sqrt(discriminant), b));
+    const double firstRoot = a != 0.0 ? q / a : 0.0;
+    const double secondRoot = q != 0.0 ? first / q : 0.0;
+    return std::minmax(firstRoot, secondRoot);
+}
+
 bool PDFRasterLineFlattener::isOutside(const std::array<QPointF, 4>& points) const
 {
     if (!m_visibleArea)
@@ -1567,39 +1701,98 @@ double PDFRasterLineFlattener::getPartCount(const std::array<QPointF, 4>& points
     }
 
     // Change of the direction. The legs without a direction are left out (a cusp).
-    const double minimumLength = m_limit.getMinimumLegLength();
-    QPointF previous;
-    double tangent = 0.0;
-    bool hasPrevious = false;
+    const double minimumLength = PDFRasterFlattenedCurves::getMinimumLegLength(points, m_matrix, m_limit);
+    std::array<QPointF, 3> legs;
+    size_t legCount = 0;
+    double length = 0.0;
     for (size_t i = 1; i < points.size(); ++i)
     {
         const QPointF difference = points[i] - points[i - 1];
-        if (PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, difference)) <= minimumLength)
+        const double legLength = PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(m_matrix, difference));
+        if (legLength > minimumLength)
         {
-            continue;
+            legs[legCount++] = PDFRasterFillFlattener::mapLinear(m_toPen, difference);
+            length += legLength;
         }
-        const QPointF leg = PDFRasterFillFlattener::mapLinear(m_toPen, difference);
-        if (hasPrevious)
-        {
-            const double cosine = QPointF::dotProduct(previous, leg);
-            if (!(cosine > 0.0))
-            {
-                return std::numeric_limits<double>::infinity();
-            }
-            tangent += std::abs(previous.x() * leg.y() - previous.y() * leg.x()) / cosine;
-        }
-        previous = leg;
-        hasPrevious = true;
     }
-    if (tangent <= m_maximumTangent)
+    const auto getCross = [](const QPointF& first, const QPointF& second) { return std::abs(first.x() * second.y() - first.y() * second.x()); };
+    if (length < MAXIMUM_POINT_LENGTH * m_limit.tolerance)
     {
-        return partCount;
+        // Nearly a point, the pen only turns there. The directions at both ends say how, unless it turns nearly back.
+        constexpr double MAXIMUM_TURN = 2.8;
+        double turn = 0.0;
+        for (size_t i = 1; i < legCount; ++i)
+        {
+            turn += std::atan2(getCross(legs[i - 1], legs[i]), QPointF::dotProduct(legs[i - 1], legs[i]));
+        }
+        return turn < MAXIMUM_TURN ? 1.0 : std::numeric_limits<double>::infinity();
+    }
+    double tangent = 0.0;
+    for (size_t i = 1; i < legCount; ++i)
+    {
+        const double cosine = QPointF::dotProduct(legs[i - 1], legs[i]);
+        if (!(cosine > 0.0))
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+        tangent += getCross(legs[i - 1], legs[i]) / cosine;
     }
 
     // The direction does not change evenly, but in a short piece of a curve nearly so
     constexpr double MAXIMUM_EVEN_TANGENT = 0.6;
-    const double turnCount = std::ceil(1.5 * tangent / m_maximumTangent);
-    return tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS ? std::max(partCount, turnCount) : std::numeric_limits<double>::infinity();
+    const double count = tangent <= m_maximumTangent ? std::max(partCount, 1.0) : std::max(partCount, std::ceil(1.5 * tangent / m_maximumTangent));
+    return tangent <= MAXIMUM_EVEN_TANGENT && count <= MAXIMUM_EVEN_PARTS && isDivisionEven(points, int(count), tangent) ? count : std::numeric_limits<double>::infinity();
+}
+
+bool PDFRasterLineFlattener::isDivisionEven(const std::array<QPointF, 4>& points, int count, double tangent) const
+{
+    std::array<QPointF, 3> legs;
+    std::array<QPointF, 3> deviceLegs;
+    double shortestLeg = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < legs.size(); ++i)
+    {
+        legs[i] = PDFRasterFillFlattener::mapLinear(m_toPen, points[i + 1] - points[i]);
+        deviceLegs[i] = PDFRasterFillFlattener::mapLinear(m_matrix, points[i + 1] - points[i]);
+        shortestLeg = std::min(shortestLeg, PDFRasterFillFlattener::getLength(deviceLegs[i]));
+    }
+    if (tangent <= m_maximumTangent && m_radius * tangent <= shortestLeg)
+    {
+        return true;
+    }
+
+    // A line may turn a bit more than the others. The stroker takes the direction of a line for that in its middle. If the pen turns there by more than it
+    // moves, the end of the pen goes along the curve with the place where the curve really has this direction.
+    constexpr double TURN_TOLERANCE = 1.25;
+    const double moveTolerance = 2.0 * m_limit.tolerance;
+    const auto getDirection = [count](const std::array<QPointF, 3>& vectors, double position)
+    {
+        const double t = position / count;
+        const double s = 1.0 - t;
+        return vectors[0] * (s * s) + vectors[1] * (2.0 * s * t) + vectors[2] * (t * t);
+    };
+    const auto getTangent = [](const QPointF& first, const QPointF& second)
+    {
+        const double cosine = QPointF::dotProduct(first, second);
+        return cosine > 0.0 ? std::abs(first.x() * second.y() - first.y() * second.x()) / cosine : 0.0;
+    };
+    QPointF start = legs[0];
+    for (int i = 0; i < count; ++i)
+    {
+        const QPointF middle = getDirection(legs, i + 0.5);
+        const QPointF end = getDirection(legs, i + 1.0);
+        const double turn = getTangent(start, end);
+        if (turn > TURN_TOLERANCE * m_maximumTangent)
+        {
+            return false;
+        }
+        const double length = 3.0 / count * PDFRasterFillFlattener::getLength(getDirection(deviceLegs, i + 0.5));
+        if (m_radius * turn > 0.5 * length && std::abs(getTangent(start, middle) - 0.5 * turn) * length > moveTolerance * turn)
+        {
+            return false;
+        }
+        start = end;
+    }
+    return true;
 }
 
 void PDFRasterLineFlattener::addCurveLines(const std::array<QPointF, 4>& points, int count)
