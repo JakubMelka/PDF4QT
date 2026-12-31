@@ -43,6 +43,8 @@ endif()
 
 option(PDF4QT_BUILD_ONLY_CORE_LIBRARY "Build only core library" OFF)
 option(PDF4QT_BUILD_TESTS "Build UnitTests" ON)
+option(PDF4QT_BUILD_EXTRAS "Build PdfTool, the Fluent gallery, the JBIG2 viewer and generators" ON)
+option(PDF4QT_ENABLE_PRINTER_PROPERTIES "Use private Qt headers for Windows printer properties" ON)
 option(PDF4QT_ENABLE_COVERAGE "Instrument the code for the source based code coverage of clang (llvm-cov)" OFF)
 option(PDF4QT_ENABLE_VALGRIND_ANNOTATIONS "Annotate the hand-offs between threads and QMutex for valgrind helgrind / drd (needs the headers of valgrind, Linux)" OFF)
 option(PDF4QT_ENABLE_MSVC_ASAN "Instrument the code of PDF4QT by the AddressSanitizer of MSVC (cl, single-configuration generator, Release or RelWithDebInfo; a separate build tree for the tests)" OFF)
@@ -597,7 +599,12 @@ endif()
 
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_subdirectory(Pdf4QtLibFluent)
-    add_subdirectory(Pdf4QtFluentGallery)
+    if(PDF4QT_BUILD_EXTRAS)
+        add_subdirectory(Pdf4QtFluentGallery)
+    elseif(PDF4QT_BUILD_TESTS)
+        # The widget tests link the gallery's page objects.
+        add_subdirectory(Pdf4QtFluentGallery EXCLUDE_FROM_ALL)
+    endif()
     add_subdirectory(Pdf4QtLibWidgets)
     add_subdirectory(Pdf4QtLibMcp)
     # The speech synthesis of Create Audio Book (step 4 of phase 2, Q4.3; WAV only, owner 14. 11.)
@@ -606,11 +613,16 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_subdirectory(Pdf4QtScanner)
     add_subdirectory(Pdf4QtLibApp)
     add_subdirectory(Pdf4QtApp)
-    add_subdirectory(Pdf4QtJbig2Viewer)
-    add_subdirectory(PdfExampleGenerator)
-    add_subdirectory(PdfTool)
-    add_subdirectory(AppIconGenerator)
-    add_subdirectory(WixInstaller)
+    if(PDF4QT_BUILD_EXTRAS OR PDF4QT_BUILD_TESTS)
+        # Command-line integration tests run PdfTool.
+        add_subdirectory(PdfTool)
+    endif()
+    if(PDF4QT_BUILD_EXTRAS)
+        add_subdirectory(Pdf4QtJbig2Viewer)
+        add_subdirectory(PdfExampleGenerator)
+        add_subdirectory(AppIconGenerator)
+        add_subdirectory(WixInstaller)
+    endif()
 endif()
 
 if(PDF4QT_BUILD_TESTS)
@@ -630,7 +642,11 @@ set(PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_
 message("PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_TS_OUTPUT_DIRECTORY})
 message("PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY" ${PDF4QT_TRANSLATION_QM_OUTPUT_DIRECTORY})
 
-qt_add_translations(TARGETS PdfTool Pdf4QtApp
+set(_translation_targets Pdf4QtApp)
+if(TARGET PdfTool)
+    list(APPEND _translation_targets PdfTool)
+endif()
+qt_add_translations(TARGETS ${_translation_targets}
                     SOURCE_TARGETS ${i18n_targets}
                     MERGE_QT_TRANSLATIONS
                     LUPDATE_OPTIONS -no-obsolete

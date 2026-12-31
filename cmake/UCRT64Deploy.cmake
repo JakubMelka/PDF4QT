@@ -12,11 +12,16 @@ set(_scripts "${CMAKE_CURRENT_LIST_DIR}/ucrt64")
 set(_deploy "${PDF4QT_DEPLOY_PYTHON}" -B "${_scripts}/deploy.py")
 set(_package "${CMAKE_BINARY_DIR}/dist")
 set(_archive "${CMAKE_BINARY_DIR}/PDF4QT-${PDF4QT_VERSION}-UCRT64.zip")
-set(_programs Pdf4QtApp PdfTool Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibApp
+set(_programs Pdf4QtApp Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibApp
               Pdf4QtLibMcp Pdf4QtScanner Pdf4QtSpeech)
 set(_args --output "${_package}" --prefix "${PDF4QT_UCRT64_ROOT}"
           --qt-core "$<TARGET_FILE:Qt6::Core>" --qt-version "${Qt6Core_VERSION}"
           --data "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}")
+if(TARGET PdfTool)
+    list(APPEND _programs PdfTool)
+else()
+    list(APPEND _args --app-only)
+endif()
 if(PDF4QT_ENABLE_OCR)
     list(APPEND _programs Pdf4QtOcrTesseract)
     list(APPEND _args --ocr)

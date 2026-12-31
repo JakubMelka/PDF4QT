@@ -353,7 +353,7 @@ def runtime_check(stage: Path, probe: Path, qt_version: str) -> str:
 
 
 def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[Path],
-           data: Path, probe: Path, output: Path, ocr: bool) -> None:
+           data: Path, probe: Path, output: Path, ocr: bool, app_only: bool = False) -> None:
     if qt_core.parent != prefix / "bin" or not qt_core.is_file() or not qt_version.startswith("6."):
         raise DeployError(f"Qt6::Core must come from the selected UCRT64 bin directory: {qt_core}")
     for protected in (prefix, data, *(p.parent for p in binaries_to_copy)):
@@ -369,7 +369,8 @@ def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[
         for binary in binaries_to_copy:
             imports(binary)
             shutil.copy2(binary, stage / binary.name)
-        for name in ("PDF4QT.exe", "PdfTool.exe"):
+        required = ("PDF4QT.exe",) if app_only else ("PDF4QT.exe", "PdfTool.exe")
+        for name in required:
             if not (stage / name).is_file():
                 raise DeployError(f"Missing executable: {name}")
         plugins = qt_runtime(prefix, stage, qt_version)
@@ -412,6 +413,7 @@ def main() -> int:
         package.add_argument("--" + key, required=True)
     package.add_argument("--binary", action="append", required=True)
     package.add_argument("--ocr", action="store_true")
+    package.add_argument("--app-only", action="store_true")
     release = actions.add_parser("archive")
     release.add_argument("--archive", required=True)
     for action in (package, release, actions.add_parser("verify")):
@@ -423,7 +425,7 @@ def main() -> int:
         output = local(args.output)
         if args.action == "deploy":
             deploy(local(args.prefix), local(args.qt_core), args.qt_version, [local(p) for p in args.binary],
-                   local(args.data), local(args.probe), output, args.ocr)
+                   local(args.data), local(args.probe), output, args.ocr, args.app_only)
         elif args.action == "archive":
             archive(output, local(args.archive))
         else:

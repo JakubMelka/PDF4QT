@@ -124,17 +124,20 @@ pacman -S --needed make
 make -f Makefile.msys2 list-packages
 make -f Makefile.msys2 deps
 make -f Makefile.msys2 JOBS=4
-make -f Makefile.msys2 test JOBS=4
 make -f Makefile.msys2 install
 ```
 
+By default, the makefile builds `PDF4QT.exe` and its translations. It skips OCR, so CMake
+does not look for Tesseract or OpenMP. The app retains its scanner interface without a
+hardware backend. Standard Qt printing stays available. Extra programs, tests, the Windows
+printer properties dialog and AsmJit are opt-in.
+
 `packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC, Qt6,
-Clipper2, the image codecs and color management libraries, OpenSSL, SQLite, Tesseract and Leptonica.
-`deps` also builds static Blend2D with embedded AsmJit. The makefile reads the pinned revisions and
-SHA-512 checksums from [the project overlays](vcpkg/overlays/general), verifies the archives before
-extraction and keeps dependency sources and build products in `build/ucrt64/deps`.
-For offline builds with packages already installed, supply existing `BLEND2D_SOURCE` and `ASMJIT_SOURCE`
-directories on the make command line. Use `JIT=OFF` to omit AsmJit.
+Clipper2, the image codecs and color management libraries, OpenSSL and SQLite.
+`deps` also builds static Blend2D. The makefile reads the pinned revisions and SHA-512 checksums
+from [the project overlays](vcpkg/overlays/general), verifies the archives before extraction and
+keeps dependency sources and build products in `build/ucrt64/deps`. For offline builds with
+packages already installed, supply `BLEND2D_SOURCE` and, for `JIT=ON`, `ASMJIT_SOURCE`.
 
 The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
 the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including
@@ -143,10 +146,21 @@ only to builds using Blend2D 0.22.1.
 
 `JOBS` defaults to 2. Set `BUILD_DIR` to change the build directory and `PREFIX` to change the
 install prefix, which defaults to `build/ucrt64/install`. Run `build/ucrt64/bin/PDF4QT.exe` in
-the UCRT64 shell, or start the installed copy in `build/ucrt64/install/bin`. OCR is enabled by
-default. Use `OCR=OFF` consistently for package selection and subsequent builds to omit it.
-The scanner backend needs WIA 2.0 transfer interfaces and WRL. Use `SCANNER=OFF` to omit it
-or `CMAKE_ARGS=-DPDF4QT_SCANNER_REQUIRED=ON` to require it.
+the UCRT64 shell, or start the installed copy in `build/ucrt64/install/bin`.
+
+Use the same options for dependency installation, builds and packaging.
+
+| Option or target | Effect |
+| --- | --- |
+| `OCR=ON` | Adds Tesseract and Leptonica. CMake checks for C++ OpenMP only if the Tesseract target declares it. |
+| `SCANNER=ON` | Probes the Windows SDK for WIA 2.0 transfer interfaces and WRL. Add `CMAKE_ARGS=-DPDF4QT_SCANNER_REQUIRED=ON` to require them. |
+| `EXTRAS=ON` | Builds and packages `PdfTool.exe` alongside the app and enables the gallery, JBIG2 viewer and generators as separate build targets. |
+| `JIT=ON` | Embeds AsmJit in Blend2D to accelerate rendering. |
+| `PRINTER_PROPERTIES=ON` | Enables the Windows driver settings dialog if Qt's private PrintSupport headers are available. |
+| `make -f Makefile.msys2 test JOBS=4` | Configures and runs tests, including the PdfTool and gallery dependencies they use. |
+
+The makefile sets `QT_NO_PRIVATE_MODULE_WARNING=ON`. For targets that use private Qt headers,
+keep the runtime matched to the Qt build used to compile them.
 
 #### Packaging the Windows runtime
 
@@ -158,8 +172,9 @@ make -f Makefile.msys2 release-zip
 make -f Makefile.msys2 verify-deploy
 ```
 
-The `deploy` target stages `PDF4QT.exe`, `PdfTool.exe`, their libraries, translations, notices and enabled OCR
-data in `build/ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
+The `deploy` target stages `PDF4QT.exe`, its libraries, translations and notices in
+`build/ucrt64/dist`. It adds `PdfTool.exe` and OCR data when enabled. It runs the
+selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
 adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
 and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
 It includes the OpenSSL legacy provider needed to read older PKCS#12 files. When the Qt OpenSSL

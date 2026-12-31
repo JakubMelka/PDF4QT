@@ -7,9 +7,12 @@ UCRT64_ROOT ?= /ucrt64
 BUILD_DIR ?= build/ucrt64
 PREFIX ?= $(BUILD_DIR)/install
 JOBS ?= 2
-OCR ?= ON
-SCANNER ?= ON
-JIT ?= ON
+OCR ?= OFF
+SCANNER ?= OFF
+JIT ?= OFF
+EXTRAS ?= OFF
+PRINTER_PROPERTIES ?= OFF
+TESTS := $(if $(filter test tests,$(MAKECMDGOALS)),ON,OFF)
 OPTFLAGS ?= -O3 -fomit-frame-pointer
 CMAKE_ARGS ?=
 CTEST_ARGS ?=
@@ -50,7 +53,6 @@ CONFIGURE = "$(CMAKE)" -G "MSYS Makefiles" \
 	-DCMAKE_TOOLCHAIN_FILE:FILEPATH=$(call native,cmake/UCRT64.cmake) \
 	-DPDF4QT_UCRT64_ROOT:PATH=$(call native,$(UCRT64_ROOT)) \
 	-DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-	-DCMAKE_C_FLAGS_RELEASE:STRING="$(strip $(CFLAGS) $(OPTFLAGS) -DNDEBUG)" \
 	-DCMAKE_CXX_FLAGS_RELEASE:STRING="$(strip $(CXXFLAGS) $(OPTFLAGS) -DNDEBUG)"
 BUILD = "$(MSYS_MAKE)" -C "$(BUILD_DIR)" -j$(JOBS)
 
@@ -60,10 +62,11 @@ BUILD = "$(MSYS_MAKE)" -C "$(BUILD_DIR)" -j$(JOBS)
 all build: app
 
 help:
-	@printf '%s\n' 'make -f Makefile.msys2 <target> [JOBS=2] [OCR=ON] [SCANNER=ON] [JIT=ON]' \
+	@printf '%s\n' 'make -f Makefile.msys2 <target> [JOBS=2]' \
+		'Optional      OCR=ON SCANNER=ON JIT=ON EXTRAS=ON PRINTER_PROPERTIES=ON' \
 		'packages      Install MSYS tools and UCRT64 packages with pacman' \
 		'deps          Install packages and build the pinned static Blend2D library' \
-		'app           Build PDF4QT, PdfTool and translations (default)' \
+		'app           Build PDF4QT and translations (default)' \
 		'test          Build and run all enabled CTest tests' \
 		'deploy        Stage and validate a portable Windows runtime' \
 		'verify-deploy Recheck the existing runtime without rebuilding' \
@@ -89,8 +92,8 @@ check-abi:
 	done
 
 check: check-abi
-	@for value in "$(OCR)" "$(SCANNER)" "$(JIT)"; do \
-		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for OCR, SCANNER and JIT.' >&2; exit 1; }; \
+	@for value in "$(OCR)" "$(SCANNER)" "$(JIT)" "$(EXTRAS)" "$(PRINTER_PROPERTIES)"; do \
+		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for OCR, SCANNER, JIT, EXTRAS and PRINTER_PROPERTIES.' >&2; exit 1; }; \
 	done
 	@for program in "$(CMAKE)" "$(MSYS_MAKE)" "$(CTEST)" "$(PYTHON)" "$(UCRT64_ROOT)/bin/windres.exe"; do \
 		test -x "$$program" || { echo "Missing $$program. Run make -f Makefile.msys2 packages." >&2; exit 1; }; \
@@ -124,6 +127,7 @@ blend2d: $(SOURCES)
 	@# Blend2D appends -O2 after the Release flags. Append our optimization options last.
 	@printf '%s\n' 'cmake_language(DEFER CALL target_compile_options blend2d PRIVATE $(OPTFLAGS))' >"$(BLEND2D_BUILD)/optimization.cmake"
 	$(CONFIGURE) -S "$(BLEND2D_SOURCE)" -B "$(BLEND2D_BUILD)" \
+		-DCMAKE_C_FLAGS_RELEASE:STRING="$(strip $(CFLAGS) $(OPTFLAGS) -DNDEBUG)" \
 		-DCMAKE_PROJECT_blend2d_INCLUDE:FILEPATH=$(call native,$(BLEND2D_BUILD)/optimization.cmake) \
 		-DCMAKE_INSTALL_PREFIX:PATH=$(call native,$(BLEND2D_PREFIX)) \
 		-DBLEND2D_STATIC=ON -DBLEND2D_TEST=OFF -DBLEND2D_DEMOS=OFF \
@@ -135,14 +139,16 @@ configure: blend2d
 		-Dblend2d_DIR:PATH=$(call native,$(BLEND2D_PREFIX)/lib/cmake/blend2d) \
 		-DPDF4QT_DEPLOY_PYTHON:FILEPATH=$(call native,$(PYTHON)) \
 		-DPDF4QT_ENABLE_OCR=$(OCR) -DPDF4QT_OCR_REQUIRED=$(OCR) \
-		-DPDF4QT_ENABLE_SCANNER=$(SCANNER) -DPDF4QT_BUILD_TESTS=ON \
+		-DPDF4QT_ENABLE_SCANNER=$(SCANNER) $(if $(filter OFF,$(SCANNER)),-DPDF4QT_SCANNER_REQUIRED=OFF) \
+		-DPDF4QT_BUILD_TESTS=$(TESTS) -DPDF4QT_BUILD_EXTRAS=$(EXTRAS) \
+		-DPDF4QT_ENABLE_PRINTER_PROPERTIES=$(PRINTER_PROPERTIES) -DQT_NO_PRIVATE_MODULE_WARNING:BOOL=ON \
 		-DPDF4QT_INSTALL_DEPENDENCIES=ON -DPDF4QT_INSTALL_QT_DEPENDENCIES=ON
 	@# PDFPkcs12Reader loads the legacy provider next to the program, including during tests.
 	"$(CMAKE)" -E make_directory "$(BUILD_DIR)/bin"
 	"$(CMAKE)" -E copy_if_different "$(UCRT64_ROOT)/lib/ossl-modules/legacy.dll" "$(BUILD_DIR)/bin/"
 
 app: configure
-	$(BUILD) Pdf4QtApp PdfTool release_translations
+	$(BUILD) Pdf4QtApp $(if $(filter ON,$(EXTRAS)),PdfTool) release_translations
 
 tests test: configure
 	$(BUILD) all

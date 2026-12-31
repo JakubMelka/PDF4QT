@@ -216,10 +216,12 @@ if(WIN32)
     # QPrinter through its print engine (a private header of QtPrintSupport, as
     # QPrintDialog of Qt does); without the private headers the button is hidden
     target_link_libraries(Pdf4QtLibApp PRIVATE winspool)
-    find_package(Qt6 QUIET COMPONENTS PrintSupportPrivate)
-    if(TARGET Qt6::PrintSupportPrivate)
-        target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::PrintSupportPrivate)
-        target_compile_definitions(Pdf4QtLibApp PRIVATE PDF4QT_APP_PRINTER_PROPERTIES)
+    if(PDF4QT_ENABLE_PRINTER_PROPERTIES)
+        find_package(Qt6 QUIET COMPONENTS PrintSupportPrivate)
+        if(TARGET Qt6::PrintSupportPrivate)
+            target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::PrintSupportPrivate)
+            target_compile_definitions(Pdf4QtLibApp PRIVATE PDF4QT_APP_PRINTER_PROPERTIES)
+        endif()
     endif()
 endif()
 

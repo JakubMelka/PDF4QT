@@ -256,6 +256,24 @@ class DeploymentTests(unittest.TestCase):
             deploy.archive(self.output, archive)
         self.assertEqual(archive.read_bytes(), previous)
 
+    def test_app_only_replaces_full_deployment_without_stale_extras(self):
+        args = self.fixture()
+        binaries, data = args[3:5]
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=True)
+            # PdfTool and OCR data remain in the build directory after reconfiguration.
+            binaries.remove(data / "PdfTool.exe")
+            with self.assertRaisesRegex(deploy.DeployError, "Missing executable: PdfTool.exe"):
+                deploy.deploy(*args, ocr=False)
+            deploy.deploy(*args, ocr=False, app_only=True)
+            manifest = deploy.verify(self.output)
+            self.assertIn("PDF4QT.exe", manifest["dependencies"])
+            self.assertNotIn("PdfTool.exe", manifest["dependencies"])
+            self.assertFalse((self.output / "ocr").exists())
+            binaries.remove(data / "PDF4QT.exe")
+            with self.assertRaisesRegex(deploy.DeployError, "Missing executable: PDF4QT.exe"):
+                deploy.deploy(*args, ocr=False, app_only=True)
+
     def test_windows_tool_selection_and_runtime_check(self):
         args = self.fixture()
         prefix = self.source.parent
