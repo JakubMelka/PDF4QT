@@ -3801,8 +3801,9 @@ void RasterImageTest::budgetOfLevels()
 
 void RasterImageTest::workOfSources()
 {
-    // The work of a pixel grows with the samples read for it: 8 pixels and a quarter for each number. The work of the pattern under a stencil is added,
-    // the limit is only for that one.
+    // The work of a pixel grows with the samples read for it: 8 pixels and a quarter for each number. The rows are read by whole 16 pixels, and each drawing
+    // has a preparation. The work of the pattern under a stencil is added, the limit is only for that one.
+    constexpr qint64 DRAWING_WORK = 500;
     const auto getWorks = [](const RasterTestImageData& data, const QSizeF& size, bool hasPattern, const QRect& bounds)
     {
         RasterTestPage page;
@@ -3819,18 +3820,18 @@ void RasterImageTest::workOfSources()
     using Works = std::pair<qint64, qint64>;
     const RasterTestImageData colors = RasterTestImageData::createRandom(240, 120, 8, 3, "/DeviceRGB", 3);
     const QRect bounds(0, 0, 30, 20);
-    QCOMPARE(getWorks(colors, QSizeF(240.0, 120.0), false, bounds), Works(600 * 8, 0));
-    QCOMPARE(getWorks(colors, QSizeF(480.0, 30.0), false, bounds), Works(600 * (8 + 4 * 3 / 4), 0));
-    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, bounds), Works(600 * (8 + 16 * 3 / 4), 0));
-    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, QRect(0, 0, 30, 10)), Works(300 * (8 + 16 * 3 / 4), 0));
+    QCOMPARE(getWorks(colors, QSizeF(240.0, 120.0), false, bounds), Works(640 * 8 + DRAWING_WORK, 0));
+    QCOMPARE(getWorks(colors, QSizeF(480.0, 30.0), false, bounds), Works(640 * (8 + 4 * 3 / 4) + DRAWING_WORK, 0));
+    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, bounds), Works(640 * (8 + 16 * 3 / 4) + DRAWING_WORK, 0));
+    QCOMPARE(getWorks(colors, QSizeF(60.0, 30.0), false, QRect(0, 0, 30, 10)), Works(320 * (8 + 16 * 3 / 4) + DRAWING_WORK, 0));
 
     // From the level 4 x 4
-    QCOMPARE(getWorks(colors, QSizeF(15.0, 7.5), false, bounds), Works(600 * (8 + 16 * 3 / 4), 0));
+    QCOMPARE(getWorks(colors, QSizeF(15.0, 7.5), false, bounds), Works(640 * (8 + 16 * 3 / 4) + DRAWING_WORK, 0));
 
     const RasterTestImageData stencil = RasterTestImageData::createRandom(240, 120, 1, 1, "", 3, "/ImageMask true");
     const Works plain = getWorks(stencil, QSizeF(60.0, 30.0), false, bounds);
     const Works painted = getWorks(stencil, QSizeF(60.0, 30.0), true, bounds);
-    QCOMPARE(plain, Works(600 * (8 + 16 / 4), 0));
+    QCOMPARE(plain, Works(640 * (8 + 16 / 4) + DRAWING_WORK, 0));
     QVERIFY(painted.second > 0);
     QCOMPARE(painted.first, plain.first + painted.second);
 
@@ -3853,10 +3854,10 @@ void RasterImageTest::workOfSources()
         QCOMPARE(list.drawList->getElementCount(), 1);
         const PDFRasterSource& strips = list.drawList->getSource(list.drawList->getElement(0).fill.source);
         const auto getBounds = [isTurned](int first, int count) { return isTurned ? QRect(first, 0, count, 30) : QRect(0, first, 30, count); };
-        QCOMPARE(strips.getWork(getBounds(0, 20)), qint64((11 + 2 + 9) * 32 * 8));
-        QCOMPARE(strips.getWork(getBounds(11, 5)), qint64((1 + 5) * 32 * 8));
-        QCOMPARE(strips.getLimitedWork(getBounds(0, 20)), qint64(((11 + 2 + 9) * 32 - 20 * 30) * 8));
-        QCOMPARE(strips.getLimitedWork(getBounds(0, 10)), qint64(10 * 2 * 8));
+        QCOMPARE(strips.getWork(getBounds(0, 20)), qint64((11 + 2 + 9) * 32 * 8) + 3 * DRAWING_WORK);
+        QCOMPARE(strips.getWork(getBounds(11, 5)), qint64((1 + 5) * 32 * 8) + 2 * DRAWING_WORK);
+        QCOMPARE(strips.getLimitedWork(getBounds(0, 20)), qint64(((11 + 2 + 9) * 32 - 20 * 30) * 8) + 3 * DRAWING_WORK);
+        QCOMPARE(strips.getLimitedWork(getBounds(0, 10)), qint64(10 * 2 * 8) + DRAWING_WORK);
         QCOMPARE(strips.getLimitedWork(QRect(0, 0, 200, 200)), qint64(0));
     }
 
