@@ -54,6 +54,7 @@ private slots:
     void fitIsIndependentOfLogicalSizeZooming();
     void fitDoesNotOscillate();
     void compilerServesRequestsOfIdleWorker();
+    void compilerBoundsPendingResults();
     void compilerStoppedDuringCompilation();
     void activityDiesBeforeItsHolders();
     void wheelUsesModifiersOfEvent();
@@ -449,6 +450,41 @@ void DrawSpaceTest::compilerServesRequestsOfIdleWorker()
 
         QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(pageIndex, CompileMode::None) != nullptr, timeout);
         QVERIFY(std::find(announcedPages.cbegin(), announcedPages.cend(), pageIndex) != announcedPages.cend());
+    }
+}
+
+void DrawSpaceTest::compilerBoundsPendingResults()
+{
+    // Simulate a thumbnail panel with more requests than the worker can
+    // deliver at once. Finished pages stay outside the cache until the GUI
+    // handles the queued signal. The next group must resume after that.
+    constexpr int PAGE_COUNT = 16;
+    DrawSpaceFixture fixture(createDocument(PAGE_COUNT), pdf::PageLayout::SinglePage, QSize(800, 600));
+    auto* compiler = fixture.widget.getDrawWidgetProxy()->getCompiler();
+    using CompileMode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+
+    std::vector<pdf::PDFInteger> announced;
+    QObject context;
+    QObject::connect(compiler, &pdf::PDFAsynchronousPageCompiler::pageImageChanged, &context, [&](bool all, const std::vector<pdf::PDFInteger>& pages)
+    {
+        QVERIFY(!all);
+        QVERIFY(pages.size() <= 2);
+        QVERIFY(std::is_sorted(pages.begin(), pages.end()));
+        announced.insert(announced.end(), pages.begin(), pages.end());
+    });
+
+    for (int i = 1; i < PAGE_COUNT; ++i)
+    {
+        compiler->getCompiledPage(i, CompileMode::Persistent);
+    }
+    QThread::msleep(50);
+    const int timeout = 10000 * DrawSpaceFixture::getTimeoutFactor();
+    QTRY_COMPARE_WITH_TIMEOUT(announced.size(), size_t(PAGE_COUNT - 1), timeout);
+    std::sort(announced.begin(), announced.end());
+    for (int i = 1; i < PAGE_COUNT; ++i)
+    {
+        QCOMPARE(announced[i - 1], i);
+        QVERIFY(compiler->getCompiledPage(i, CompileMode::None));
     }
 }
 

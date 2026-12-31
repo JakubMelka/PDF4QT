@@ -34,6 +34,7 @@
 #include <QWaitCondition>
 
 #include <atomic>
+#include <exception>
 #include <memory>
 
 template <class Key, class T>
@@ -187,6 +188,7 @@ private:
 
         PDFInteger pageIndex = 0;
         bool finished = false;
+        std::exception_ptr failure;
 
         /// Can this task be canceled, when the page leaves the viewport? Tasks
         /// created for consumers independent on the viewport (thumbnails) can't.
@@ -203,9 +205,9 @@ private:
     /// function, tasks in the batch are returned as copies.
     std::vector<CompileTask> pickTasksForCompilation();
 
-    /// Maximal number of pages compiled in a single batch. Batch is intentionally
-    /// small, so that between two batches we can react to the viewport changes.
-    static constexpr size_t MAXIMAL_TASK_BATCH_SIZE = 8;
+    /// Bound both concurrent decodes and completed pages waiting outside the
+    /// cache for the GUI thread. A single photo can occupy many megabytes.
+    static constexpr size_t MAXIMAL_TASK_BATCH_SIZE = 2;
 
     /// Changed only by the thread of the compiler; read also by the compiling threads
     /// (isOperationCanceled - stop() announces the stopping while they compile)
