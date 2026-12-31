@@ -177,14 +177,19 @@ public:
     /// The original entries of a category of the resources of the container of a page, ordered by their names
     static std::vector<PDFContentResources::Entry> getOriginalEntries(const PDFContentEditSession* session, PDFInteger pageIndex, PDFContentResourceCategory category)
     {
-        std::vector<PDFContentResources::Entry> entries;
-        const PDFContentContainerKey key = session ? session->getPageKey(pageIndex) : PDFContentContainerKey();
+        if (!session)
+        {
+            return { };
+        }
+
+        const PDFContentContainerKey key = session->getPageKey(pageIndex);
         const PDFContentContainerPointer container = key.isValid() ? session->getContainer(key) : PDFContentContainerPointer();
         if (!container)
         {
-            return entries;
+            return { };
         }
 
+        std::vector<PDFContentResources::Entry> entries;
         for (const PDFContentResources::Entry& entry : container->getResources().getEntries(category))
         {
             if (entry.isOriginal)
