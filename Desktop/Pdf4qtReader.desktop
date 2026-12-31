@@ -1,0 +1,15 @@
+# Pdf4qtReader.desktop | Desktop/Pdf4qtReader.desktop | rev 1.7.2
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=PDF4QT Reader
+GenericName=PDF Viewer
+Comment=Read, search and print PDF documents
+Exec=PDF4QT -- %F
+Icon=io.github.JakubMelka.Pdf4qt
+Terminal=false
+StartupNotify=true
+StartupWMClass=PDF4QT
+Categories=Qt;Office;Viewer;
+Keywords=PDF;viewer;reader;
+MimeType=application/pdf;

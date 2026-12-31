@@ -14,6 +14,13 @@ MCP ?= OFF
 JIT ?= OFF
 EXTRAS ?= OFF
 PRINTER_PROPERTIES ?= OFF
+EDITOR_FEATURES := $(filter ON,$(OCR) $(SCANNER) $(SPEECH) $(MCP) $(EXTRAS) $(PRINTER_PROPERTIES))
+READER_ONLY ?= $(if $(EDITOR_FEATURES),OFF,ON)
+ifeq ($(READER_ONLY),ON)
+ifneq ($(EDITOR_FEATURES),)
+$(error Editor features require READER_ONLY=OFF)
+endif
+endif
 TESTS := $(if $(filter test tests,$(MAKECMDGOALS)),ON,OFF)
 OPTFLAGS ?= -O3 -fomit-frame-pointer
 CMAKE_ARGS ?=
@@ -29,10 +36,15 @@ PACMAN ?= /usr/bin/pacman.exe
 
 MSYS_PACKAGES := make bash coreutils gawk curl tar gzip ca-certificates
 UCRT64_TOOLS := gcc binutils cmake pkgconf python
-UCRT64_QT := qt6-base qt6-tools qt6-svg qt6-imageformats qt6-translations
-UCRT64_LIBS := openssl zlib freetype openjpeg2 libjpeg-turbo libpng lcms2 clipper2 sqlite
+UCRT64_QT := qt6-base qt6-tools qt6-translations
+UCRT64_LIBS := openssl zlib freetype openjpeg2 libjpeg-turbo lcms2 clipper2
 UCRT64_CONFIGS := Qt6/Qt6Config.cmake Qt6LinguistTools/Qt6LinguistToolsConfig.cmake \
-	Qt6Svg/Qt6SvgConfig.cmake clipper2/Clipper2Config.cmake
+	clipper2/Clipper2Config.cmake
+ifeq ($(READER_ONLY),OFF)
+UCRT64_LIBS += sqlite libpng
+UCRT64_QT += qt6-svg qt6-imageformats
+UCRT64_CONFIGS += Qt6Svg/Qt6SvgConfig.cmake
+endif
 ifeq ($(SPEECH),ON)
 UCRT64_QT += qt6-multimedia qt6-speech
 UCRT64_CONFIGS += Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake Qt6Multimedia/Qt6MultimediaConfig.cmake
@@ -69,6 +81,7 @@ all build: app
 
 help:
 	@printf '%s\n' 'make -f Makefile.msys2 <target> [JOBS=2]' \
+		'READER_ONLY   ON by default. Set OFF for the full editor or enable an editor feature.' \
 		'Optional      OCR=ON SCANNER=ON SPEECH=ON MCP=ON JIT=ON EXTRAS=ON PRINTER_PROPERTIES=ON' \
 		'packages      Install MSYS tools and UCRT64 packages with pacman' \
 		'deps          Install packages and build the pinned static Blend2D library' \
@@ -98,8 +111,8 @@ check-abi:
 	done
 
 check: check-abi
-	@for value in "$(OCR)" "$(SCANNER)" "$(SPEECH)" "$(MCP)" "$(JIT)" "$(EXTRAS)" "$(PRINTER_PROPERTIES)"; do \
-		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for OCR, SCANNER, SPEECH, MCP, JIT, EXTRAS and PRINTER_PROPERTIES.' >&2; exit 1; }; \
+	@for value in "$(READER_ONLY)" "$(OCR)" "$(SCANNER)" "$(SPEECH)" "$(MCP)" "$(JIT)" "$(EXTRAS)" "$(PRINTER_PROPERTIES)"; do \
+		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for READER_ONLY, OCR, SCANNER, SPEECH, MCP, JIT, EXTRAS and PRINTER_PROPERTIES.' >&2; exit 1; }; \
 	done
 	@for program in "$(CMAKE)" "$(MSYS_MAKE)" "$(CTEST)" "$(PYTHON)" "$(UCRT64_ROOT)/bin/windres.exe"; do \
 		test -x "$$program" || { echo "Missing $$program. Run make -f Makefile.msys2 packages." >&2; exit 1; }; \
@@ -144,6 +157,7 @@ configure: blend2d
 	$(CONFIGURE) -S . -B "$(BUILD_DIR)" $(CMAKE_ARGS) \
 		-Dblend2d_DIR:PATH=$(call native,$(BLEND2D_PREFIX)/lib/cmake/blend2d) \
 		-DPDF4QT_DEPLOY_PYTHON:FILEPATH=$(call native,$(PYTHON)) \
+		-DPDF4QT_READER_ONLY=$(READER_ONLY) \
 		-DPDF4QT_ENABLE_OCR=$(OCR) -DPDF4QT_OCR_REQUIRED=$(OCR) \
 		-DPDF4QT_ENABLE_SCANNER=$(SCANNER) $(if $(filter OFF,$(SCANNER)),-DPDF4QT_SCANNER_REQUIRED=OFF) \
 		-DPDF4QT_ENABLE_SPEECH=$(SPEECH) -DPDF4QT_ENABLE_MCP=$(MCP) \

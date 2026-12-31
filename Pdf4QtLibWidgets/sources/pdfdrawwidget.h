@@ -44,7 +44,6 @@ class PDFDrawWidgetProxy;
 class PDFModifiedDocument;
 class PDFWidgetAnnotationManager;
 class IDrawWidgetInputInterface;
-class PDFPageContentScene;
 
 class IDrawWidget
 {

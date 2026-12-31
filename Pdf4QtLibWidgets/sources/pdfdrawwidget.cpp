@@ -29,7 +29,6 @@
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfblpainter.h"
-#include "pdfpagecontentelements.h"
 
 #include <QPainter>
 #include <QPointer>

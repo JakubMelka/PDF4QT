@@ -21,22 +21,14 @@
 # SOFTWARE.
 
 add_library(Pdf4QtLibWidgets SHARED
-    sources/pdfadvancedtools.cpp
-    sources/pdfadvancedtools.h
-    sources/pdfannotationstyle.cpp
-    sources/pdfannotationstyle.h
     sources/pdfwidgettool.cpp
     sources/pdfwidgetutils.cpp
     sources/pdfwidgettool.h
     sources/pdfwidgetutils.h
     sources/pdfdrawwidget.cpp
     sources/pdfdrawwidget.h
-    sources/pdfpagecontenteditortools.cpp
-    sources/pdfpagecontenteditortools.h
     sources/pdfwidgetannotation.h
     sources/pdfwidgetannotation.cpp
-    sources/pdfpagecontentelements.cpp
-    sources/pdfpagecontentelements.h
     sources/pdfitemmodels.cpp
     sources/pdfitemmodels.h
     sources/pdfwidgetformmanager.h
@@ -58,8 +50,34 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibWidgets
                        PDF4QTLIBWIDGETSSHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibwidgets_export.h")
 
-# Pdf4QtLibFluent (Qt only): the deferred deletion of the application, PDFDeferredDeletion
-target_link_libraries(Pdf4QtLibWidgets PRIVATE Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Svg Qt6::Widgets)
+target_link_libraries(Pdf4QtLibWidgets PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Widgets)
+
+if(PDF4QT_READER_ONLY)
+    # The canvas needs the Qt-only lifetime implementation, but no Fluent UI.
+    # Export it from the Widgets DLL under its existing public header names.
+    set(_lifetime_dir "${CMAKE_CURRENT_SOURCE_DIR}/../Pdf4QtLibFluent/sources")
+    target_sources(Pdf4QtLibWidgets PRIVATE
+        "${_lifetime_dir}/pdfdeferreddeletion.cpp"
+        "${_lifetime_dir}/pdfdeferreddeletion.h"
+    )
+    target_include_directories(Pdf4QtLibWidgets PUBLIC "${_lifetime_dir}")
+    generate_export_header(Pdf4QtLibWidgets
+        BASE_NAME Pdf4QtLibFluent
+        EXPORT_MACRO_NAME PDF4QTLIBFLUENTSHARED_EXPORT
+        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibfluent_export.h")
+else()
+    target_sources(Pdf4QtLibWidgets PRIVATE
+        sources/pdfadvancedtools.cpp
+        sources/pdfadvancedtools.h
+        sources/pdfannotationstyle.cpp
+        sources/pdfannotationstyle.h
+        sources/pdfpagecontenteditortools.cpp
+        sources/pdfpagecontenteditortools.h
+        sources/pdfpagecontentelements.cpp
+        sources/pdfpagecontentelements.h
+    )
+    target_link_libraries(Pdf4QtLibWidgets PRIVATE Pdf4QtLibFluent Qt6::Svg)
+endif()
 
 if(LINUX_GCC)
     target_link_libraries(Pdf4QtLibWidgets PUBLIC TBB::tbb)

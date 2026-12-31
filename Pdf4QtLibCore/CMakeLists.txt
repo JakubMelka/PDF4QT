@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-add_library(Pdf4QtLibCore SHARED
+set(_core_sources
     sources/pdfglobal.h
     sources/pdfaction.cpp
     sources/pdfaction.h
@@ -555,8 +555,29 @@ add_library(Pdf4QtLibCore SHARED
     ocr.qrc
 )
 
+if(PDF4QT_READER_ONLY)
+    # Keep the parser, rendering, text search, annotations and forms together.
+    # The annotation and form managers also reference the document builder and writer.
+    set(_reader_modules
+        action annotation annotationmanipulator annotationproperties blendfunction blpainter catalog
+        ccittfaxdecoder ccittfaxencoder certificatemanager certificatestore cms colorconvertor
+        colorspaces document documentbuilder documentreader documenttextindex documentwriter encoding
+        executionpolicy file font form formfieldformat function image imageconversion imagescaling
+        jbig2decoder jbig2encoder measure multimedia nametounicode object objectutils optionalcontent
+        outline page pagecontentprocessor pagetransition painter painterutils parser pathboolean pattern
+        pkcs12reader progress renderer resourcewalk securityhandler signaturehandler snapper streamfilters
+        textlayout textlayoutgenerator threadannotations timestampclient utils visitor widgetsnapshot
+        xfaengine xreftable
+    )
+    set(_core_sources sources/pdfglobal.h cmaps.qrc aatl.qrc fonts.qrc)
+    foreach(_module IN LISTS _reader_modules)
+        list(APPEND _core_sources sources/pdf${_module}.cpp sources/pdf${_module}.h)
+    endforeach()
+endif()
+add_library(Pdf4QtLibCore SHARED ${_core_sources})
+
 # The engine-independent audio types are also exercised by the core tests.
-if(PDF4QT_ENABLE_SPEECH OR PDF4QT_BUILD_TESTS)
+if(NOT PDF4QT_READER_ONLY AND (PDF4QT_ENABLE_SPEECH OR PDF4QT_BUILD_TESTS))
     target_sources(Pdf4QtLibCore PRIVATE
         sources/pdfdocumenttool_audiobook.cpp
         sources/pdfdocumenttool_audiobook.h
@@ -580,9 +601,14 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
                        PDF4QTLIBCORESHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibcore_export.h")
 
-target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Network)
-target_link_libraries(Pdf4QtLibCore PRIVATE ${LCMS2_LIBRARIES})
-target_link_libraries(Pdf4QtLibCore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+if(PDF4QT_READER_ONLY)
+    target_compile_definitions(Pdf4QtLibCore PRIVATE PDF4QT_READER_ONLY=1)
+    target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml ${LCMS2_LIBRARIES} OpenSSL::Crypto)
+else()
+    target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Network)
+    target_link_libraries(Pdf4QtLibCore PRIVATE ${LCMS2_LIBRARIES})
+    target_link_libraries(Pdf4QtLibCore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+endif()
 target_link_libraries(Pdf4QtLibCore PRIVATE ZLIB::ZLIB)
 target_link_libraries(Pdf4QtLibCore PRIVATE Freetype::Freetype)
 if(UNIX)

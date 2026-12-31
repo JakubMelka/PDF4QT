@@ -288,6 +288,55 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(deploy.DeployError, "Missing executable: PDF4QT.exe"):
                 deploy.deploy(*args, ocr=False, app_only=True)
 
+    def test_standalone_reader_replaces_editor_and_omits_optional_host_plugins(self):
+        args = self.fixture()
+        prefix, _, _, binaries, data, _, _ = args
+        plugins = prefix / "share/qt6/plugins"
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=True, speech=True)
+            # Switch profiles in a prefix with extra modules installed. Some of the
+            # excluded plugins cannot even load, so they must never enter the graph.
+            pe(plugins / "imageformats/qico.dll")
+            pe(plugins / "imageformats/qwebp.dll", ["unavailable.dll"])
+            pe(plugins / "networkinformation/qnetworklistmanager.dll", ["Qt6Network.dll"])
+            pe(plugins / "tls/qopensslbackend.dll")
+            pe(plugins / "styles/qmodernwindowsstyle.dll")
+            pe(plugins / "styles/qthirdpartystyle.dll", ["Qt6Svg.dll"])
+            pe(plugins / "printsupport/qwindowsprintersupport.dll", ["Qt6PrintSupport.dll"])
+            pe(self.source / "Qt6PrintSupport.dll", ["Qt6Gui.dll"])
+            binaries[:] = [pe(data / "PDF4QT.exe", ["Qt6PrintSupport.dll", "libPdf4QtLibCore.dll"]),
+                           pe(data / "libPdf4QtLibCore.dll", ["libcrypto-3-x64.dll"])]
+            deploy.deploy(*args, ocr=False, reader_only=True)
+        graph = deploy.verify(self.output)["dependencies"]
+        self.assertEqual({path for path in graph if path.startswith("plugins/")}, {
+            "plugins/platforms/qwindows.dll", "plugins/imageformats/qjpeg.dll",
+            "plugins/imageformats/qico.dll", "plugins/styles/qmodernwindowsstyle.dll",
+            "plugins/printsupport/qwindowsprintersupport.dll"})
+        self.assertEqual(graph["legacy.dll"], ["libcrypto-3-x64.dll"])
+        self.assertIn("Qt6PrintSupport.dll", graph)
+        self.assertTrue((self.output / "translations/PDF4QT_en.qm").is_file())
+        for name in ("libPdf4QtLibApp.dll", "PdfTool.exe", "libssl-3-x64.dll", "ocr", "Qt6Multimedia.dll"):
+            self.assertFalse((self.output / name).exists())
+
+    def test_reader_windows_probe_without_svg_network_or_windeployqt(self):
+        args = self.fixture()
+        prefix, _, version, binaries, data, _, _ = args
+        plugins = prefix / "share/qt6/plugins"
+        binaries[:] = [pe(data / "PDF4QT.exe", ["Qt6Gui.dll"])]
+        for plugin in ("imageformats/qsvg.dll", "iconengines/qsvgicon.dll", "tls/qschannelbackend.dll"):
+            (plugins / plugin).unlink()
+        (self.source / "qtpaths.exe").touch()
+        with patch.object(deploy, "WINDOWS", True), patch.object(deploy, "run",
+                side_effect=[str(prefix), version, str(plugins), "PDF4QT", version]):
+            pe(plugins / "imageformats/qico.dll")
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            self.assertEqual(deploy.verify(self.output)["runtime_check"], "PASS")
+        with patch.object(deploy, "WINDOWS", False):
+            (plugins / "imageformats/qico.dll").unlink()
+            with self.assertRaisesRegex(deploy.DeployError, "qico.dll"):
+                deploy.deploy(*args, ocr=False, reader_only=True)
+            self.assertEqual(deploy.verify(self.output)["runtime_check"], "PASS")
+
     def test_speech_off_ignores_preselected_plugins_and_their_imports(self):
         args = self.fixture()
         source = args[0] / "share/qt6/plugins"

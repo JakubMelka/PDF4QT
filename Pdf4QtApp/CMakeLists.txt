@@ -20,12 +20,28 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Executable of the application PDF4QT: a thin main.cpp over Pdf4QtLibApp, with the icon of the
-# application (the picture and the sizes made from it: AppIconGenerator/CMakeLists.txt).
+if(PDF4QT_READER_ONLY)
+    add_library(Pdf4QtReader OBJECT readerview.cpp readerview.h readerfeatures.cpp readerfeatures.h
+                                   readerwindow.cpp readerwindow.h)
+    target_include_directories(Pdf4QtReader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(Pdf4QtReader PUBLIC Pdf4QtLibCore Pdf4QtLibWidgets Qt6::Core Qt6::Gui
+                                             Qt6::Widgets Qt6::PrintSupport Qt6::Concurrent)
+    add_executable(Pdf4QtApp readermain.cpp)
+    target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtReader)
 
-add_executable(Pdf4QtApp
-    main.cpp
-)
+    if(PDF4QT_BUILD_TESTS)
+        add_executable(UnitTestsReader ../UnitTests/tst_readertest.cpp)
+        target_link_libraries(UnitTestsReader PRIVATE Pdf4QtReader Qt6::Test)
+        set_target_properties(UnitTestsReader PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR})
+        add_test(NAME UnitTestsReader COMMAND UnitTestsReader -platform offscreen)
+        add_test(NAME ReaderVersion COMMAND Pdf4QtApp --version)
+        set_tests_properties(ReaderVersion PROPERTIES PASS_REGULAR_EXPRESSION "PDF4QT ${PDF4QT_VERSION}")
+    endif()
+else()
+    add_executable(Pdf4QtApp main.cpp)
+    target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtLibApp Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets)
+endif()
 
 qt_add_resources(Pdf4QtApp appicon
     PREFIX "/pdf4qtapp"
@@ -39,8 +55,6 @@ if(WIN32)
     target_sources(Pdf4QtApp PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
 endif()
 pdf4qt_add_windows_manifest(Pdf4QtApp app.manifest)
-
-target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtLibApp Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets)
 
 set_target_properties(Pdf4QtApp PROPERTIES
     OUTPUT_NAME PDF4QT

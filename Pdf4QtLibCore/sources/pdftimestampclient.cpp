@@ -26,6 +26,7 @@
 #include "pdfoperationcontrol.h"
 #include "pdfsecurityhandler.h"
 
+#ifndef PDF4QT_READER_ONLY
 #include <QDeadlineTimer>
 #include <QEventLoop>
 #include <QHostAddress>
@@ -33,8 +34,10 @@
 #include <QNetworkProxyFactory>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QTimeZone>
 #include <QTimer>
+#endif
+
+#include <QTimeZone>
 
 #if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
 #pragma GCC diagnostic push
@@ -63,6 +66,7 @@
 namespace pdf
 {
 
+#ifndef PDF4QT_READER_ONLY
 /// The network transport of the application (PDFTimestampClient::createNetworkTransport)
 class PDFTimestampNetworkTransport : public PDFTimestampTransport
 {
@@ -86,6 +90,7 @@ class PDFTimestampProxyFactory : public QNetworkProxyFactory
 public:
     virtual QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery& query) override;
 };
+#endif
 
 /// Helpers of PDFTimestampClient
 class PDFTimestampClientHelper
@@ -269,6 +274,7 @@ public:
 
 PDFTimestampTransport::~PDFTimestampTransport() = default;
 
+#ifndef PDF4QT_READER_ONLY
 QList<QNetworkProxy> PDFTimestampProxyFactory::queryProxy(const QNetworkProxyQuery& query)
 {
     const QString host = query.peerHostName();
@@ -463,6 +469,7 @@ PDFTimestampTransport::Response PDFTimestampNetworkTransport::post(const Request
     }
     return response;
 }
+#endif
 
 PDFTimestampClient::PDFTimestampClient(std::shared_ptr<const PDFTimestampTransport> transport) :
     m_transport(std::move(transport))
@@ -486,7 +493,12 @@ std::shared_ptr<const PDFTimestampClient> PDFTimestampClient::createNetworkClien
 
 std::shared_ptr<const PDFTimestampTransport> PDFTimestampClient::createNetworkTransport()
 {
+#ifdef PDF4QT_READER_ONLY
+    // Keep local certificate and timestamp verification. Requests return NoTransport.
+    return {};
+#else
     return std::make_shared<const PDFTimestampNetworkTransport>();
+#endif
 }
 
 bool PDFTimestampClient::validateUrl(const QString& url, QString* errorMessage)
