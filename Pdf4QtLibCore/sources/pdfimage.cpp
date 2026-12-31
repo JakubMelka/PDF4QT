@@ -40,6 +40,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
+#include <QScopeGuard>
 #include <QString>
 #include <cstdint>
 
@@ -800,8 +801,7 @@ public:
     static constexpr JOCTET END_OF_IMAGE[2] = { 0xFF, JPEG_EOI };
 
     /// Checks the size of the decoded image by output_width, output_height and output_components
-    /// of \p codec (computed in 64 bits). A size of zero or above the limits destroys \p codec and
-    /// throws PDFException.
+    /// of \p codec (computed in 64 bits). A size of zero or above the limits throws PDFException.
     static void checkDecodedSize(jpeg_decompress_struct* codec);
 
     /// Computes the bytes of a row (\p bitsPerPixel bits per pixel, the row padded to whole bytes)
@@ -972,7 +972,6 @@ void PDFImageHelper::checkDecodedSize(jpeg_decompress_struct* codec)
 
     if (!error.isEmpty())
     {
-        jpeg_destroy_decompress(codec);
         throw PDFException(error);
     }
 }
@@ -1185,7 +1184,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         // Fix issue, that image doesn't start with FFD8 (start of image marker). If this
         // occurs, try to find sequence FFD8, and if we can find it, then advance the buffer.
         source.startByte = qMax(content.indexOf("\xFF\xD8"), 0);
-        if (source.startByte > 0)
+        if (source.startByte > 0 && errorReporter)
         {
             errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. %1 bytes skipped.").arg(source.startByte));
         }
@@ -1195,7 +1194,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
             char buffer[JMSG_LENGTH_MAX] = { };
             (ptr->err->format_message)(ptr, buffer);
 
-            jpeg_destroy(ptr);
             throw PDFException(PDFTranslationContext::tr("Error reading JPEG (DCT) image: %1.").arg(QString::fromLatin1(buffer)));
         };
 
@@ -1242,6 +1240,9 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
         errorManager.error_exit = errorMethod;
         codec.err = &errorManager;
 
+        // Also release libjpeg's working storage if the output allocation or
+        // a diagnostic throws. The codec is zero-initialized before creation.
+        const auto destroyCodec = qScopeGuard([&codec]() { jpeg_destroy_decompress(&codec); });
         jpeg_create_decompress(&codec);
         codec.src = reinterpret_cast<jpeg_source_mgr*>(&source);
 
@@ -1284,23 +1285,22 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
 
             // Below the limits a row fits into JDIMENSION and the buffer into qsizetype
             const qsizetype rowStride = qsizetype(codec.output_width) * qsizetype(codec.output_components);
-            JSAMPARRAY samples = codec.mem->alloc_sarray(reinterpret_cast<j_common_ptr>(&codec), JPOOL_IMAGE, JDIMENSION(rowStride), 1);
-
             const unsigned int width = codec.output_width;
             const unsigned int height = codec.output_height;
             const unsigned int components = codec.output_components;
-            const unsigned int bitsPerComponent =  8;
-            QByteArray buffer(rowStride * qsizetype(height), 0);
+            const unsigned int bitsPerComponent = 8;
+            QByteArray buffer(rowStride * qsizetype(height), Qt::Uninitialized);
+            JSAMPROW samples = reinterpret_cast<JSAMPROW>(buffer.data());
 
             for (qsizetype row = 0; row < qsizetype(height); ++row)
             {
-                // No row only if libjpeg suspended, which the source never lets it do; the loop
-                // ends then too, and jpeg_finish_decompress refuses the image (too few scanlines)
-                if (jpeg_read_scanlines(&codec, samples, 1) != 1)
+                // Decode directly into the final buffer. The source never
+                // suspends, so no incomplete row may reach the color converter.
+                if (jpeg_read_scanlines(&codec, &samples, 1) != 1)
                 {
-                    break;
+                    throw PDFException(PDFTranslationContext::tr("The JPEG decoder did not return a scan line."));
                 }
-                std::memcpy(buffer.data() + row * rowStride, samples[0], size_t(rowStride));
+                samples += rowStride;
             }
 
             jpeg_finish_decompress(&codec);
@@ -1311,8 +1311,6 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                 errorReporter->reportRenderError(RenderErrorType::Warning, PDFTranslationContext::tr("Malformed data while reading JPEG stream. The data end before the end of image marker."));
             }
         }
-
-        jpeg_destroy_decompress(&codec);
     }
     else if (imageFilterName == "JPXDecode")
     {
@@ -2047,6 +2045,28 @@ QImage PDFImage::getImage(const PDFCMS* cms,
 
 bool PDFImage::canBeConvertedToMonochromatic(const QImage& image)
 {
+    // These are the native outputs of the color-space converters. A photo
+    // usually fails the test on its first pixel. Do not allocate and convert
+    // a full ARGB copy just to inspect it.
+    const auto format = image.format();
+    if (format == QImage::Format_RGB888 || format == QImage::Format_RGBA8888 || format == QImage::Format_RGBA8888_Premultiplied)
+    {
+        const int bytesPerPixel = format == QImage::Format_RGB888 ? 3 : 4;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            const uchar* pixel = image.constScanLine(y);
+            for (int x = 0; x < image.width(); ++x, pixel += bytesPerPixel)
+            {
+                if ((pixel[0] != 0 && pixel[0] != 255) || pixel[1] != pixel[0] || pixel[2] != pixel[0] ||
+                    (bytesPerPixel == 4 && pixel[3] != 255))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     if (image.format() == QImage::Format_Grayscale8)
     {
         // Gray samples are always opaque
@@ -2066,6 +2086,10 @@ bool PDFImage::canBeConvertedToMonochromatic(const QImage& image)
 
     // The conversion does not copy the image, if it is already in the format
     const QImage argb = image.convertToFormat(QImage::Format_ARGB32);
+    if (argb.isNull())
+    {
+        return false;
+    }
     constexpr QRgb black = 0xFF000000;
     constexpr QRgb white = 0xFFFFFFFF;
     for (int y = 0; y < argb.height(); ++y)

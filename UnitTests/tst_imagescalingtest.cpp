@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfimagescaling.h"
+#include "pdfimage.h"
 #include "pdfpainter.h"
 #include "pdfblpainter.h"
 
@@ -170,6 +171,7 @@ private slots:
     void testGeometryNoShrink();
     void testGeometryShrink();
     void testImageTypeDetection();
+    void testMonochromeDetection();
     void testImageTypeDetectionOfDegenerateColorTables();
     void testInkConservation();
     void testStrokePreservation();
@@ -250,6 +252,30 @@ void ImageScalingTest::testGeometryShrink()
     // size of such an axis is limited by the size of the image
     QCOMPARE(pdf::PDFImageScaling::getDownscaledSize(imageSize, QTransform::fromScale(1200.0, 1.0)), QSize(1000, 1));
     QCOMPARE(pdf::PDFImageScaling::getDownscaledSize(imageSize, QTransform::fromScale(1.0, 1000.0)), QSize(1, 800));
+}
+
+void ImageScalingTest::testMonochromeDetection()
+{
+    QVERIFY(!pdf::PDFImage::canBeConvertedToMonochromatic(QImage()));
+    for (auto format : { QImage::Format_RGB888, QImage::Format_RGBA8888, QImage::Format_RGBA8888_Premultiplied })
+    {
+        // Three pixels leave padding in the RGB888 rows. Only the final pixel
+        // distinguishes each photo from a bitonal scan.
+        QImage image(3, 5, format);
+        image.fill(Qt::white);
+        image.setPixelColor(2, 4, Qt::black);
+        QVERIFY(pdf::PDFImage::canBeConvertedToMonochromatic(image));
+        for (const QColor& color : { QColor(0, 0, 1), QColor(255, 254, 255), QColor(127, 127, 127) })
+        {
+            image.setPixelColor(2, 4, color);
+            QVERIFY(!pdf::PDFImage::canBeConvertedToMonochromatic(image));
+        }
+        if (image.hasAlphaChannel())
+        {
+            image.setPixelColor(2, 4, QColor(0, 0, 0, 254));
+            QVERIFY(!pdf::PDFImage::canBeConvertedToMonochromatic(image));
+        }
+    }
 }
 
 void ImageScalingTest::testImageTypeDetection()
