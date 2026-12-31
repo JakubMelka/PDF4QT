@@ -3417,7 +3417,7 @@ void PDFRasterClips::divideByBox(const PDFRasterPlane& plane, const PDFRasterPla
     const int count = PDFRasterCoverageRow::getCount(plane.area.width());
     for (int y = plane.area.top(); y < plane.area.top() + plane.area.height(); ++y)
     {
-        kernel.unpremultiply(plane.getRow(y), plane.getRow(y), boxPart.getRow(y), count);
+        kernel.unpremultiplyBy(plane.getRow(y), boxPart.getRow(y), count);
     }
 }
 

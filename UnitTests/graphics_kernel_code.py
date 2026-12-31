@@ -63,7 +63,7 @@ import tempfile
 # computed) or nothing (a loop that cannot be vectorized)
 KERNELS = {name: 'float' for name in '''
     scale addScaled multiply multiplyBy unite uniteWith complement subtract clamp runningCoverage
-    over overConstant accumulate accumulateConstant accumulatePremultiplied fillStrokeAlpha mix mixConstant unpremultiply
+    over overConstant accumulate accumulateConstant accumulatePremultiplied fillStrokeAlpha mix mixConstant unpremultiply unpremultiplyBy
     convertFromUInt16 convertToUInt16 packArgb32 packRgba64
     sampleBilinear addScaledFromUInt8 addScaledFromUInt16 addProductFromUInt8 addProductFromUInt16 mixColumns combine3 combine4 interpolate sum
     '''.split()}
@@ -73,6 +73,9 @@ KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant'
     '''.split()})
 KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'gatherFromUInt8': 'nothing', 'gatherFromUInt16': 'nothing', 'reduceColumns': 'nothing', 'reducePixels': 'nothing',
                 'swapBytes': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
+
+# The check of the rules of the rows. Only the scalar set of the tests has it in a release build, in another set it would slow down each kernel.
+CHECK_OF_SCALAR_SET = 'checkRows'
 
 # Functions the compilers add for the security of the stack; they are at the end of a kernel, not in its loop
 ALLOWED_CALLS = ('__stack_chk_fail', '__security_check_cookie', '__chkstk')
@@ -456,6 +459,8 @@ def check_kernels(functions, set_name, place, kernels=None):
             is_jump = instruction.mnemonic in ('jmp', 'jmpq', 'b') and ('?' in operands or re.search(r'<(?!.*' + re.escape(function.name) + ')', operands) is not None)
             if set_name != 'Scalar' and (is_call or is_jump) and operands != ALLOWED_REMAINDER_CALL and not any(name in operands for name in ALLOWED_CALLS):
                 problems.append('{}: the kernel {} calls {}'.format(place, kernel, operands))
+        if set_name == 'Scalar' and kernel == CHECK_OF_SCALAR_SET:
+            continue
         if kernel not in kernels:
             problems.append('{}: the function {} is not in the list KERNELS of the gate'.format(place, kernel))
             continue
@@ -480,16 +485,16 @@ def check_report(source, report):
     vectorized = Toolchain.get_vectorized_lines(report)
     problems = []
     function = ''
-    is_debug_code = False
+    is_checking_code = False
     for number, line in enumerate(lines, 1):
-        if line.startswith('#if !defined(NDEBUG)'):
-            is_debug_code = True
+        if line.startswith('#if defined(PDF4QT_KERNEL_CHECKED)'):
+            is_checking_code = True
         elif line.startswith('#endif'):
-            is_debug_code = False
+            is_checking_code = False
         match = re.match(r'^\w.*::(\w+)\(', line)
         if match:
             function = match.group(1)
-        if is_debug_code or not re.match(r'\s+(?:for|while|do)\b', line) or 'NOT VECTORIZED:' in line or number in vectorized:
+        if is_checking_code or not re.match(r'\s+(?:for|while|do)\b', line) or 'NOT VECTORIZED:' in line or number in vectorized:
             continue
         problems.append('{}:{}: a loop of {} is not vectorized'.format(source, number, function))
     if not vectorized:
@@ -670,6 +675,10 @@ def self_test(config, folder):
         avx512_flags = ['/arch:AVX512'] if toolchain.is_msvc else ['/clang:-march=x86-64-v4', '/clang:-mprefer-vector-width=512'] if toolchain.is_msvc_like else ['-march=x86-64-v4', '-mprefer-vector-width=512']
         _, target, _ = compile_probe('probe_good.cpp', avx512_flags)
         expect('AVX-512 in the AVX2 class', check_mixing(toolchain.get_functions(target), 'probe', True), 'an AVX-512 instruction')
+
+    # The check of the rows is only in the scalar set
+    expect('check in the scalar set', check_kernels([Function('_ZN3pdf23PDFGraphicsKernelScalar' + name) for name in ('9checkRowsEv', '5scaleEv')], 'Scalar', 'probe', {'scale': 'nothing'}), None)
+    expect('check in another set', check_kernels([Function('_ZN3pdf21PDFGraphicsKernelAvx2' + name) for name in ('9checkRowsEv', '5scaleEv')], 'Avx2', 'probe', {'scale': 'nothing'}), 'the function checkRows is not in the list')
 
     # A variable computed when the library is loaded
     _, target, _ = compile_probe('probe_initializer.cpp', set_flags)

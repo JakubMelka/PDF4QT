@@ -38,6 +38,7 @@
 #include "pdftilerenderer.h"
 #include "rastertestcatalog.h"
 #include "rastertestdrawer.h"
+#include "rastertestrow.h"
 #include "rastertesttree.h"
 
 #include <algorithm>
@@ -1576,8 +1577,8 @@ void TileRendererTest::conversionOfPlanes()
     cms->counts.clear();
 
     // The pixels beside the rows and under them have other colors, which nobody asks for
-    std::vector<std::vector<float>> source(5, std::vector<float>(size_t(ROW_LENGTH) * (ROW_COUNT + 1), 0.9f));
-    std::vector<std::vector<float>> target(3, std::vector<float>(size_t(ROW_LENGTH) * (ROW_COUNT + 1), -5.0f));
+    std::vector<RasterTestRow> source(5, RasterTestRow(size_t(ROW_LENGTH) * (ROW_COUNT + 1), 0.9f));
+    std::vector<RasterTestRow> target(3, RasterTestRow(size_t(ROW_LENGTH) * (ROW_COUNT + 1), -5.0f));
     const auto getPixel = [&pixels](int x, int y) -> const Pixel& { return pixels[size_t(x / 2 + y) % pixels.size()]; };
     for (int y = 0; y < ROW_COUNT; ++y)
     {
@@ -1628,7 +1629,7 @@ void TileRendererTest::conversionOfManyColors()
     cms->counts.clear();
 
     const auto getTint = [](size_t component, int x, int y) { return component == 0 ? float(x) / 128.0f : component == 1 ? float(y) / 128.0f : 0.0f; };
-    std::vector<std::vector<float>> planes(8, std::vector<float>(size_t(COUNT) * COUNT, 1.0f));
+    std::vector<RasterTestRow> planes(8, RasterTestRow(size_t(COUNT) * COUNT, 1.0f));
     for (int y = 0; y < COUNT; ++y)
     {
         for (int x = 0; x < COUNT; ++x)
@@ -1665,13 +1666,13 @@ void TileRendererTest::conversionOfGrays()
     // Gray is only the black ink (10.4.2.3), each pixel has its own
     const pdf::PDFCMSPointer cms(new pdf::PDFCMSGeneric());
     const pdf::PDFRasterColorConversion conversion(RasterTestTree::createSpace(RasterColorSpace::Model::Gray), RasterTestTree::createSpace(RasterColorSpace::Model::CMYK), cms, pdf::RenderingIntent::Perceptual);
-    std::vector<float> gray;
+    RasterTestRow gray;
     for (int i = 0; i < 16; ++i)
     {
         gray.push_back(float(i) / 32.0f);
     }
-    const std::vector<float> alpha(16, 0.5f);
-    std::vector<std::vector<float>> results(4, std::vector<float>(16, -1.0f));
+    const RasterTestRow alpha(16, 0.5f);
+    std::vector<RasterTestRow> results(4, RasterTestRow(16, -1.0f));
     pdf::PDFGraphicsKernelMemory memory;
     memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(conversion.getMemorySize(16)));
     const std::array<const float*, 1> colors = { gray.data() };
@@ -1711,13 +1712,13 @@ void TileRendererTest::conversionWithoutProfiles()
             const pdf::PDFRasterColorConversion conversion(source, target, cms, pdf::RenderingIntent::Perceptual);
             pdf::PDFGraphicsKernelMemory memory;
             memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(conversion.getMemorySize(16)));
-            const std::vector<float> color(16, 0.125f);
-            const std::vector<float> alpha(16, 0.5f);
-            std::vector<std::vector<float>> results(3, std::vector<float>(16, -1.0f));
+            const RasterTestRow color(16, 0.125f);
+            const RasterTestRow alpha(16, 0.5f);
+            std::vector<RasterTestRow> results(3, RasterTestRow(16, -1.0f));
             const std::array<const float*, 1> colors = { color.data() };
             const std::array<float*, 3> targets = { results[0].data(), results[1].data(), results[2].data() };
             conversion.convert(colors.data(), alpha.data(), targets.data(), 16, 16, 1, memory);
-            for (const std::vector<float>& result : results)
+            for (const RasterTestRow& result : results)
             {
                 QVERIFY(std::all_of(result.cbegin(), result.cend(), [](float value) { return std::abs(value - 0.25f) < 1e-6f; }));
             }
@@ -1823,7 +1824,7 @@ void TileRendererTest::memoryOfSinks()
     }
 
     const int componentCount = drawList.getSpaceComponentCount(0);
-    std::vector<std::vector<float>> planes(size_t(componentCount) + 1);
+    std::vector<RasterTestRow> planes(size_t(componentCount) + 1);
     std::vector<const float*> colors;
     for (size_t i = 0; i < planes.size(); ++i)
     {
