@@ -151,6 +151,10 @@ void AppScrollBarGuard::verify(QWidget* window)
 
 QString AppScrollBarGuard::describe(const QScrollBar* scrollBar)
 {
+    if (!scrollBar)
+    {
+        return QStringLiteral("Missing scroll bar");
+    }
     QStringList path;
     for (const QWidget* widget = scrollBar; widget && path.size() < 7; widget = widget->parentWidget())
     {

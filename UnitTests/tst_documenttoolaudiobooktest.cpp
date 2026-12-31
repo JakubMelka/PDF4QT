@@ -749,7 +749,9 @@ void DocumentToolAudioBookTest::twentyMinutes()
     QVariantMap parameters;
     parameters.insert(QStringLiteral("editedStream"), QVariant::fromValue(pdf::PDFDocumentToolAudioBookStream(pdf::PDFDocumentTextFlow(std::move(items)))));
 
+#ifdef Q_OS_WIN
     const qint64 memoryBefore = FakeEngineState::getMemory();
+#endif
 
     QElapsedTimer timer;
     timer.start();

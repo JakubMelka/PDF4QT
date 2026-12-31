@@ -4286,7 +4286,6 @@ void AppContentTest::helpPageNavigation()
     QCoreApplication::processEvents();
     QVERIFY(fixture.window->getNavigator()->goBack());
     QCoreApplication::processEvents();
-    page = fixture.page<pdf::PDFAppHelpPage>();
     static_cast<pdf::PDFAppWorkspaceTab*>(fixture.currentTab())->getHeader()->getBreadcrumb()->getLinks().front()->click();
     QCoreApplication::processEvents();
     QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, QStringLiteral("manual"));
