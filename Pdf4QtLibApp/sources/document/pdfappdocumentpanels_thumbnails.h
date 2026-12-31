@@ -183,13 +183,13 @@ public:
     /// Most pages queued or being rendered at once (more visible rows wait for the next pass)
     static constexpr int MAXIMUM_PENDING_PAGES = 64;
 
-    /// Rendering a thumbnail still decodes full-sized images. Four 8 MP
+    /// Masked or non-JPEG thumbnails can require full-sized images. Four 8 MP
     /// images at four bytes per pixel already cost about 122 MiB before
     /// conversion buffers, the page cache and the independent canvas workers.
     static constexpr int MAXIMUM_RENDER_THREADS = 4;
 
     /// A worker without work waits so long for the next page before it ends (its caches
-    /// stay for the next scroll); meanwhile its thread belongs to the other tasks of the pool
+    /// stay for the next scroll when the thumbnail pool has spare capacity).
     static constexpr int WORKER_IDLE_TIMEOUT_MS = 1000;
 
     explicit PDFAppThumbnailScheduler(PDFAppThumbnailsModel* model, QAbstractItemView* view, QObject* parent);

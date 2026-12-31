@@ -262,6 +262,10 @@ public:
         std::sort(std::execution::seq, first, last, f);
     }
 
+    /// Shared by the thumbnail views. Image decoding never occupies a
+    /// worker reserved for foreground page compilation or document I/O.
+    static QThreadPool* getThumbnailThreadPool();
+
     /// Returns maximal number of threads for given scope
     static int getMaxThreadCount(Scope scope);
 
@@ -272,7 +276,7 @@ public:
     /// the application (the start of the destructor of QApplication / QCoreApplication)
     /// calls it: it waits for the jobs of the global thread pool of Qt (QtConcurrent::run,
     /// startTask with QThreadPool::globalInstance - the jobs, which nobody waits for), then
-    /// for the two pools of the policy. The destructor of QGuiApplication deletes the thread
+    /// for the thumbnail pool and the two rendering pools. The destructor of QGuiApplication deletes the thread
     /// pool of Qt GUI, which a job converting or painting a QImage starts its parts in, and
     /// QCoreApplication waits for its global pool only after that.
     static void finalize();

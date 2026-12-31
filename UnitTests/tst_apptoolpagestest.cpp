@@ -2341,11 +2341,9 @@ void AppToolPagesTest::gridPicturesOfHostilePages()
 
 void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
 {
-    // The workers of the pictures are tasks of the global thread pool of Qt, which also runs
-    // the reading and the saving of the documents and the runs of the tools (QtConcurrent::run,
-    // PDFDocumentToolRunner). A worker waiting for the next page (WORKER_IDLE_TIMEOUT_MS) gives
-    // its thread to the other tasks (QThreadPool::releaseThread): with a pool as large as the
-    // workers, a task started after the last picture runs at once, not after the idle time
+    // Image workers are isolated from the general Qt pool used for document I/O.
+    QVERIFY(pdf::PDFExecutionPolicy::getThumbnailThreadPool() != QThreadPool::globalInstance());
+    QVERIFY(pdf::PDFExecutionPolicy::getThumbnailThreadPool()->maxThreadCount() <= pdf::PDFAppThumbnailScheduler::MAXIMUM_RENDER_THREADS);
     using H = PagesGuiHelper;
     QThreadPool* pool = QThreadPool::globalInstance();
     const int poolThreadCount = pool->maxThreadCount();
@@ -2369,7 +2367,7 @@ void AppToolPagesTest::gridWorkersLeaveGlobalPoolWhenIdle()
     QVERIFY(H::waitForVisiblePictures(grid));
     QCOMPARE(grid->getScheduler()->getMaximumRenderingCount(), 2);
 
-    // Both workers wait for the next page now: the task gets a thread at once
+    // The general pool must still accept work immediately.
     std::shared_ptr<std::atomic_bool> isRun = std::make_shared<std::atomic_bool>(false);
     QElapsedTimer timer;
     timer.start();

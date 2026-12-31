@@ -394,9 +394,7 @@ public:
     std::map<PDFObjectReference, OCState> optionalContentStates;
     int threadCount = 1;
 
-    /// The pool of the workers: the global pool of Qt, which also reads and saves the
-    /// documents and runs the tools (a waiting worker gives its thread back to it)
-    QThreadPool* pool = QThreadPool::globalInstance();
+    QThreadPool* pool = PDFExecutionPolicy::getThumbnailThreadPool();
 
     virtual bool isOperationCanceled() const override
     {
@@ -473,16 +471,12 @@ public:
             PDFAppThumbnailRenderPage page;
             {
                 QMutexLocker locker(&m_mutex);
-                if (m_queue.empty() && !isOperationCanceled())
+                if (m_queue.empty() && !isOperationCanceled() && pool->activeThreadCount() < pool->maxThreadCount())
                 {
-                    // A waiting worker is no task of the pool: the other tasks (the reading,
-                    // the saving, a run of a tool) get its thread meanwhile, it is taken
-                    // again for the next page (else waiting workers hold the pool for
-                    // WORKER_IDLE_TIMEOUT_MS, RGRID 2026-11-07)
+                    // Reuse the context on the next scroll only when there is
+                    // spare capacity for another view. Never oversubscribe.
                     ++m_idleCount;
-                    pool->releaseThread();
                     PDFThreadAnnotations::wait(m_condition, &m_mutex, QDeadlineTimer(PDFAppThumbnailScheduler::WORKER_IDLE_TIMEOUT_MS));
-                    pool->reserveThread();
                     --m_idleCount;
                 }
 
