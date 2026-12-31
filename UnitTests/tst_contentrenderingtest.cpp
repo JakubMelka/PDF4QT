@@ -369,6 +369,13 @@ void ContentRenderingTest::cmykImageWithoutProfile()
             QCOMPARE(image.pixel(c, k), QColor::fromCmykF(ink, ink, ink, float(k / 255.0)).rgb());
         }
     }
+
+    // On 16-bit samples Qt's intermediate rounding can affect the final byte.
+    const pdf::PDFImageData precise(4, 16, 1, 1, 8, pdf::PDFImageData::MaskingType::None,
+                                    QByteArray::fromHex("06e0 06e0 06e0 63b5"), {}, {}, {});
+    const QImage highDepth = colorSpace->getImage(precise, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    const float ink = float(1760 / 65535.0);
+    QCOMPARE(highDepth.pixel(0, 0), QColor::fromCmykF(ink, ink, ink, float(25525 / 65535.0)).rgb());
 }
 
 void ContentRenderingTest::cmykProfileCache()

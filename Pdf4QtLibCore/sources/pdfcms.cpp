@@ -33,6 +33,7 @@
 #include <QReadWriteLock>
 #include <QSet>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <deque>
@@ -422,9 +423,14 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors,
     if (!transform)
     {
         reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Conversion from CMYK to output device using CMS failed."));
-        // Without a device profile the scalar transform will also fail for
-        // every pixel. Use the generic CMYK conversion for the entire row.
-        if (!m_profiles[CMYK])
+        // Without a profile the scalar transform fails for every pixel.
+        // The generic formula matches Qt exactly for byte samples. Keep
+        // Qt's intermediate rounding for higher precision and Decode arrays.
+        const auto isByteSample = [](float value)
+        {
+            return value >= 0.0f && value <= 1.0f && value == float(qRound(value * 255.0f) * (1.0 / 255.0));
+        };
+        if (!m_profiles[CMYK] && std::all_of(colors.cbegin(), colors.cend(), isByteSample))
         {
             static const PDFCMSGeneric fallback;
             return fallback.fillRGBBufferFromDeviceCMYK(colors, intent, outputBuffer, reporter);
