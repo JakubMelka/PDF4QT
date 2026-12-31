@@ -119,7 +119,10 @@ TESTS = {
     'pdffunction': 'UnitTests,UnitTestsContentHelpers,UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterSoftMask:randomPages',
     'pdfshadinggradient': 'UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsColorsAndShadings',
     'pdfcolorspaces': 'UnitTestsColor,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsDefaultColorSpaces,UnitTestsRasterColor',
+    'pdfcontentcolor': 'UnitTestsContentColor,UnitTestsRasterColor',
+    'pdfgraphicskernel': 'UnitTestsGraphicsKernel,UnitTestsGraphicsKernelAccess',
     'pdfgraphicskernel_impl': 'UnitTestsGraphicsKernel',
+    'pdfgraphicskernelmemory': 'UnitTestsGraphicsKernel',
 }
 
 # Headers mutated with a source beside its own one
@@ -2167,7 +2170,7 @@ class Run:
         source = self.get_source(mutation)
         record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
                   'text': source.lines[mutation.line - 1].strip()[:200], **result, 'seconds': round(seconds, 2),
-                  'function': source.get_unit(mutation.begin).fingerprint, 'tests': self.tests}
+                  'function': source.get_unit(mutation.begin).fingerprint, 'tests': self.tests, **({'alone': True} if self.arguments.alone else {})}
         with self.write_lock:
             with open(self.results_path, 'a', encoding='utf-8') as file:
                 file.write(json.dumps(record) + '\n')
