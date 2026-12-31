@@ -1494,7 +1494,7 @@ void PDFRasterImageStripSource::addObject(const QRect& bounds) const
     {
         m_paintSource->addObject(bounds);
     }
-    visitStrips(getOriented(bounds), [](const Strip& strip, const QRect& pixels) { strip.source->addObject(pixels); });
+    visitStrips(getOriented(bounds), QPointF(), [](const Strip& strip, const QRect& pixels) { strip.source->addObject(pixels); });
 }
 
 void PDFRasterImageStripSource::finishObjects(PDFRasterPreparation& preparation) const
