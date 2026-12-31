@@ -833,6 +833,7 @@ Found when the whole Ghent suite was drawn (2026-12-30). The renderer draws the 
 Left by the colors of the third wave:
 
 - **Paper under a white object**: the picture of the inks multiplies the paper through the inks, so a white object shows the paper; the image sink composes with the paper by 11.4.7. Both ways are needed or one of them is chosen together with the simulation of the paper.
+- **Two weights of the same text on a CMYK page, not a defect**: without the simulation of the inks, the edges of black text on the bare paper are mixed in RGB, and over a painted white box in CMYK, so the first one looks darker (measured 34.9 against 21.7 of the mean darkness). 11.4.7 requires it: the result of the page is converted to the color space of the output first and then composited with the paper. The picture of the inks has another output, there both are equally light. As the simulation of the overprint is on by default (fifth wave), black text on CMYK pages will look a bit lighter than today: show it to the owner before the switch.
 - **Highlight of the overprint**: the difference of two lists that differ only in `isOverprintUsed`.
 - **An unusable default space** (for example with a wrong number of components) used by an image, a shading or the `/CS` of a group does not fall back to the device space; the color operators and the uncolored patterns do.
 
