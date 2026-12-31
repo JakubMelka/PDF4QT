@@ -64,6 +64,25 @@ Measured once, while the machine was also compiling, so only the ratios matter. 
 
 The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On the 76 of 177 pages of the Ghent suite that the new renderer draws completely, it needs (median) 3.7 times the time of Blend2D for the test pages and 2.1 times for the text pages at 1000 px, 2.1 and 1.9 times at 4096 px, and about as much as `QPainter`. The worst page is GWG 16.4 (blend modes in ICC based CMYK), 9.7 times at 1000 px.
 
+**After the third wave** (2026-12-31, one thread, 185 pages, the longer side has 1000 or 4096 px). The time in milliseconds is the geometric mean of the recording or compiling with the first drawing; the peak of the memory in MiB contains the finished picture. The old renderer had 10 seconds for a page and did not finish 14 of them, they are not in its means. Images with one component, small images in patterns and Lab profiles were changed after this measurement.
+
+| Pages | Old | New | New with inks | QPainter | Blend2D | Peak old | Peak new | Peak Blend2D |
+|---|---|---|---|---|---|---|---|---|
+| 35 synthetic, 1000 px | 1000 | 19 | 68 | 41 | 38 | 261 | 6 | 16 |
+| 61 of the Ghent suite, 1000 px | 888 | 18 | 27 | 21 | 13 | 148 | 10 | 7 |
+| 48 real, 1000 px | 961 | 6.1 | 19 | 9.9 | 7.6 | 156 | 8 | 8 |
+| 41 with photographs, 1000 px | 1900 | 65 | 76 | 48 | 36 | 420 | 18 | 14 |
+| 35 synthetic, 4096 px | - | 123 | 500 | 122 | 123 | - | 50 | 71 |
+| 61 of the Ghent suite, 4096 px | - | 74 | 139 | 54 | 32 | - | 47 | 44 |
+| 48 real, 4096 px | - | 32 | 129 | 36 | 25 | - | 54 | 54 |
+| 41 with photographs, 4096 px | - | 233 | 317 | 110 | 72 | - | 70 | 67 |
+
+- The old renderer does the work of "new with inks": it is 16 to 53 times slower. Only three RGB pages are slower with the inks than in the old one (two shadings over the page, 2000 small images), because their pixels go to CMYK and back.
+- A page drawn again is 2.3 to 13 times slower than in Blend2D, which has the colors converted in advance. Nearly all of the difference is the color management.
+- Foreign renderers, the time divided by ours at 1000 / 4096 px: PDFium 0.24 to 0.66 / 0.36 to 0.65, MuPDF 0.34 to 0.65 / 1.2 to 1.7 (this build has no ICC profiles), Poppler 1.4 to 2.8 / 2.5 to 3.1, Ghostscript 1.1 to 2.3 / 1.3 to 2.5. Three of them ran in WSL.
+- **Correctness**, 66 own pages with 372 areas, expected colors computed from the clauses of ISO 32000-2: new 372 right, Ghostscript 351, the old renderer 343, MuPDF 322 and 30 imprecise, Poppler 318, PDFium 303, the normal view 162. PDFium does not simulate the overprint, MuPDF has no ICC profiles.
+- **Ghent suite**, 61 pages, pages with a cross found by a program: new with inks 0, Poppler 4, the old renderer 8, MuPDF and Ghostscript 11, PDFium 27, the normal view 28.
+
 ### Wrong results, reproduced
 
 | # | Defect | Expected | Drawn today | Where |
