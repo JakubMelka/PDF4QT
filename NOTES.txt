@@ -85,11 +85,11 @@ Section 8: Issues
  - 8.6.5.5 Without a valid /Range the components of an ICCBased space of a
    profile of L*a*b* have the ranges of Table 68 (0 to 100, -128 to 127), not the
    default 0 to 1 of Table 65, which cannot match such a profile. A valid /Range
-   is used as it is. A /Range with a minimum over its maximum, with a number that
-   is not finite or of another size is not valid, also in the space Lab: the
-   default ranges are used for all the components. If the profile cannot be used,
-   the space Lab with the white point D50 is used, not an /Alternate of another
-   kind
+   is used as it is. A /Range with a minimum over its maximum, with an item that
+   is not a number (or not a finite one) or of another size is not valid, also in
+   the space Lab: the default ranges are used for all the components. If the
+   profile cannot be used, the space Lab with the white point D50 is used, not an
+   /Alternate of another kind
  - 8.6.5.7 A color of a CIE-based CMYK space, which is the space of the
    transparency group, is not converted, but the nonzero overprint mode (OPM 1)
    applies to it only when it was given in DeviceCMYK and replaced by
@@ -120,6 +120,15 @@ Section 8: Issues
    parameter dictionary (TR, TR2, BG, BG2, UCR, UCR2, HT) and the painting of
    an image, which the specification forbids there too, are applied (read
    from the code on 2026-11-26, not tested)
+ - 8.7.4.5.4 The circles of a radial shading (type 3), whose difference of the
+   radii differs from the distance of the centers by less than about 1e-6 of it,
+   are taken as circles that touch each other from inside, because producers
+   round the numbers of such circles. With /Extend the area is then a half plane,
+   as for circles that touch exactly. Read literally, a slightly larger
+   difference of the radii would paint also the rest of the page, and a slightly
+   smaller one also the inside of the first circle, by circles about a million
+   times larger or farther away (PDFShadingGeometry, both renderers;
+   owner 2026-12-31)
  - 7.8.2, 8.4.2 Nested contents (a form XObject, a cell of a tiling pattern, a
    glyph procedure of a Type 3 font) share the stack of q / Q, the marked
    content stack and the level of BX / EX with the content, which uses them:

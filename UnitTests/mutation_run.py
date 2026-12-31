@@ -118,7 +118,7 @@ TESTS = {
     'pdfrastersoftmask': 'UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages',
     'pdfrasterpattern': 'UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
     'pdfrastershading': 'UnitTestsRasterShading,UnitTestsTileRenderer',
-    'pdfrastershadingmesh': 'UnitTestsRasterShading,UnitTestsTileRenderer',
+    'pdfrastershadingmesh': 'UnitTestsRasterShadingMesh,UnitTestsRasterShading,UnitTestsTileRenderer',
     'pdfpattern': 'UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsPageDrawing',
     'pdffunction': 'UnitTests,UnitTestsContentHelpers,UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterSoftMask:randomPages',
     'pdfshadinggradient': 'UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsColorsAndShadings',

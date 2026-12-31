@@ -74,7 +74,7 @@ public:
     /// Box of the cell [0, 0]
     const QRectF& getDeviceBox() const { return m_deviceBox; }
 
-    /// Which cells have a common area?
+    /// Which cells have a common area? A narrow strip (\sa isDisjoint) is not one.
     enum class Overlap
     {
         None,           ///< No cells
@@ -83,6 +83,9 @@ public:
     };
 
     Overlap getOverlap() const { return m_overlap; }
+
+    /// Is there a narrow common strip of the cells that have no common area?
+    bool hasStrip() const { return m_hasStrip; }
 
     /// Estimated number of the cells in the area, from the area where the corner of such a cell can be
     double getCellCount(const QSizeF& area) const;
@@ -98,6 +101,15 @@ public:
 
 private:
     static constexpr double MAXIMUM_ERROR = 1e-6;
+
+    /// The widest strip that is not a common area, in pixels, and as a part of the step of the cells smaller than a pixel. If the next cell begins at
+    /// the part f of a pixel and the strip has the width s, then cells painted over each other cover 1 - f * (1 - f - s) of it: a line up to 1/4
+    /// lighter, for the most ((1 - s) / 2)^2. The sum of the cells is larger by the part s at most, which is less up to s = 0.17. Where the strips of
+    /// both directions meet, it is (1 + s)^2.
+    static constexpr double MAXIMUM_STRIP = 0.125;
+
+    /// A smaller strip, as a part of the step, comes from the arithmetic and is not visible
+    static constexpr double ROUNDING = 1e-9;
 
     /// Most steps, after which a cell is at whole pixels
     static constexpr int MAXIMUM_STEPS = 16;
@@ -115,6 +127,14 @@ private:
 
     static double getCross(const QPointF& first, const QPointF& second) { return first.x() * second.y() - first.y() * second.x(); }
 
+    /// Have the cells beside each other no common area, or only a narrow strip? The numbers of a document are rounded, so a box can be larger than
+    /// the step by 0.001 or 0.01. The answer depends only on the pattern and its matrix without the translation.
+    /// \param size Size of the box in the direction of the step
+    /// \param step The step
+    /// \param vector Pixels of the unit in this direction
+    /// \param otherVector Pixels of the unit in the direction of the common side
+    static bool isDisjoint(double size, double step, const QPointF& vector, const QPointF& otherVector);
+
     QRectF m_box;
     double m_xStep = 0.0;
     double m_yStep = 0.0;
@@ -126,18 +146,27 @@ private:
     Step m_row;
     bool m_isValid = false;
     Overlap m_overlap = Overlap::Everything;
+    bool m_hasStrip = false;
 };
+
+bool PDFRasterLattice::isDisjoint(double size, double step, const QPointF& vector, const QPointF& otherVector)
+{
+    // The distance of two parallel sides in the pixels, the cells can be turned and skewed
+    const double scale = std::abs(getCross(vector, otherVector)) / std::hypot(otherVector.x(), otherVector.y());
+    return (size - step) * scale <= MAXIMUM_STRIP * std::min(step * scale, 1.0);
+}
 
 PDFRasterLattice::PDFRasterLattice(const PDFRasterTiling& tiling, const QTransform& patternToDevice) :
     m_box(tiling.boundingBox),
     m_xStep(tiling.xStep),
     m_yStep(tiling.yStep)
 {
-    // The numbers of a document are rounded
-    constexpr double TOLERANCE = 1.0 + 1e-9;
-    const bool isRowDisjoint = m_box.width() <= m_xStep * TOLERANCE;
-    const bool isColumnDisjoint = m_box.height() <= m_yStep * TOLERANCE;
+    const QPointF xUnit(patternToDevice.m11(), patternToDevice.m12());
+    const QPointF yUnit(patternToDevice.m21(), patternToDevice.m22());
+    const bool isRowDisjoint = isDisjoint(m_box.width(), m_xStep, xUnit, yUnit);
+    const bool isColumnDisjoint = isDisjoint(m_box.height(), m_yStep, yUnit, xUnit);
     m_overlap = isRowDisjoint && isColumnDisjoint ? Overlap::None : isRowDisjoint || isColumnDisjoint ? Overlap::Rows : Overlap::Everything;
+    m_hasStrip = (isRowDisjoint && m_box.width() > m_xStep * (1.0 + ROUNDING)) || (isColumnDisjoint && m_box.height() > m_yStep * (1.0 + ROUNDING));
     QTransform toDevice = patternToDevice;
     if (isColumnDisjoint && !isRowDisjoint)
     {
@@ -325,6 +354,7 @@ void PDFRasterLattice::forEachCell(const QRect& area, const QPointF& offset, con
 ///   added: two halves are a whole pixel and nothing is visible between the cells. Overlapping cells are painted over each other by the rows and in
 ///   them by the columns (the order is not defined, 8.7.3.1). If they overlap only in one direction, the cells beside each other in the other one are
 ///   added first. Each cell is painted as a group cut by its box once, so the result does not depend on the elements inside of it.
+/// - Cells with a narrow common strip are added too, and a pixel, whose sum is over 1, gets the mean of its cells by their areas.
 /// - If the cells come to whole pixels after a few steps and need no backdrop, the pattern has a small period, which is computed once in the
 ///   preparation and copied then.
 class PDFRasterTilingSource : public PDFRasterSource
@@ -822,6 +852,10 @@ void PDFRasterTilingSource::drawRows(const Rows& rows, PDFTileRenderer& renderer
     {
         if (!rowPixels.isEmpty())
         {
+            if (m_lattice.hasStrip())
+            {
+                renderer.limitPlanes(rowPlanes, rowPixels);
+            }
             renderer.paintPlanes(sum, rowPlanes, rowPixels);
             renderer.clearPixels(rowPlanes, rowPixels);
             rowPixels = QRect();
@@ -889,6 +923,10 @@ void PDFRasterTilingSource::drawRows(const Rows& rows, PDFTileRenderer& renderer
         }
     }
     finishRow();
+    if (overlap == Overlap::None && m_lattice.hasStrip())
+    {
+        renderer.limitPlanes(sum, rows.area);
+    }
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const int count = PDFGraphicsKernelMemory::getRowLength(rows.area.width(), sizeof(float));

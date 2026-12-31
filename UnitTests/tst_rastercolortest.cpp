@@ -92,6 +92,8 @@ private slots:
     void overprintModeWithDefaultCmyk();
     void equalProfiles();
     void equalSpaces();
+    void rangeOfGroupSpace_data();
+    void rangeOfGroupSpace();
     void labProfile_data();
     void labProfile();
     void labProfileOfGroup();
@@ -1232,7 +1234,9 @@ void RasterColorTest::effectiveSpaces()
     const auto createCalRgb = [](const QByteArray& gamma)
     {
         const pdf::PDFDocument document;
-        pdf::PDFParser parser("[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [" + gamma + "] >>]", nullptr, pdf::PDFParser::None);
+        // The parser reads the text in place, so the text has to live as long as the parser
+        const QByteArray text = "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [" + gamma + "] >>]";
+        pdf::PDFParser parser(text, nullptr, pdf::PDFParser::None);
         return pdf::PDFAbstractColorSpace::createColorSpace(nullptr, &document, nullptr, parser.getObject());
     };
     const pdf::PDFColorSpacePointer outer = createCalRgb("1 1 1");
@@ -1586,6 +1590,36 @@ void RasterColorTest::equalSpaces()
     QVERIFY(!pdf::PDFFunction::isEqual(identity, nullptr) && !pdf::PDFFunction::isEqual(nullptr, identity) && pdf::PDFFunction::isEqual(nullptr, nullptr));
 }
 
+void RasterColorTest::rangeOfGroupSpace_data()
+{
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    QTest::newRow("from 0.2") << 0.2 << 1.0;
+    QTest::newRow("to 0.8") << 0.0 << 0.8;
+    QTest::newRow("to 0.9") << 0.0 << 0.9;
+}
+
+void RasterColorTest::rangeOfGroupSpace()
+{
+    // 8.6.5.5: a color out of /Range is replaced by the nearest valid one, also when the group has the same space and nothing is converted
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    RasterTestPage page;
+    const QByteArray range = RasterTestPage::numbers({ minimum, maximum });
+    const QByteArray space = "[/ICCBased " + page.addStream("/N 3 /Range [" + range + " " + range + " " + range + "]", RasterTestProfiles::createRgb(1.0)) + "]";
+    page.setGroup("/CS " + space);
+    page.add(page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 1, 1, 1 })) + " sh");
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    const RasterTestImage image = draw(page, options);
+    for (const int x : { 0, 30, 100, 170, 199 })
+    {
+        const double value = std::clamp((x + 0.5) / 200.0, minimum, maximum);
+        const QString failure = compare(image, x, 100, { value, value, value, 1.0 }, 1.0e-4);
+        QVERIFY2(failure.isEmpty(), qPrintable(QString("Pixel %1: %2").arg(x).arg(failure)));
+    }
+}
+
 RasterColorTest::Values RasterColorTest::getSrgbFromLab(const Values& lab)
 {
     // CIE 15: L*a*b* of the white D50 to XYZ, then the matrix of sRGB adapted to D50 (Bradford) and the curve of IEC 61966-2-1
@@ -1612,6 +1646,8 @@ void RasterColorTest::labProfile_data()
     QTest::newRow("range with a wrong number of values") << QByteArray("/Range [0 1 0 1]") << -128.0 << 127.0;
     QTest::newRow("range with the maximum before the minimum") << QByteArray("/Range [100 0 127 -128 127 -128]") << -128.0 << 127.0;
     QTest::newRow("range with one wrong pair") << QByteArray("/Range [0 100 -20 20 20 -20]") << -128.0 << 127.0;
+    QTest::newRow("range with an item that is not a number") << QByteArray("/Range [0 100 /X 20 -20 20]") << -128.0 << 127.0;
+    QTest::newRow("longer range") << QByteArray("/Range [0 100 -20 20 -20 20 0 1]") << -128.0 << 127.0;
     QTest::newRow("range of the profile") << QByteArray("/Range [0 100 -128 127 -128 127]") << -128.0 << 127.0;
     QTest::newRow("a part of the range") << QByteArray("/Range [0 100 -20 20 -20 20]") << -20.0 << 20.0;
     QTest::newRow("alternate space Lab") << QByteArray("/Alternate [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]") << -128.0 << 127.0;

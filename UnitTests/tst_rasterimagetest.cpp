@@ -34,6 +34,7 @@
 #include "rastertestdrawer.h"
 #include "rastertestpages.h"
 
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include <algorithm>
@@ -175,6 +176,8 @@ private slots:
     void thinNeighbors_data();
     void thinNeighbors();
     void joinedStrips();
+    void joinedColors_data();
+    void joinedColors();
     void overprintedStrips();
     void manyStrips();
     void joinedKinds_data();
@@ -198,6 +201,9 @@ private slots:
     void stripsWithOthers_data();
     void stripsWithOthers();
     void stripsWithTwoClips();
+    void hiddenStrips();
+    void stripsWithClippedImages();
+    void stripsAtSideOfClip();
     void stripsOnHighPage();
     void thinTiles_data();
     void thinTiles();
@@ -240,6 +246,7 @@ private slots:
     void jpeg2000ColorKeys_data();
     void jpeg2000ColorKeys();
     void jpeg2000Bits();
+    void jpeg2000ManyBits();
     void jpeg2000Indexed_data();
     void jpeg2000Indexed();
     void jpeg2000Masks_data();
@@ -422,6 +429,10 @@ private:
 
     /// A page with images of all kinds at many places
     static void addAllKinds(RasterTestPage& page);
+
+    /// Calls each source of the page for all the tiles. It has exactly the memory it announced. The memory and the planes have no numbers before, so
+    /// something not written is found; nothing is written behind the rows and under the last one.
+    static QString checkSources(const PDFDocument& document, const RasterTestDrawOptions& options, int tileSize, int minimumSourceCount);
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1293,6 +1304,101 @@ void RasterImageTest::manyStrips()
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
+void RasterImageTest::joinedColors_data()
+{
+    QTest::addColumn<QByteArray>("groupSpace");
+    QTest::addColumn<int>("inkCount");
+    QTest::addColumn<QList<int>>("inks");
+    // An ink of an image, or -1 for an image in the space of the group, or -2 for one with all the inks
+    QTest::newRow("DeviceRGB") << QByteArray("/DeviceRGB") << 0 << QList<int>{ -1, -1, -1 };
+    QTest::newRow("DeviceCMYK") << QByteArray("/DeviceCMYK") << 0 << QList<int>{ -1, -1, -1 };
+    QTest::newRow("an ink between DeviceCMYK") << QByteArray("/DeviceCMYK") << 1 << QList<int>{ -1, 0, -1 };
+    QTest::newRow("DeviceCMYK between an ink") << QByteArray("/DeviceCMYK") << 1 << QList<int>{ 0, -1, 0 };
+    QTest::newRow("two inks") << QByteArray("/DeviceCMYK") << 2 << QList<int>{ 0, 1, 0 };
+    QTest::newRow("the last inks") << QByteArray("/DeviceCMYK") << 32 << QList<int>{ 31, 30, -1 };
+    QTest::newRow("DeviceN") << QByteArray("/DeviceCMYK") << 8 << QList<int>{ -1, -2, -2 };
+}
+
+void RasterImageTest::joinedColors()
+{
+    // Three images beside each other, the middle one of 0.4 px. Each component of a pixel is the mean by the areas of the images in it (8.9.5), a
+    // component that an image does not have is 0 there.
+    QFETCH(QByteArray, groupSpace);
+    QFETCH(int, inkCount);
+    QFETCH(QList<int>, inks);
+    constexpr int SAMPLE_COUNT = 5;
+    const QList<QRectF> areas = { QRectF(50.0, 10.0, 100.0, 20.55), QRectF(50.0, 30.55, 100.0, 0.4), QRectF(50.0, 30.95, 100.0, 100.05) };
+    const int groupCount = groupSpace == "/DeviceRGB" ? 3 : 4;
+    const int componentCount = groupCount + inkCount;
+    RasterTestDrawOptions options;
+    for (int i = 0; i < inkCount; ++i)
+    {
+        options.spotInks.push_back("Ink" + QByteArray::number(i));
+    }
+    for (const bool isTurned : { false, true })
+    {
+        RasterTestPage page;
+        page.setGroup("/CS " + groupSpace);
+        std::vector<std::vector<double>> colors;    // For each image and its sample all the components of the page
+        for (int i = 0; i < 3; ++i)
+        {
+            const int ink = inks[i];
+            const int count = ink == -1 ? groupCount : ink == -2 ? inkCount : 1;
+            const int firstComponent = ink == -1 ? 0 : groupCount + std::max(ink, 0);
+            const QByteArray space = ink == -1 ? groupSpace : ink == -2 ? page.createDeviceN(QByteArrayList(options.spotInks.cbegin(), options.spotInks.cend()), std::vector<std::vector<double>>(size_t(inkCount), { 0.1, 0.0, 0.1, 0.0 })) :
+                                                                         RasterTestPage::createSeparation(options.spotInks[size_t(ink)], "/DeviceCMYK", { 0, 0, 0, 0 }, { 0.3, 0.5, 1, 0 });
+            RasterTestImageData image{ isTurned ? 1 : SAMPLE_COUNT, isTurned ? SAMPLE_COUNT : 1, 8, space, { }, QByteArray() };
+            for (int sample = 0; sample < SAMPLE_COUNT; ++sample)
+            {
+                std::vector<double> color(size_t(componentCount), 0.0);
+                for (int component = 0; component < count; ++component)
+                {
+                    const unsigned int value = unsigned(40 + (i * 83 + sample * 47 + component * 61) % 200);
+                    image.samples.push_back(value);
+                    color[size_t(firstComponent + component)] = value / 255.0;
+                }
+                colors.push_back(color);
+            }
+            const QRectF& area = areas[i];
+            page.add(drawImage(page.addImage(image), createMatrix(isTurned ? QRectF(area.top(), area.left(), area.height(), area.width()) : area, 0, false)));
+        }
+        const auto getExpected = [&](int x, int y)
+        {
+            const int across = isTurned ? x : y;
+            const int along = isTurned ? y : x;
+            std::vector<double> expected = getNothing(componentCount);
+            if (along < 50 || along >= 150 || across < 10 || across >= 131)
+            {
+                return expected;
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                const double part = std::max(std::min(areas[i].bottom(), across + 1.0) - std::max(areas[i].top(), double(across)), 0.0);
+                for (int component = 0; component < componentCount; ++component)
+                {
+                    expected[size_t(component)] += part * colors[size_t(i * SAMPLE_COUNT + (along - 50) / 20)][size_t(component)];
+                }
+            }
+            expected.back() = 1.0;
+            return expected;
+        };
+
+        const PDFDocument document = page.build();
+        QCOMPARE(RasterTestTileDrawer(Kind::PageGroup).createPage(document, 0, options).drawList->getElementCount(), 1);
+        for (const int tileSize : { 64, 128, 256 })
+        {
+            RasterTestTileDrawer drawer(Kind::PageGroup);
+            drawer.setSettingsFunction([tileSize](Settings& settings) { settings.tileSize = tileSize; });
+            const RasterTestImage image = drawer.draw(document, 0, options);
+            QCOMPARE(image.channels.size(), qsizetype(componentCount + 1));
+            const QString failure = compare(image, getExpected);
+            QVERIFY2(failure.isEmpty(), qPrintable(QString("Tiles %1, turned %2: %3").arg(tileSize).arg(isTurned).arg(failure)));
+            const QString sourceFailure = checkSources(document, options, tileSize, 1);
+            QVERIFY2(sourceFailure.isEmpty(), qPrintable(QString("Tiles %1, turned %2: %3").arg(tileSize).arg(isTurned).arg(sourceFailure)));
+        }
+    }
+}
+
 void RasterImageTest::joinedKinds_data()
 {
     QTest::addColumn<QByteArray>("first");
@@ -1330,6 +1436,7 @@ void RasterImageTest::joinedKinds_data()
     addRow("stencils, one pattern", "/Pattern cs /CELLS scn STENCIL", "/Pattern cs /CELLS scn STENCIL", 1);
     addRow("stencils, one pattern, opacities", "/Pattern cs /CELLS scn /HALF gs STENCIL", "/Pattern cs /CELLS scn /ALMOST gs STENCIL", 2);
     addRow("stencils, patterns", "/Pattern cs /CELLS scn STENCIL", "/Pattern cs /OTHER scn STENCIL", 2);
+    addRow("stencils, the first tiling and the first shading", "/Pattern cs /CELLS scn STENCIL", "/Pattern cs /GRADIENT scn STENCIL", 2);
     addRow("stencils, a color and a pattern", "0.2 g STENCIL", "/Pattern cs /CELLS scn STENCIL", 2);
 }
 
@@ -1354,7 +1461,8 @@ void RasterImageTest::joinedKinds()
         { "/TWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.7, 1, 0, 0 } })) }, { "/EQUALTWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.7, 1, 0, 0 } })) },
         { "/OTHERTWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.6, 1, 0, 0 } })) },
         { "/GREEN", page.addColorSpace(RasterTestPage::createSeparation("Green", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 0, 1, 0 })) },
-        { "/CELLS", page.addTilingPattern("0 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }, { "/OTHER", page.addTilingPattern("0.5 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }
+        { "/CELLS", page.addTilingPattern("0 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }, { "/OTHER", page.addTilingPattern("0.5 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) },
+        { "/GRADIENT", page.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0.0 }, { 1.0 })) }
     };
     const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
     const QByteArray inks = page.addImage(RasterTestImageData{ 1, 1, 8, orange, { 51 }, QByteArray() });
@@ -1404,6 +1512,7 @@ void RasterImageTest::joinedAreas_data()
     QTest::newRow("another band divided from its middle") << QList<QRectF>{ line, QRectF(50.0, 30.5, 10.0, 0.4), QRectF(60.0, 30.5, 40.0, 0.4), QRectF(20.0, 30.5, 30.0, 0.4) } << 1;
     QTest::newRow("an unfinished band") << QList<QRectF>{ line, next, QRectF(20.0, 30.9, 30.0, 0.4), QRectF(50.0, 30.9, 40.0, 0.4) } << 2;
     QTest::newRow("a band after an unfinished one") << QList<QRectF>{ line, QRectF(20.0, 30.5, 30.0, 0.4), QRectF(20.0, 30.9, 80.0, 0.4) } << 3;
+    QTest::newRow("over the side of the page") << QList<QRectF>{ QRectF(-100.0, 30.1, 110.0, 0.4), QRectF(-100.0, 30.5, 110.0, 0.4), QRectF(-100.0, 30.9, 110.0, 0.4) } << 1;
     QTest::newRow("a corner") << QList<QRectF>{ QRectF(20.0, 30.1, 40.0, 0.4), QRectF(60.0, 30.5, 40.0, 0.4) } << 2;
     QTest::newRow("a band of another height") << QList<QRectF>{ QRectF(20.0, 30.1, 40.0, 0.4), QRectF(60.0, 30.1, 40.0, 0.8) } << 2;
     QTest::newRow("columns") << QList<QRectF>{ QRectF(20.1, 30.0, 0.4, 80.0), QRectF(20.5, 30.0, 0.4, 30.0), QRectF(20.5, 60.0, 0.4, 50.0) } << 1;
@@ -1420,12 +1529,17 @@ void RasterImageTest::joinedAreas()
     // Images are one object only if they fill a rectangle
     QFETCH(QList<QRectF>, areas);
     QFETCH(int, elementCount);
+    // The clip would cut the areas over the side of the page
+    const bool isClipped = std::none_of(areas.cbegin(), areas.cend(), [](const QRectF& area) { return area.left() < 0.0; });
     for (const bool isTurned : { false, true })
     {
         RasterTestPage page;
         page.setGroup("/CS /DeviceGray");
         const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
-        page.add(isTurned ? "0 0 150 200 re W n " : "0 50 200 150 re W n ");
+        if (isClipped)
+        {
+            page.add(isTurned ? "0 0 150 200 re W n " : "0 50 200 150 re W n ");
+        }
         for (const QRectF& area : areas)
         {
             page.add(drawImage(image, createMatrix(isTurned ? QRectF(area.top(), area.left(), area.height(), area.width()) : area, 0, false)));
@@ -2246,6 +2360,69 @@ void RasterImageTest::stripsWithTwoClips()
         QCOMPARE(result.getValue(150, 100, 1), 0.0f);
         QCOMPARE(result.getValue(185, 90, 1), 0.0f);
     }
+}
+
+void RasterImageTest::hiddenStrips()
+{
+    // The filter of the content hides all images: also the strips, which are searched before they are painted
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    for (int i = 0; i < 40; ++i)
+    {
+        page.add(drawImage(image, createMatrix(QRectF(20.0, 30.0 + 0.25 * i, 100.0, 0.25), 0, false)));
+    }
+    const PDFDocument document = page.build();
+    for (const bool isHidden : { false, true })
+    {
+        PDFRasterContentFilter filter;
+        filter.hiddenContents = isHidden ? PDFRasterContentFilter::Images : PDFRasterContentFilter::Contents();
+        const RasterTestTileDrawer drawer(Kind::PageGroup, Settings::AllShortcuts, RenderingIntent::RelativeColorimetric, filter);
+        QCOMPARE(drawer.createPage(document, 0, RasterTestDrawOptions()).drawList->getElementCount(), isHidden ? 0 : 1);
+        QCOMPARE(drawer.draw(document, 0, RasterTestDrawOptions()).getValue(50, 35, 1), isHidden ? 0.0f : 1.0f);
+    }
+}
+
+void RasterImageTest::stripsWithClippedImages()
+{
+    // An image that its clip hides is before every strip. It paints nothing, and the strips are one object still: in a pixel of four strips, each
+    // of a quarter, the alpha is 0.5, not the union of four objects.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    page.add(page.addState("/ca 0.5") + " gs ");
+    for (int i = 0; i < 40; ++i)
+    {
+        const QRectF strip(20.0, 30.25 + 0.25 * i, 100.0, 0.25);
+        page.add("q 500 500 5 5 re W n " + drawImage(image, createMatrix(QRectF(20.0, 90.0, 100.0, 0.25), 0, false)) + " Q " + drawImage(image, createMatrix(strip, 0, false)));
+    }
+    const RasterTestImage result = draw(page);
+    QVERIFY(result.isValid() && result.errors.isEmpty());
+    for (int y = 31; y < 40; ++y)
+    {
+        QVERIFY2(std::abs(result.getValue(50, y, 1) - 0.5f) < 1e-5f && std::abs(result.getValue(50, y, 0) - 0.2f) < 1e-5f, qPrintable(QString("Row %1: %2").arg(y).arg(result.getValue(50, y, 1))));
+    }
+    QCOMPARE(result.getValue(50, 90, 1), 0.0f);
+}
+
+void RasterImageTest::stripsAtSideOfClip()
+{
+    // The upper side of the strips is also that of their clip, a pentagon, and 0.4 of the pixel is under it. It is one side, so the alpha is
+    // 0.4 * 0.5; with the coverages of the strips and of the clip multiplied it would be 0.4 * 0.4 * 0.5.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    page.add(page.addState("/ca 0.5") + " gs ");
+    for (int i = 0; i < 40; ++i)
+    {
+        page.add("q 20 20 m 180 20 l 180 189.4 l 60 189.4 l 20 100 l h W n 150 0 0 0.25 30 " + RasterTestPage::number(189.4 - 0.25 * (i + 1)) + " cm " + image + " Do Q ");
+    }
+    const RasterTestImage result = draw(page);
+    QVERIFY(result.isValid() && result.errors.isEmpty());
+    QVERIFY2(std::abs(result.getValue(100, 10, 1) - 0.2f) < 1e-4f, qPrintable(QString::number(result.getValue(100, 10, 1))));
+    QCOMPARE(result.getValue(100, 9, 1), 0.0f);
+    QCOMPARE(result.getValue(100, 11, 1), 0.5f);
+    QCOMPARE(result.getValue(100, 18, 1), 0.5f);
 }
 
 void RasterImageTest::stripsOnHighPage()
@@ -3369,34 +3546,49 @@ void RasterImageTest::jpeg2000ColorKeys_data()
 {
     QTest::addColumn<int>("first");
     QTest::addColumn<int>("last");
-    QTest::newRow("inside") << 3 << 5;
-    QTest::newRow("one sample") << 7 << 7;
-    QTest::newRow("the first one") << 0 << 0;
-    QTest::newRow("the last one") << 15 << 15;
-    QTest::newRow("from a negative number") << -1 << 3;
-    QTest::newRow("over the largest sample") << 12 << 20;
-    QTest::newRow("only negative numbers") << -5 << -1;
-    QTest::newRow("only larger numbers") << 16 << 20;
+    QTest::addColumn<int>("bits");
+    QTest::addColumn<bool>("isIndexed");
+    QTest::newRow("inside") << 3 << 5 << 4 << false;
+    QTest::newRow("one sample") << 7 << 7 << 4 << false;
+    QTest::newRow("the first one") << 0 << 0 << 4 << false;
+    QTest::newRow("the last one") << 15 << 15 << 4 << false;
+    QTest::newRow("from a negative number") << -1 << 3 << 4 << false;
+    QTest::newRow("over the largest sample") << 12 << 20 << 4 << false;
+    QTest::newRow("only negative numbers") << -5 << -1 << 4 << false;
+    QTest::newRow("only larger numbers") << 16 << 20 << 4 << false;
+    QTest::newRow("only negative numbers, 8 bits") << -5 << -1 << 8 << false;
+    QTest::newRow("only larger numbers, 8 bits") << 256 << 300 << 8 << false;
+    QTest::newRow("only negative numbers, Indexed") << -5 << -1 << 8 << true;
+    QTest::newRow("only larger numbers, Indexed") << 256 << 300 << 8 << true;
+    QTest::newRow("the last one, Indexed") << 255 << 300 << 8 << true;
 }
 
 void RasterImageTest::jpeg2000ColorKeys()
 {
-    // The key is in the samples of 4 bits of the data, also if it goes out of them (8.9.6.4)
+    // The key is in the samples of the data, also if it goes out of them (8.9.6.4)
     QFETCH(int, first);
     QFETCH(int, last);
-    RasterTestImageData data{ 16, 1, 4, "/DeviceGray", { }, "/Mask [" + QByteArray::number(first) + " " + QByteArray::number(last) + "]" };
-    data.samples.resize(16);
-    std::iota(data.samples.begin(), data.samples.end(), 0u);
+    QFETCH(int, bits);
+    QFETCH(bool, isIndexed);
+    std::vector<unsigned char> table(256);
+    std::iota(table.begin(), table.end(), static_cast<unsigned char>(0));
+    RasterTestImageData data{ 16, 1, bits, isIndexed ? RasterTestPage::createIndexed("/DeviceGray", table, 1) : QByteArray("/DeviceGray"), { }, "/Mask [" + QByteArray::number(first) + " " + QByteArray::number(last) + "]" };
+    const int step = bits == 8 ? 17 : 1;
+    for (int i = 0; i < 16; ++i)
+    {
+        data.samples.push_back(unsigned(i * step));
+    }
     RasterTestPage page;
     page.setGroup("/CS /DeviceGray");
     page.add(drawImage(page.addResource("XObject", page.addJpeg2000ImageObject(data, 1, RasterTestJpeg2000Options())), createMatrix(QRectF(0.0, 0.0, 160.0, 20.0), 0, false)));
     const RasterTestImage image = draw(page);
     QVERIFY(image.isValid() && image.errors.isEmpty());
-    for (int sample = 0; sample < 16; ++sample)
+    for (int i = 0; i < 16; ++i)
     {
-        const float alpha = image.getValue(10 * sample + 5, 10, 1);
+        const int sample = i * step;
+        const float alpha = image.getValue(10 * i + 5, 10, 1);
         QVERIFY2(alpha == (sample >= first && sample <= last ? 0.0f : 1.0f), qPrintable(QString("%1: %2").arg(sample).arg(alpha)));
-        QVERIFY(alpha == 0.0f || std::abs(image.getValue(10 * sample + 5, 10, 0) - sample / 15.0) < 1e-5);
+        QVERIFY(alpha == 0.0f || std::abs(image.getValue(10 * i + 5, 10, 0) - i / 15.0) < 1e-5);
     }
 }
 
@@ -3418,6 +3610,32 @@ void RasterImageTest::jpeg2000Bits()
     }
     QCOMPARE(getSize(3, RasterTestPage::createIndexed("/DeviceGray", { 1, 2, 3, 4, 5, 6, 7, 8 }, 1), QByteArray()), qint64(320 + 256));
     QCOMPARE(getSize(1, QByteArray(), "/ImageMask true"), qint64(40));
+}
+
+void RasterImageTest::jpeg2000ManyBits()
+{
+    // A sample can have 31 bits, no table of all the samples is made for it. The data of 8 bits have another depth in the marker SIZ, so the samples are
+    // moved to the middle of the larger range.
+    RasterTestJpeg2000Options options;
+    options.isCodestream = true;
+    options.changeData = [](QByteArray& data) { data[42] = char(30); };
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    page.add(drawImage(page.addResource("XObject", page.addJpeg2000ImageObject(RasterTestImageData::createRandom(20, 20, 8, 1, "/DeviceGray", 3), 1, options)), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)));
+    QElapsedTimer timer;
+    timer.start();
+    const QString failure = compare(draw(page), [](int, int) { return std::vector<double>{ 0.5, 1.0 }; }, 2e-5);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    QVERIFY2(timer.elapsed() < 2000 * std::max(qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"), 1), qPrintable(QString::number(timer.elapsed())));
+
+    // One number is not a /Decode, also not for the indices, whose /Decode is converted
+    RasterTestPage wrongPage;
+    const RasterTestImageData wrong{ 1, 1, 4, RasterTestPage::createIndexed("/DeviceGray", { 10, 20 }, 1), { 1 }, "/Decode [0]" };
+    wrongPage.add(drawImage(wrongPage.addResource("XObject", wrongPage.addJpeg2000ImageObject(wrong, 1)), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)));
+    const RasterTestImage image = draw(wrongPage);
+    QVERIFY(image.isValid());
+    QCOMPARE(image.errors.size(), qsizetype(1));
+    QCOMPARE(image.getValue(100, 100, 3), 0.0f);
 }
 
 void RasterImageTest::jpeg2000Indexed_data()
@@ -3830,6 +4048,105 @@ void RasterImageTest::shortcuts()
     }
 }
 
+QString RasterImageTest::checkSources(const PDFDocument& document, const RasterTestDrawOptions& options, int tileSize, int minimumSourceCount)
+{
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    RasterTestTileDrawer drawer(Kind::PageGroup);
+    drawer.setSettingsFunction([tileSize](Settings& settings) { settings.tileSize = tileSize; });
+    const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, options);
+    PDFRasterFloatSink sink(*list.drawList);
+    const int elementCount = list.drawList->getElementCount();
+    int sourceCount = 0;
+    for (int index = 0; index < elementCount; ++index)
+    {
+        const int sourceIndex = list.drawList->getElement(index).fill.source;
+        if (sourceIndex < 0)
+        {
+            continue;
+        }
+        const PDFRasterSource& source = list.drawList->getSource(sourceIndex);
+        if (source.hasAlpha())
+        {
+            // The memory of a pattern is of its nested list
+            continue;
+        }
+        ++sourceCount;
+        if (source.getMemorySize(tileSize) > list.drawList->getMemorySize())
+        {
+            return QString("The source %1 has more memory than the page").arg(index);
+        }
+        const int columnCount = (SIZE + tileSize - 1) / tileSize;
+        for (int pass = 0; pass < 2 * columnCount * columnCount; ++pass)
+        {
+            const int tile = pass / 2;
+            const int rowLength = pass % 2 == 0 ? tileSize : tileSize + 16;
+            using Mark = PDFGraphicsKernelMemory::Mark;
+            PDFTileRenderer renderer(*list.drawList, sink);
+            PDFGraphicsKernelMemory& memory = renderer.getMemory();
+            const Mark size = Mark(source.getMemorySize(tileSize));
+            if (memory.getSize() < size)
+            {
+                memory.allocate(size);
+            }
+            memory.takeBytes(memory.getSize() - (size + 63) / 64 * 64);
+            const Mark mark = memory.getMark();
+            const Mark floatCount = (memory.getSize() - mark) / sizeof(float);
+            std::fill_n(memory.takeFloats(floatCount), floatCount, NOT_A_NUMBER);
+            memory.release(mark);
+
+            // Each plane has a row more
+            PDFGraphicsKernelMemory targets;
+            const Mark planeSize = Mark(rowLength) * Mark(tileSize + 1);
+            targets.allocate((PDFRasterComponents::MAXIMUM + 2) * planeSize * sizeof(float));
+            std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
+            std::vector<const float*> planes;
+            const auto takePlane = [&]()
+            {
+                float* plane = targets.takeFloats(planeSize);
+                std::fill_n(plane, planeSize, -7.0f);
+                for (int y = 0; y < tileSize; ++y)
+                {
+                    std::fill_n(plane + qsizetype(y) * rowLength, tileSize, NOT_A_NUMBER);
+                }
+                planes.push_back(plane);
+                return plane;
+            };
+            for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
+            {
+                colors[size_t(i)] = (source.getComponents() >> i) & 1 ? takePlane() : nullptr;
+            }
+            PDFRasterSource::Rows rows;
+            rows.area = QRect((tile % columnCount) * tileSize, tile / columnCount * tileSize, tileSize, tileSize);
+            rows.rowLength = rowLength;
+            rows.colors = colors.data();
+            rows.shape = source.hasShape() ? takePlane() : nullptr;
+            rows.opacity = source.hasOpacity() ? takePlane() : nullptr;
+            source.getRows(rows, renderer);
+            if (memory.getMark() != mark)
+            {
+                return QString("The source %1 did not release its memory").arg(index);
+            }
+            for (size_t i = 0; i < planes.size(); ++i)
+            {
+                for (int y = 0; y <= tileSize; ++y)
+                {
+                    const float* row = planes[i] + qsizetype(y) * rowLength;
+                    const float* end = y < tileSize ? row + tileSize : row;
+                    if (!std::all_of(row, end, [](float value) { return value >= 0.0f && value <= 1.0001f; }))
+                    {
+                        return QString("The source %1, the plane %2: a wrong value in the row %3").arg(index).arg(i).arg(y);
+                    }
+                    if (!std::all_of(end, row + rowLength, [](float value) { return value == -7.0f; }))
+                    {
+                        return QString("The source %1, the plane %2: written behind the area in the row %3").arg(index).arg(i).arg(y);
+                    }
+                }
+            }
+        }
+    }
+    return sourceCount >= minimumSourceCount ? QString() : QString("Only %1 sources").arg(sourceCount);
+}
+
 void RasterImageTest::memoryOfSources()
 {
     // Each source works with exactly the memory it announced, also with longer rows of the target
@@ -3838,75 +4155,8 @@ void RasterImageTest::memoryOfSources()
     const PDFDocument document = page.build();
     for (const int tileSize : { 64, 256 })
     {
-        RasterTestTileDrawer drawer(Kind::PageGroup);
-        drawer.setSettingsFunction([tileSize](Settings& settings) { settings.tileSize = tileSize; });
-        const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, RasterTestDrawOptions());
-        PDFRasterFloatSink sink(*list.drawList);
-        const int elementCount = list.drawList->getElementCount();
-        int sourceCount = 0;
-        for (int index = 0; index < elementCount; ++index)
-        {
-            const int sourceIndex = list.drawList->getElement(index).fill.source;
-            if (sourceIndex < 0)
-            {
-                continue;
-            }
-            const PDFRasterSource& source = list.drawList->getSource(sourceIndex);
-            if (source.hasAlpha())
-            {
-                // The memory of a pattern is of its nested list
-                continue;
-            }
-            ++sourceCount;
-            QVERIFY(source.getMemorySize(tileSize) <= list.drawList->getMemorySize());
-            for (const int rowLength : { tileSize, tileSize + 16 })
-            {
-                PDFTileRenderer renderer(*list.drawList, sink);
-                PDFGraphicsKernelMemory& memory = renderer.getMemory();
-                const PDFGraphicsKernelMemory::Mark size = PDFGraphicsKernelMemory::Mark(source.getMemorySize(tileSize));
-                if (memory.getSize() < size)
-                {
-                    memory.allocate(size);
-                }
-                memory.takeBytes(memory.getSize() - (size + 63) / 64 * 64);
-                const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-
-                PDFGraphicsKernelMemory targets;
-                const PDFGraphicsKernelMemory::Mark planeSize = PDFGraphicsKernelMemory::Mark(rowLength) * PDFGraphicsKernelMemory::Mark(tileSize);
-                targets.allocate((PDFRasterComponents::MAXIMUM + 2) * planeSize * sizeof(float));
-                std::array<float*, PDFRasterComponents::MAXIMUM> colors = { };
-                std::vector<const float*> planes;
-                const auto takePlane = [&]()
-                {
-                    float* plane = targets.takeFloats(planeSize);
-                    std::fill_n(plane, planeSize, -7.0f);
-                    planes.push_back(plane);
-                    return plane;
-                };
-                for (int i = 0; i < PDFRasterComponents::MAXIMUM; ++i)
-                {
-                    colors[size_t(i)] = (source.getComponents() >> i) & 1 ? takePlane() : nullptr;
-                }
-                PDFRasterSource::Rows rows;
-                rows.area = QRect(0, 0, tileSize, tileSize);
-                rows.rowLength = rowLength;
-                rows.colors = colors.data();
-                rows.shape = source.hasShape() ? takePlane() : nullptr;
-                rows.opacity = source.hasOpacity() ? takePlane() : nullptr;
-                source.getRows(rows, renderer);
-                QCOMPARE(memory.getMark(), mark);
-                for (const float* plane : planes)
-                {
-                    for (int y = 0; y < tileSize; ++y)
-                    {
-                        const float* row = plane + qsizetype(y) * rowLength;
-                        QVERIFY(std::all_of(row, row + tileSize, [](float value) { return value >= 0.0f && value <= 1.0001f; }));
-                        QVERIFY(std::all_of(row + tileSize, row + rowLength, [](float value) { return value == -7.0f; }));
-                    }
-                }
-            }
-        }
-        QVERIFY(sourceCount > 20);
+        const QString failure = checkSources(document, RasterTestDrawOptions(), tileSize, 21);
+        QVERIFY2(failure.isEmpty(), qPrintable(QString("Tiles %1: %2").arg(tileSize).arg(failure)));
     }
 }
 

@@ -231,6 +231,9 @@ public:
         m_isFractional = isFractional;
     }
 
+    /// The boxes of the cells are often a little larger than the steps, as from rounded numbers. Only with setNested.
+    void setStrips(bool isStrip) { m_isStrip = isStrip; }
+
     /// \param pageSpace Space of the page
     /// \param size Size of the picture
     /// \param maximumDepth Nesting of the groups
@@ -256,6 +259,7 @@ private:
     bool m_isMask = false;
     bool m_isTiling = false;
     bool m_isFractional = false;
+    bool m_isStrip = false;
     int m_nesting = 0;          ///< Masks and patterns around the node
 };
 

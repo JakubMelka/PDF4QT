@@ -38,6 +38,7 @@
 #include "pdftilerenderer.h"
 #include "rastertestcatalog.h"
 #include "rastertestdrawer.h"
+#include "rastertestrow.h"
 #include "rastertesttree.h"
 
 #include <algorithm>
@@ -263,6 +264,8 @@ private slots:
     void itemsWithoutSource();
     void partsWithoutSource();
     void overprintOfAllInks();
+    void overprintInNonseparableModes();
+    void wideLine();
     void thinShapes();
     void glyphsWithOneVisibleShape();
     void sourceOfColors_data();
@@ -1128,6 +1131,64 @@ void TileRendererTest::overprintOfAllInks()
     }
 }
 
+void TileRendererTest::overprintInNonseparableModes()
+{
+    // 11.3.5.3 in additive values, 11.7.4.3: a component that the overprint keeps has the color of the backdrop as its source color
+    const auto check = [](RasterTestPage& page, int x, int y, const std::array<double, 5>& expected)
+    {
+        const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, RasterTestDrawOptions());
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            const double value = image.errors.empty() ? double(image.getValue(x, y, qsizetype(i))) : -1.0;
+            if (std::abs(value - expected[i]) > 2e-6)
+            {
+                return QString("%1, %2, component %3: %4, expected %5").arg(x).arg(y).arg(i).arg(value).arg(expected[i]);
+            }
+        }
+        return QString();
+    };
+
+    // The fill replaces all inks, only the stroke has the overprint, so both are one object (11.7.4.4). Cb = (0.7, 0.9, 0.4), Lum(Cb) = 0.785.
+    // Fill: Cs = (0.2, 0.8, 1), Lum(Cs) = 0.642, so Cb - 0.143. Stroke: only yellow is painted, Cs = (0.7, 0.9, 0.5), Lum(Cs) = 0.796, so Cb + 0.011.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceCMYK");
+    page.add("0.3 0.1 0.6 0 k 0 0 200 200 re f " + page.addState("/OP true /op false /OPM 1 /BM /Luminosity") + " gs 0.8 0.2 0 0 k 0 0 0.5 0 K 60 w 60 60 80 80 re B");
+    QString failure = check(page, 100, 100, { 0.443, 0.243, 0.743, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    failure = check(page, 70, 70, { 0.289, 0.089, 0.589, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // A group that is not isolated. Left of x = 100, the backdrop of the second object is the first one, 0.5 0.5 0.1 0: its cyan is the painted
+    // one, the others are kept, so the source has the color of the backdrop and nothing changes. Right of it, Cb = (0.7, 0.9, 0.4) and
+    // Cs = (0.5, 0.9, 0.4), so Cs + 0.06. The result of the group has the alpha 0.8.
+    RasterTestPage groupPage;
+    groupPage.setGroup("/CS /DeviceCMYK");
+    const QByteArray content = groupPage.addState("/ca 1") + " gs 0.5 0.5 0.1 0 k 0 0 100 200 re f " + groupPage.addState("/OP true /op true /OPM 1 /BM /Color") + " gs 0.5 0 0 0 k 20 20 160 160 re f";
+    groupPage.add("0.3 0.1 0.6 0 k 0 0 200 200 re f " + groupPage.addState("/ca 0.8") + " gs " + groupPage.addGroup(content, false, false) + " Do");
+    failure = check(groupPage, 60, 100, { 0.46, 0.42, 0.2, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    failure = check(groupPage, 140, 100, { 0.8 * 0.44 + 0.06, 0.8 * 0.04 + 0.02, 0.8 * 0.54 + 0.12, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void TileRendererTest::wideLine()
+{
+    // A straight line that covers the whole page is a rectangle. Its alpha is that of the stroke, so the objects under it are visible (11.3.6).
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    page.add("1 0 0 rg 0 0 200 200 re f " + page.addState("/CA 0.5") + " gs 0 0 1 RG 300 w 0 100 m 200 100 l S");
+    const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, RasterTestDrawOptions());
+    QVERIFY(image.errors.empty());
+    for (const QPoint& pixel : { QPoint(0, 0), QPoint(100, 100), QPoint(199, 199) })
+    {
+        const std::array<double, 4> expected = { 0.5, 0.0, 0.5, 1.0 };
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            QVERIFY(std::abs(double(image.getValue(pixel.x(), pixel.y(), qsizetype(i))) - expected[i]) < 1e-6);
+        }
+    }
+}
+
 void TileRendererTest::thinShapes()
 {
     // A thin filled path has the minimal width of PDFDeviceGeometry, a thin part of a glyph has only its area
@@ -1576,8 +1637,8 @@ void TileRendererTest::conversionOfPlanes()
     cms->counts.clear();
 
     // The pixels beside the rows and under them have other colors, which nobody asks for
-    std::vector<std::vector<float>> source(5, std::vector<float>(size_t(ROW_LENGTH) * (ROW_COUNT + 1), 0.9f));
-    std::vector<std::vector<float>> target(3, std::vector<float>(size_t(ROW_LENGTH) * (ROW_COUNT + 1), -5.0f));
+    std::vector<RasterTestRow> source(5, RasterTestRow(size_t(ROW_LENGTH) * (ROW_COUNT + 1), 0.9f));
+    std::vector<RasterTestRow> target(3, RasterTestRow(size_t(ROW_LENGTH) * (ROW_COUNT + 1), -5.0f));
     const auto getPixel = [&pixels](int x, int y) -> const Pixel& { return pixels[size_t(x / 2 + y) % pixels.size()]; };
     for (int y = 0; y < ROW_COUNT; ++y)
     {
@@ -1628,7 +1689,7 @@ void TileRendererTest::conversionOfManyColors()
     cms->counts.clear();
 
     const auto getTint = [](size_t component, int x, int y) { return component == 0 ? float(x) / 128.0f : component == 1 ? float(y) / 128.0f : 0.0f; };
-    std::vector<std::vector<float>> planes(8, std::vector<float>(size_t(COUNT) * COUNT, 1.0f));
+    std::vector<RasterTestRow> planes(8, RasterTestRow(size_t(COUNT) * COUNT, 1.0f));
     for (int y = 0; y < COUNT; ++y)
     {
         for (int x = 0; x < COUNT; ++x)
@@ -1665,13 +1726,13 @@ void TileRendererTest::conversionOfGrays()
     // Gray is only the black ink (10.4.2.3), each pixel has its own
     const pdf::PDFCMSPointer cms(new pdf::PDFCMSGeneric());
     const pdf::PDFRasterColorConversion conversion(RasterTestTree::createSpace(RasterColorSpace::Model::Gray), RasterTestTree::createSpace(RasterColorSpace::Model::CMYK), cms, pdf::RenderingIntent::Perceptual);
-    std::vector<float> gray;
+    RasterTestRow gray;
     for (int i = 0; i < 16; ++i)
     {
         gray.push_back(float(i) / 32.0f);
     }
-    const std::vector<float> alpha(16, 0.5f);
-    std::vector<std::vector<float>> results(4, std::vector<float>(16, -1.0f));
+    const RasterTestRow alpha(16, 0.5f);
+    std::vector<RasterTestRow> results(4, RasterTestRow(16, -1.0f));
     pdf::PDFGraphicsKernelMemory memory;
     memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(conversion.getMemorySize(16)));
     const std::array<const float*, 1> colors = { gray.data() };
@@ -1711,13 +1772,13 @@ void TileRendererTest::conversionWithoutProfiles()
             const pdf::PDFRasterColorConversion conversion(source, target, cms, pdf::RenderingIntent::Perceptual);
             pdf::PDFGraphicsKernelMemory memory;
             memory.allocate(pdf::PDFGraphicsKernelMemory::Mark(conversion.getMemorySize(16)));
-            const std::vector<float> color(16, 0.125f);
-            const std::vector<float> alpha(16, 0.5f);
-            std::vector<std::vector<float>> results(3, std::vector<float>(16, -1.0f));
+            const RasterTestRow color(16, 0.125f);
+            const RasterTestRow alpha(16, 0.5f);
+            std::vector<RasterTestRow> results(3, RasterTestRow(16, -1.0f));
             const std::array<const float*, 1> colors = { color.data() };
             const std::array<float*, 3> targets = { results[0].data(), results[1].data(), results[2].data() };
             conversion.convert(colors.data(), alpha.data(), targets.data(), 16, 16, 1, memory);
-            for (const std::vector<float>& result : results)
+            for (const RasterTestRow& result : results)
             {
                 QVERIFY(std::all_of(result.cbegin(), result.cend(), [](float value) { return std::abs(value - 0.25f) < 1e-6f; }));
             }
@@ -1823,7 +1884,7 @@ void TileRendererTest::memoryOfSinks()
     }
 
     const int componentCount = drawList.getSpaceComponentCount(0);
-    std::vector<std::vector<float>> planes(size_t(componentCount) + 1);
+    std::vector<RasterTestRow> planes(size_t(componentCount) + 1);
     std::vector<const float*> colors;
     for (size_t i = 0; i < planes.size(); ++i)
     {

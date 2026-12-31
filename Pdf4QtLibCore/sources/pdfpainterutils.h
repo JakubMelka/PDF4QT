@@ -322,6 +322,10 @@ public:
         QPen pen;                   ///< Solid pen in the space of the center line, NoPen = nothing is stroked
         QTransform matrix;          ///< Matrix of the space of the center line to the device
         bool isUserSpace = true;    ///< The space of the center line is the user space of the path (\p matrix is the matrix of the geometry)
+
+        /// Where the elements of \p path are in the stroked path, if it was asked for and the path has only lines: 3.25 is in the quarter of the line from the
+        /// element 3 to the element 4, NaN = not known (in curves and in cut lines). Empty = they are the same elements.
+        std::vector<PDFReal> positions;
     };
 
     /// Area to be filled
@@ -338,7 +342,12 @@ public:
     /// \param path Path in the user space
     /// \param pen Pen in the user space. Its dash pattern and its offset are in units of the line width as
     ///        usual, for the line width 0 in units of the user space.
-    Stroke getStroke(const QPainterPath& path, const QPen& pen) const;
+    /// \param hasPositions Are Stroke::positions needed?
+    Stroke getStroke(const QPainterPath& path, const QPen& pen, bool hasPositions = false) const;
+
+    /// Returns the solid pen and the space of the center line, where it is a circle, without a line. Those of \p getStroke are the same, if it paints anything.
+    /// \param pen Pen, see \p getStroke
+    Stroke getPenSpace(const QPen& pen) const;
 
     /// Returns the area covered by the stroke of the path in the user space (nonzero rule). It is empty, if the
     /// matrix is not invertible. The pen can be larger than \p MAXIMUM_COORDINATE.
@@ -382,7 +391,7 @@ public:
 
 private:
     /// Creates the line, see \p getStroke, for a pen, which has the given size in pixels at most
-    Stroke createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize) const;
+    Stroke createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize, bool hasPositions) const;
 
     /// Cuts the center line of the stroke, when it is too large
     void limitStroke(Stroke* stroke) const;

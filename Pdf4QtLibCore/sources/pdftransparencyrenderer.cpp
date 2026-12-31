@@ -2193,6 +2193,7 @@ PDFTransparencyRenderer::PDFTransparencySoftMask PDFTransparencyRenderer::drawSo
         pageGroup.group.isolated = false;
         pageGroup.initialBackdrop = paper;
         pageGroup.initialBackdrop.convertToColorSpace(getCMS(), pageGroup.renderingIntent, pageGroup.blendColorSpace, this);
+        pageGroup.blendColorSpace = pageGroup.initialBackdrop.getColorSpace();
         pageGroup.immediateBackdrop = pageGroup.initialBackdrop;
         pageGroup.makeImmediateBackdropTransparent();
     }
@@ -2704,6 +2705,7 @@ void PDFTransparencyRenderer::performBeginTransparencyGroup(ProcessOrder order, 
         data.softMask = getPainterState()->softMask;
 
         data.initialBackdrop.convertToColorSpace(getCMS(), data.renderingIntent, data.blendColorSpace, this);
+        data.blendColorSpace = data.initialBackdrop.getColorSpace(); // That of the parent, if the color management cannot convert it
         data.immediateBackdrop = data.initialBackdrop;
 
         // Jakub Melka: According to 11.4.8 of PDF 2.0 specification, we must

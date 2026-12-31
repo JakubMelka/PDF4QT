@@ -200,11 +200,9 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     const std::optional<Circle> start = getEnd(true);
     const std::optional<Circle> end = getEnd(false);
 
-    // The same tolerance as PDFShadingGeometry has for circles that touch each other in one point
-    constexpr PDFReal TANGENT_TOLERANCE = 1.0e-6;
-    const PDFReal discriminant = length * length - difference * difference;
-    const bool isTangent = std::abs(discriminant) <= TANGENT_TOLERANCE * (length * length + difference * difference);
-    const bool isNested = discriminant < 0.0 && !isTangent;
+    // The area has to be that, in which the geometry has a parameter
+    const bool isTangent = geometry.isTangent();
+    const bool isNested = length < std::abs(difference) && !isTangent;
     const PDFReal axisAngle = std::atan2(axis.y(), axis.x());
 
     PDFRasterGeometry region;
@@ -273,24 +271,23 @@ PDFRasterGeometryPointer PDFRasterShadingRegion::createRadial(const PDFShadingGe
     }
 
     // The circles go on from one end between two lines, which touch all of them. Circles touching each other in one point grow over a half plane: the angle is a half
-    // of the full one.
+    // of the full one. For nearly touching ones it is nearly so, the lines have to be the exact ones: PDFShadingGeometry paints up to them.
     const Circle& first = start ? *start : *end;
     const PDFReal direction = start ? 1.0 : -1.0;
     const PDFReal angle = std::acos(std::clamp(-direction * difference / length, -1.0, 1.0));
     const PDFReal firstAngle = start ? axisAngle : axisAngle + PI;
     const PDFReal reach = distance + std::hypot(first.center.x() - geometry.getCenter(0.0).x(), first.center.y() - geometry.getCenter(0.0).y());
     const QPointF along = getDirection(firstAngle) * reach;
-    const PDFReal touchAngle = isTangent ? PI : angle;
-    const QPointF upperLine = getDirection(firstAngle + touchAngle - 0.5 * PI) * reach;
-    const QPointF lowerLine = getDirection(firstAngle - touchAngle + 0.5 * PI) * reach;
+    const QPointF upperLine = getDirection(firstAngle + angle - 0.5 * PI) * reach;
+    const QPointF lowerLine = getDirection(firstAngle - angle + 0.5 * PI) * reach;
     if (isTangent)
     {
         // All the next circles are around the first one, nothing is painted inside of it
         addCircle(region, first);
     }
-    addArc(region, first, firstAngle + touchAngle, firstAngle - touchAngle + 2.0 * PI, true);
-    const QPointF upper = first.center + first.radius * getDirection(firstAngle + touchAngle);
-    const QPointF lower = first.center + first.radius * getDirection(firstAngle - touchAngle);
+    addArc(region, first, firstAngle + angle, firstAngle - angle + 2.0 * PI, true);
+    const QPointF upper = first.center + first.radius * getDirection(firstAngle + angle);
+    const QPointF lower = first.center + first.radius * getDirection(firstAngle - angle);
     for (const QPointF& point : { lower + lowerLine, lower + lowerLine + along, upper + upperLine + along, upper + upperLine })
     {
         addPoint(region, point, false);
@@ -969,6 +966,7 @@ protected:
         QPointF offset;                         ///< Rows::offset
         int count = 0;                          ///< Pixels of a row for the kernels, a multiple of 16
         float* shape = nullptr;                 ///< Rows of \p count values: the coverage of the clips, multiplied by the shape of the type; nullptr = 1
+        float* clipShape = nullptr;             ///< The coverage of the clips, also when it is 1 everywhere and \p shape is nullptr; nullptr without clips
         int* indices = nullptr;                 ///< Rows of \p count indices of the colors, 0 = no color
         bool isOneRow = false;                  ///< All rows have the indices of the first one
         float* positions = nullptr;             ///< With the interpolation: rows of \p count positions in its tables, for the pixels with the index 0
@@ -1071,6 +1069,8 @@ void PDFRasterShadingSource::getRows(const Rows& rows, PDFTileRenderer& renderer
         kernel.fill(shape, fill == PDFRasterFill::Full ? 1.0f : 0.0f, int(pixelCount));
     }
     tile.shape = fill != PDFRasterFill::Full || !m_parameters.isShapeFull ? shape : nullptr;
+
+    tile.clipShape = shape;
 
     // The colors, each one once
     tile.indices = memory.takeIntegers(pixelCount);
@@ -1334,8 +1334,10 @@ private:
                 }
                 if (!PDFShadingGeometry::isPainted(parameter))
                 {
-                    // Only a corner without any painted point
+                    // Only a corner without any painted point. The clip can cover it by the rounding. A source without a clip has no shape, but its geometry has a
+                    // parameter in every point.
                     indices[x] = 0;
+                    tile.shape = tile.clipShape;
                     if (tile.shape)
                     {
                         tile.shape[qsizetype(y) * tile.count + x] = 0.0f;

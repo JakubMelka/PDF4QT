@@ -117,6 +117,11 @@ public:
     /// \param pixels Result of drawNested
     void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;
 
+    /// Divides the colors, the alpha and the shape of a sum of groups by its shape, where it is over 1: the groups had a small common area. The
+    /// planes have to be initialized.
+    /// \param pixels Changed pixels, results of drawNested
+    void limitPlanes(GroupPlanes& planes, const QRect& pixels) const;
+
     /// Paints a group by Normal over the target in the pixels, with the shape as another element of its group. The target has to be initialized.
     /// \param pixels Changed pixels, results of drawNested
     void paintPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;

@@ -508,6 +508,10 @@ public:
     const PDFRasterDrawElement& getElement(int index) const { return m_elements[index]; }
     const PDFRasterDrawPart& getPart(int index) const { return m_parts[index]; }
     const PDFRasterShape& getShape(int index) const { return m_shapes[index]; }
+    size_t getShapeCount() const { return m_shapes.size(); }
+
+    /// Entries of the bins of all the groups: an element has one for each of its tiles, or only one if it is in many of them
+    size_t getBinItemCount() const { return m_binItems.size(); }
 
     /// Is the shape the area of an image that is rounded at the place of the drawing? Else nullptr.
     const PDFRasterImageArea* getImageArea(int shape) const;

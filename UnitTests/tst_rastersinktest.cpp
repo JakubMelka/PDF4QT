@@ -66,6 +66,7 @@ private slots:
     void pictureOfProcessInks();
     void pictureOfSpotInks();
     void pictureOfManyInks();
+    void pictureOfInkInDeviceN();
     void pictureOfRgbOutput();
     void pictureWithProfiles();
     void sums();
@@ -413,6 +414,19 @@ void RasterSinkTest::values()
     const std::unique_ptr<InkSink> wrongSink = createInks(wrong);
     QCOMPARE(wrongSink->getTileCount(), 0);
     QCOMPARE(wrongSink->getValue(0, QPoint(0, 0)), 0.0);
+
+    // The same with a size: the tiles are of no allowed size, or there is no memory
+    for (const bool isMemory : { false, true })
+    {
+        Settings settings = tree.createSettings();
+        settings.tileSize = isMemory ? 64 : 0;
+        settings.maximumMemory = isMemory ? 1 : settings.maximumMemory;
+        const std::unique_ptr<InkSink> refusedSink = createInks(tree, settings);
+        QCOMPARE(refusedSink->getTileCount(), 0);
+        QCOMPARE(refusedSink->getValue(3, QPoint(195, 135)), 0.0);
+        InkPicture picture(*refusedSink, InkPicture::Settings());
+        picture.draw();
+    }
 }
 
 void RasterSinkTest::shapeOfPage()
@@ -625,6 +639,68 @@ void RasterSinkTest::pictureOfManyInks()
     QVERIFY(isNear(picture.getImage().pixel(35, 69), getExpectedPixel(0, 0.25, 0, 0)));
 }
 
+void RasterSinkTest::pictureOfInkInDeviceN()
+{
+    // An ink can be shown by a DeviceN space with many colorants (8.6.6.5), more than the output has. The tint transformation gives the first two
+    // colorants to C and M. The tint is another one in each column, so each pixel has to be read and converted at its own place.
+    class Tints : public pdf::PDFFunction
+    {
+    public:
+        explicit Tints(int count) : pdf::PDFFunction(uint32_t(count), 4, createDomain(count), { 0, 1, 0, 1, 0, 1, 0, 1 }) { }
+        virtual FunctionResult apply(const_iterator x_1, const_iterator, iterator y_1, iterator) const override
+        {
+            y_1[0] = x_1[0];
+            y_1[1] = x_1[1];
+            y_1[2] = 0.0;
+            y_1[3] = 0.0;
+            return true;
+        }
+
+    private:
+        static std::vector<pdf::PDFReal> createDomain(int count)
+        {
+            std::vector<pdf::PDFReal> domain;
+            for (int i = 0; i < count; ++i)
+            {
+                domain.insert(domain.end(), { 0.0, 1.0 });
+            }
+            return domain;
+        }
+    };
+    using DeviceN = pdf::PDFDeviceNColorSpace;
+    constexpr int WIDTH = 100;
+    std::vector<Node> columns;
+    for (int x = 0; x < WIDTH; ++x)
+    {
+        columns.push_back(Node::fill(QRectF(x, 0, 1, 70), spot("Orange", double(x) / WIDTH)));
+    }
+    const RasterTestTree tree = createTree(QSize(WIDTH, 70), columns);
+    for (const Model output : { Model::CMYK, Model::RGB })
+    {
+        const std::unique_ptr<InkSink> sink = createInks(tree, tree.createSettings(), output);
+        for (const int count : { 4, 5, 12 })
+        {
+            DeviceN::Colorants colorants;
+            for (int i = 0; i < count; ++i)
+            {
+                colorants.push_back(DeviceN::ColorantInfo{ i == 0 ? QByteArray("Orange") : "Other" + QByteArray::number(i), { }, 0.0, { } });
+            }
+            const pdf::PDFColorSpacePointer space(new DeviceN(DeviceN::Type::DeviceN, std::move(colorants), RasterTestTree::createSpace(Model::CMYK), pdf::PDFColorSpacePointer(), std::make_shared<Tints>(count), { }, { }));
+            InkPicture::Settings settings;
+            settings.inks = { InkPicture::Ink{ "Orange", space, 0 } };
+            InkPicture picture(*sink, settings);
+            picture.draw();
+            for (int y = 0; y < tree.size.height(); ++y)
+            {
+                for (int x = 0; x < WIDTH; ++x)
+                {
+                    QVERIFY2(isNear(picture.getImage().pixel(x, y), getExpectedPixel(double(x) / WIDTH, 0, 0, 0)), qPrintable(QString("%1 colorants, output %2, pixel %3, %4").arg(count).arg(int(output)).arg(x).arg(y)));
+                }
+            }
+        }
+    }
+}
+
 void RasterSinkTest::pictureOfRgbOutput()
 {
     // An additive output: the amounts are the complements of the colors, and the picture has the colors back
@@ -749,9 +825,11 @@ void RasterSinkTest::sumsOfActiveInks()
 void RasterSinkTest::coverageLimit()
 {
     // A coverage exactly at the limit is not over it, whatever the rounding of its inks to 16 bits is
-    for (const double tint : { 0.75, 0.7500076, 0.6, 0.33333 })
+    for (const double tint : { 0.75, 0.7500076, 0.6, 0.5, 0.33333 })
     {
-        const RasterTestTree tree = createTree(QSize(20, 10), { Node::fill(QRectF(0, 0, 20, 10), RasterSourceColor::cmyk(tint, tint, tint, tint)) });
+        // Without the spot inks, each of them is one more rounding
+        RasterTestTree tree = createTree(QSize(20, 10), { Node::fill(QRectF(0, 0, 20, 10), RasterSourceColor::cmyk(tint, tint, tint, tint)) });
+        tree.spotInks.clear();
         CoverageSink::Settings settings;
         settings.box = QRect(0, 0, 20, 10);
         settings.coverageLimit = 4.0 * tint;

@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <optional>
 
 namespace pdf
@@ -501,7 +502,7 @@ void PDFTileRenderer::divideByBox(float* plane, const Region& region) const
     for (int y = 0; y < region.rows; ++y)
     {
         const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
-        m_kernel.unpremultiply(plane + offset, plane + offset, m_boxPlane + offset, region.count);
+        m_kernel.unpremultiplyBy(plane + offset, m_boxPlane + offset, region.count);
     }
 }
 
@@ -525,6 +526,27 @@ void PDFTileRenderer::addPlanes(GroupPlanes& target, const GroupPlanes& source, 
     {
         const size_t component = size_t(std::countr_zero(remaining));
         addPlane(target.colors[component], source.colors[component]);
+    }
+}
+
+void PDFTileRenderer::limitPlanes(GroupPlanes& planes, const QRect& pixels) const
+{
+    const Region region = getRegion(pixels, planes.area);
+    float* divisor = getRow(RowMix);
+    for (int y = 0; y < region.rows; ++y)
+    {
+        const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
+        m_kernel.clamp(divisor, (planes.shape ? planes.shape : planes.alpha) + offset, 1.0f, std::numeric_limits<float>::max(), region.count);
+        for (Mask remaining = planes.painted; remaining != 0; remaining &= remaining - 1)
+        {
+            m_kernel.unpremultiplyBy(planes.colors[size_t(std::countr_zero(remaining))] + offset, divisor, region.count);
+        }
+        m_kernel.unpremultiplyBy(planes.alpha + offset, divisor, region.count);
+        if (planes.shape)
+        {
+            // A shape over 1 would take away more than there is under the group (paintPlanes)
+            m_kernel.unpremultiplyBy(planes.shape + offset, divisor, region.count);
+        }
     }
 }
 
@@ -1286,12 +1308,19 @@ const float* PDFTileRenderer::getLayerRow(const Layer& layer, int component, con
 void PDFTileRenderer::accumulateRow(Buffers& buffers, int component, const float* keep, const Layer* layers, int layerCount, const float* const* rows, qsizetype offset, int count)
 {
     float* group = getPaintedPlane(buffers, component) + offset;
+    float* color = getRow(RowMix);
     if (layerCount == 1)
     {
-        m_kernel.accumulate(group, keep, layers[0].weight, rows[0], count);
+        const float* source = rows[0];
+        if (source == group)
+        {
+            // The source of a kept component is the backdrop, which is the plane of the group itself, when the group has no initial backdrop
+            m_kernel.scale(color, group, 1.0f, count);
+            source = color;
+        }
+        m_kernel.accumulate(group, keep, layers[0].weight, source, count);
         return;
     }
-    float* color = getRow(RowMix);
     m_kernel.mix(color, layers[0].weight, rows[0], layers[1].weight, rows[1], count);
     m_kernel.accumulatePremultiplied(group, keep, color, count);
 }

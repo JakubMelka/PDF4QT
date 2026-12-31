@@ -344,10 +344,16 @@ private:
     /// one the space of /N (8.6.5.5: 1 gray, 3 RGB, 4 CMYK). Returns the reference to the array.
     static PDFObject addIcc(PDFDocumentBuilder* builder, PDFInteger n, const QByteArray& description, std::vector<PDFReal> range = {}, QByteArray dataSpace = QByteArray())
     {
+        return addIccWithRange(builder, n, description, range.empty() ? PDFObject() : Documents::createNumberArrayObject(std::move(range)), std::move(dataSpace));
+    }
+
+    /// The same with \p range as an object, null: no /Range
+    static PDFObject addIccWithRange(PDFDocumentBuilder* builder, PDFInteger n, const QByteArray& description, PDFObject range, QByteArray dataSpace)
+    {
         Documents::DictionaryEntries entries = { { "N", PDFObject::createInteger(n) } };
-        if (!range.empty())
+        if (!range.isNull())
         {
-            entries.emplace_back("Range", Documents::createNumberArrayObject(std::move(range)));
+            entries.emplace_back("Range", std::move(range));
         }
         if (dataSpace.isEmpty())
         {
@@ -766,6 +772,8 @@ void ContentColorTest::resolveLab()
             { "LD", Documents::createArrayObject({ PDFObject::createName("Lab"), whitePoint() }) },
             { "LW", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) },
                                                                                                                      { "Range", Documents::createIntegerArrayObject({ -20, 20, 127, -128 }) } }) }) },
+            { "LN", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) }, { "Range", Documents::createArrayObject({ PDFObject::createName("X"), PDFObject::createInteger(50), PDFObject::createInteger(-50), PDFObject::createInteger(50) }) } }) }) },
+            { "LL", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) }, { "Range", Documents::createIntegerArrayObject({ -50, 50, -50, 50, 0, 1 }) } }) }) },
             { "LP", Documents::createArrayObject({ PDFObject::createName("Lab"), Documents::createDictionaryObject({ { "WhitePoint", Documents::createNumberArrayObject({ 0.9505, 1.0, 1.089 }) },
                                                                                                                      { "Range", Documents::createIntegerArrayObject({ 10, 20, -30, -5 }) } }) }) } }));
         return resources;
@@ -786,8 +794,8 @@ void ContentColorTest::resolveLab()
     }
     QCOMPARE(ranged.object.isArray(), true);
 
-    // Without a range, and with one that is not valid: a maximum is before its minimum
-    for (const char* name : { "LD", "LW" })
+    // Without a range, and with one that is not valid: a maximum is before its minimum, an item is not a number, the array is longer
+    for (const char* name : { "LD", "LW", "LN", "LL" })
     {
         const PDFContentColorSpace defaulted = fixture.space(key, name);
         QCOMPARE(defaulted.getComponentCount(), size_t(3));
@@ -815,7 +823,9 @@ void ContentColorTest::resolveIccRange()
             { "I3", addIcc(builder, 3, "Lab", { }, "Lab ") },
             { "I4", addIcc(builder, 3, "Lab with a part", { 0, 1, -20, 20, 5, 30 }, "Lab ") },
             { "I5", addIcc(builder, 3, "Lab with a wrong range", { 0, 1 }, "Lab ") },
-            { "I6", addIcc(builder, 3, "Lab with a wrong order", { 100, 0, 127, -128, 127, -128 }, "Lab ") } }));
+            { "I6", addIcc(builder, 3, "Lab with a wrong order", { 100, 0, 127, -128, 127, -128 }, "Lab ") },
+            { "I7", addIccWithRange(builder, 3, "Lab with a name", Documents::createArrayObject({ PDFObject::createInteger(0), PDFObject::createInteger(100), PDFObject::createName("X"), PDFObject::createInteger(50), PDFObject::createInteger(-50), PDFObject::createInteger(50) }), "Lab ") },
+            { "I8", addIcc(builder, 3, "Lab with a longer range", { 0, 100, -50, 50, -50, 50, 0, 1 }, "Lab ") } }));
         return resources;
     }));
     const Key key = fixture.page();
@@ -847,7 +857,8 @@ void ContentColorTest::resolveIccRange()
         std::vector<PDFReal> initial;
     };
     const std::vector<Case> cases = { { "I3", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } }, { "I4", { 0, 1, -20, 20, 5, 30 }, { 0, 0, 5 } }, { "I5", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } },
-                                      { "I6", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } } };
+                                      { "I6", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } },
+                                      { "I7", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } }, { "I8", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } } };
     const std::vector<QString> names = { "L*", "a*", "b*" };
     for (const Case& testCase : cases)
     {

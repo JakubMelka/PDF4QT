@@ -534,19 +534,23 @@ public:
     /// each other, in one or in both directions, are one sum by the areas, the others are painted over each other.
     static std::vector<RasterReferenceElement> getCellElements(const RasterTestTreeTiling& tiling, RasterColorSpace::Model space, const QByteArray& ink, const Pixel& pixel)
     {
-        const auto createSum = []()
+        // A common strip up to 1/8 of the pixel, or of the step of smaller cells, is from the rounding of the box: the cells are beside each other
+        const auto isOverlapping = [](double length, double step) { return length - step > 0.125 * std::min(step, 1.0); };
+        const bool isColumnOverlapping = isOverlapping(tiling.box.width(), tiling.xStep);
+        const bool isRowOverlapping = isOverlapping(tiling.box.height(), tiling.yStep);
+        const bool hasStrip = (!isColumnOverlapping && tiling.box.width() > tiling.xStep) || (!isRowOverlapping && tiling.box.height() > tiling.yStep);
+        const auto createSum = [hasStrip]()
         {
             RasterReferenceElement element;
             element.type = RasterReferenceElement::Type::Group;
             element.isAreaSum = true;
+            element.hasStrip = hasStrip;
             return element;
         };
         const auto getIndices = [](double first, double last, double start, double end, double step) { return std::make_pair(int(std::floor((first - end) / step)), int(std::ceil((last - start) / step))); };
         const QRectF part = pixel.part.translated(-tiling.origin);
         const auto [firstColumn, lastColumn] = getIndices(part.left(), part.right(), tiling.box.left(), tiling.box.right(), tiling.xStep);
         const auto [firstRow, lastRow] = getIndices(part.top(), part.bottom(), tiling.box.top(), tiling.box.bottom(), tiling.yStep);
-        const bool isColumnOverlapping = tiling.box.width() > tiling.xStep;
-        const bool isRowOverlapping = tiling.box.height() > tiling.yStep;
 
         // The sums by the row and column that matter for the order
         std::map<std::pair<int, int>, RasterReferenceElement> sums;
@@ -1272,7 +1276,7 @@ RasterTestTreeMask RasterTestTreeGenerator::createMask(QSize size, int depth, in
 
 RasterTestTreeTiling RasterTestTreeGenerator::createTiling(QSize size, int depth, int maximumChildren)
 {
-    if (m_isFractional && isChance(60))
+    if (m_isStrip || (m_isFractional && isChance(60)))
     {
         return createCutTiling(size, depth, maximumChildren);
     }
@@ -1315,12 +1319,14 @@ RasterTestTreeTiling RasterTestTreeGenerator::createCutTiling(QSize size, int de
     const auto getLength = [&](int maximum) { return isChance(25) && !isInCell ? 0.25 + 0.7 * getPart() : 1.0 + getInteger(maximum) + getPart(); };
     // The cells touch each other, there are gaps between them, or they overlap
     const auto getStep = [&](double length) { return isChance(45) ? length : std::max(length * (0.4 + 1.2 * getPart()), isInCell ? 1.0 : 0.25); };
+    // On both sides of the limit for a narrow common strip
+    const auto getStripStep = [&](double length) { return length - 0.15 * getPart() * std::min(length, 1.0); };
     RasterTestTreeTiling tiling;
     const double width = getLength(7);
     const double height = getLength(4);
     tiling.box = QRectF(getPart(), getPart(), width, height);
-    tiling.xStep = getStep(width);
-    tiling.yStep = getStep(height);
+    tiling.xStep = m_isStrip && isChance(75) ? getStripStep(width) : getStep(width);
+    tiling.yStep = m_isStrip && isChance(75) ? getStripStep(height) : getStep(height);
     tiling.origin = QPointF(getInteger(9) - 4 + getPart(), getInteger(9) - 4 + getPart());
 
     const QSize contentSize(std::min(size.width(), int(width) + 2), std::min(size.height(), int(height) + 2));

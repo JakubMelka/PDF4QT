@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <cmath>
 #include <execution>
+#include <limits>
 #include <optional>
 
 namespace pdf
@@ -1624,7 +1625,8 @@ static constexpr const PDFColorComponentMatrix<3, 3> matrixXYZtoRGB(
 
 void PDFAbstractColorSpace::readRanges(const PDFDocument* document, const PDFDictionary* dictionary, PDFColorComponent* ranges, size_t count)
 {
-    std::vector<PDFColorComponent> values(ranges, ranges + count);
+    // What is not read stays NaN: an array of another size, an item that is not a number
+    std::vector<PDFColorComponent> values(count, std::numeric_limits<PDFColorComponent>::quiet_NaN());
     PDFDocumentDataLoaderDecorator loader(document);
     loader.readNumberArrayFromDictionary(dictionary, COLOR_COMPONENT_RANGE, values.begin(), values.end());
     for (size_t i = 0; i + 1 < count; i += 2)
