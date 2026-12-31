@@ -71,7 +71,7 @@ KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant'
     Multiply Screen Overlay Darken Lighten ColorDodge ColorBurn HardLight SoftLight Difference Exclusion
     TintSoftLight TintDifference TintExclusion Hue Saturation Color Luminosity
     '''.split()})
-KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'gatherFromUInt8': 'nothing', 'gatherFromUInt16': 'nothing', 'reduceColumns': 'nothing',
+KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'gatherFromUInt8': 'nothing', 'gatherFromUInt16': 'nothing', 'reduceColumns': 'nothing', 'reducePixels': 'nothing',
                 'swapBytes': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
 
 # Functions the compilers add for the security of the stack; they are at the end of a kernel, not in its loop

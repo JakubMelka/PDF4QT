@@ -206,6 +206,9 @@ public:
     /// Components of a color of the space
     int getSourceCount() const { return m_sourceCount; }
 
+    /// Is a tint only a component of the color or its complement? Then nothing is computed for a color.
+    bool isDirect() const { return m_steps.empty() && !m_sources.empty() && m_isUnitRange; }
+
     /// Tints of one color, 0 in the planes that are not painted
     Tints getTints(const PDFColorComponent* color) const;
 

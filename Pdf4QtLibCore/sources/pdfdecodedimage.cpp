@@ -370,7 +370,7 @@ PDFDecodedImagePlane::Columns PDFDecodedImagePlane::createColumns(const PDFImage
         }
         columns.weights = memory.takeFloats(readCount);
         columns.weightIndices = PDFDecodedImageHelper::getIndices(columns.filter, 1, memory);
-        columns.factors = memory.takeFloats(readCount * PDFGraphicsKernelMemory::Mark(getStoredCount()));
+        columns.factors = getStoredCount() == 1 ? columns.weights : memory.takeFloats(readCount * PDFGraphicsKernelMemory::Mark(getStoredCount()));
     }
     return columns;
 }
@@ -536,10 +536,16 @@ void PDFDecodedImagePlane::updateWeights(Columns& columns, int row, PDFGraphicsK
     }
     std::fill(columns.weights + pixelCount, columns.weights + columns.readCount, 0.0f);
 
-    // A factor for each number of the samples
-    std::array<const float*, PDFColor::MAXIMUM_SIZE> sources = { };
-    std::fill(sources.begin(), sources.end(), columns.weights);
-    kernel.interleave(columns.factors, sources.data(), getStoredCount(), 1.0f, columns.readCount);
+    const float first = columns.weights[0];
+    const bool isEqual = (first == 0.0f || first == 1.0f) && std::all_of(columns.weights, columns.weights + (columns.filter.end - begin), [first](float weight) { return weight == first; });
+    columns.equalWeight = isEqual ? std::optional<float>(first) : std::nullopt;
+    if (!isEqual && columns.factors != columns.weights)
+    {
+        // A factor for each number of the samples
+        std::array<const float*, PDFColor::MAXIMUM_SIZE> sources = { };
+        std::fill(sources.begin(), sources.end(), columns.weights);
+        kernel.interleave(columns.factors, sources.data(), getStoredCount(), 1.0f, columns.readCount);
+    }
 }
 
 void PDFDecodedImagePlane::getNearestRow(const Columns& columns, int sampleRow, float* const* targets, PDFGraphicsKernelMemory& memory) const
@@ -582,23 +588,36 @@ void PDFDecodedImagePlane::getMeanRow(Columns& columns, const PDFImageFilter& y,
         if (weights)
         {
             updateWeights(columns, sampleRow, memory);
+            if (columns.equalWeight == 0.0f)
+            {
+                // It would add only zeros
+                return;
+            }
             kernel.addScaled(weightSums, columns.weights, weight, columns.readCount);
         }
+        const bool isRowWeighted = weights && !columns.equalWeight;
         const SampleRow samples = getSampleRow(sampleRow, x.begin, x.end, false, memory);
         if (samples.bytes)
         {
-            weights ? kernel.addProductFromUInt8(sums, samples.bytes, columns.factors, factor, valueCount) : kernel.addScaledFromUInt8(sums, samples.bytes, factor, valueCount);
+            isRowWeighted ? kernel.addProductFromUInt8(sums, samples.bytes, columns.factors, factor, valueCount) : kernel.addScaledFromUInt8(sums, samples.bytes, factor, valueCount);
         }
         else
         {
-            weights ? kernel.addProductFromUInt16(sums, samples.shorts, columns.factors, factor, valueCount) : kernel.addScaledFromUInt16(sums, samples.shorts, factor, valueCount);
+            isRowWeighted ? kernel.addProductFromUInt16(sums, samples.shorts, columns.factors, factor, valueCount) : kernel.addScaledFromUInt16(sums, samples.shorts, factor, valueCount);
         }
         memory.release(mark);
     });
 
-    for (int i = 0; i < stride; ++i)
+    if (!x.isNearest && x.maximumInnerCount > 0 && (stride == 3 || stride == 4))
     {
-        PDFDecodedImageHelper::reduceColumns(targets[i], sums + i, stride, columns.indices, x);
+        kernel.reducePixels(targets, stride, sums, columns.indices, x.innerCount, x.first, x.inner, x.beforeLast, x.last, x.count);
+    }
+    else
+    {
+        for (int i = 0; i < stride; ++i)
+        {
+            PDFDecodedImageHelper::reduceColumns(targets[i], sums + i, stride, columns.indices, x);
+        }
     }
     if (weights)
     {

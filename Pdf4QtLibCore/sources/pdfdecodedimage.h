@@ -33,6 +33,7 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace pdf
@@ -163,7 +164,8 @@ public:
         int weightRow = -1;                 ///< Row of the samples, to which the weights belong
         const int* weightIndices = nullptr; ///< Of each pixel in the weights
         float* weights = nullptr;
-        float* factors = nullptr;           ///< The weight for each number of the samples
+        float* factors = nullptr;           ///< The weight for each number of the samples, only if they are not equal
+        std::optional<float> equalWeight;   ///< 0 or 1, if all the used samples of the row have it: large parts of masks are transparent or opaque
     };
 
     /// Prepares the columns for the pixels of a row
