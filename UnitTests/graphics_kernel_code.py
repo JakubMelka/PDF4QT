@@ -74,8 +74,8 @@ KERNELS.update({'blend' + mode + variant: 'float' for variant in ('', 'Constant'
 KERNELS.update({'imagePositions': 'double', 'addRowOffset': 'double', 'fill': 'move', 'gather': 'nothing', 'gatherFromUInt8': 'nothing', 'gatherFromUInt16': 'nothing', 'reduceColumns': 'nothing', 'reducePixels': 'nothing',
                 'swapBytes': 'nothing', 'interleave': 'nothing', 'deinterleave': 'nothing'})
 
-# The check of the rules of the rows. Only the scalar set of the tests has it in a release build, in another set it would slow down each kernel.
-CHECK_OF_SCALAR_SET = 'checkRows'
+# The check of the rules of the rows, GCC leaves the constructor of its struct Row as a function too. Only the scalar set of the tests has it in a release build, in another set it would slow down each kernel.
+CHECKS_OF_SCALAR_SET = ('checkRows', 'Row')
 
 # Functions the compilers add for the security of the stack; they are at the end of a kernel, not in its loop
 ALLOWED_CALLS = ('__stack_chk_fail', '__security_check_cookie', '__chkstk')
@@ -459,7 +459,7 @@ def check_kernels(functions, set_name, place, kernels=None):
             is_jump = instruction.mnemonic in ('jmp', 'jmpq', 'b') and ('?' in operands or re.search(r'<(?!.*' + re.escape(function.name) + ')', operands) is not None)
             if set_name != 'Scalar' and (is_call or is_jump) and operands != ALLOWED_REMAINDER_CALL and not any(name in operands for name in ALLOWED_CALLS):
                 problems.append('{}: the kernel {} calls {}'.format(place, kernel, operands))
-        if set_name == 'Scalar' and kernel == CHECK_OF_SCALAR_SET:
+        if set_name == 'Scalar' and kernel in CHECKS_OF_SCALAR_SET:
             continue
         if kernel not in kernels:
             problems.append('{}: the function {} is not in the list KERNELS of the gate'.format(place, kernel))
@@ -677,7 +677,7 @@ def self_test(config, folder):
         expect('AVX-512 in the AVX2 class', check_mixing(toolchain.get_functions(target), 'probe', True), 'an AVX-512 instruction')
 
     # The check of the rows is only in the scalar set
-    expect('check in the scalar set', check_kernels([Function('_ZN3pdf23PDFGraphicsKernelScalar' + name) for name in ('9checkRowsEv', '5scaleEv')], 'Scalar', 'probe', {'scale': 'nothing'}), None)
+    expect('check in the scalar set', check_kernels([Function('_ZN3pdf23PDFGraphicsKernelScalar' + name) for name in ('9checkRowsEv', '3RowEv', '5scaleEv')], 'Scalar', 'probe', {'scale': 'nothing'}), None)
     expect('check in another set', check_kernels([Function('_ZN3pdf21PDFGraphicsKernelAvx2' + name) for name in ('9checkRowsEv', '5scaleEv')], 'Avx2', 'probe', {'scale': 'nothing'}), 'the function checkRows is not in the list')
 
     # A variable computed when the library is loaded
