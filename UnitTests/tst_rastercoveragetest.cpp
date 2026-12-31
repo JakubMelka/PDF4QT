@@ -375,6 +375,7 @@ private slots:
     void miterLimitOfCurves();
     void dashesOfCurves_data();
     void dashesOfCurves();
+    void shortDashOfTightCurve();
     void pointDashOfCurve();
     void curvesAtOnePoint();
     void largeOutlines_data();
@@ -1222,6 +1223,28 @@ void RasterCoverageTest::dashesOfCurves()
     reference.addDash(0.0, 6.0);
     reference.create(1, 2, false);
     compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }, true), createPen(5.0, Qt::FlatCap, { 6.0, length - 9.0 }), matrix, reference, CURVE_ERROR);
+}
+
+void RasterCoverageTest::shortDashOfTightCurve()
+{
+    // A quarter of a circle with the radius 5 and a pen with the radius 9: the ends of a dash cross each other in the center of the circle, so there are two
+    // triangles with a common point. The dash is shorter than the lines of the divided curve.
+    const double control = 5.0 * 4.0 / 3.0 * (std::numbers::sqrt2 - 1.0);
+    const CurvePoints points = { QPointF(12.0, 5.0), QPointF(12.0 + control, 5.0), QPointF(17.0, 10.0 - control), QPointF(17.0, 10.0) };
+    for (const double start : { 1.0, 3.07, 5.2 })
+    {
+        RasterCurveStrokeReference reference;
+        reference.width = 18.0;
+        reference.addCurve(points, 400);
+        reference.addDash(start, start + 0.2);
+        reference.create(1, 1, false);
+        compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(18.0, Qt::FlatCap, { 0.2, 1000.0 }, 1000.2 - start), QTransform(), reference, CURVE_ERROR);
+        if (QTest::currentTestFailed())
+        {
+            qWarning() << "Start" << start;
+            return;
+        }
+    }
 }
 
 void RasterCoverageTest::pointDashOfCurve()
