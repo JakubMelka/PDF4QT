@@ -127,6 +127,52 @@ PDFDecodedICCProfile PDFICCProfileCache::decodeProfile(const PDFDocument* docume
 namespace colorspaces
 {
 
+// A page processor owns its error list and the set of messages it has already
+// reported. Row workers collect diagnostics here. Only the calling thread may
+// update the processor, once every worker has finished.
+class PDFImageRowReporter final : public PDFRenderErrorReporter
+{
+public:
+    void reportRenderError(RenderErrorType type, QString message) override
+    {
+        QMutexLocker lock(&m_mutex);
+        m_errors.emplace_back(PDFRenderError(type, std::move(message)), false);
+    }
+
+    void reportRenderErrorOnce(RenderErrorType type, QString message) override
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_reported.insert(message).second)
+        {
+            m_errors.emplace_back(PDFRenderError(type, std::move(message)), true);
+        }
+    }
+
+    void forwardTo(PDFRenderErrorReporter* reporter) const
+    {
+        if (!reporter)
+        {
+            return;
+        }
+        for (const auto& [error, once] : m_errors)
+        {
+            if (once)
+            {
+                reporter->reportRenderErrorOnce(error.type, error.message);
+            }
+            else
+            {
+                reporter->reportRenderError(error.type, error.message);
+            }
+        }
+    }
+
+private:
+    QMutex m_mutex;
+    std::set<QString> m_reported;
+    std::vector<std::pair<PDFRenderError, bool>> m_errors;
+};
+
 class PDFDecodeTransform
 {
 public:
@@ -352,6 +398,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 {
     if (imageData.isValid())
     {
+        PDFImageRowReporter rowReporter;
         switch (imageData.getMaskingType())
         {
             case PDFImageData::MaskingType::None:
@@ -376,6 +423,9 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -394,7 +444,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
+                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         inputColors.resize(imageWidth * componentCount);
@@ -422,7 +472,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             }
                         }
 
-                        fillRGBBuffer(inputColors, outputLine, intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputLine, intent, cms, &rowReporter);
                     }
                     catch (const PDFException &lineException)
                     {
@@ -436,6 +486,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {
@@ -471,6 +522,9 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 QImage alphaMask = createAlphaMask(softMask);
                 QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
 
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -489,7 +543,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
+                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         std::vector<unsigned char>& outputColors = s_rowOutputColors;
@@ -515,7 +569,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             }
                         }
 
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, &rowReporter);
 
                         const unsigned char* transformedLine = outputColors.data();
                         for (unsigned int ii = 0; ii < imageWidth; ++ii)
@@ -538,6 +592,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {
@@ -588,6 +643,9 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
+                uchar* const pixels = image.bits();
+                const qsizetype stride = image.bytesPerLine();
                 QMutex exceptionMutex;
                 std::optional<PDFException> exception;
 
@@ -605,7 +663,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = image.scanLine(i);
+                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         std::vector<unsigned char>& outputColors = s_rowOutputColors;
@@ -643,7 +701,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                             alphaValues[j] = (maskedColors == componentCount) ? 0x00 : 0xFF;
                         }
 
-                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, reporter);
+                        fillRGBBuffer(inputColors, outputColors.data(), intent, cms, &rowReporter);
 
                         const unsigned char* transformedLine = outputColors.data();
                         for (unsigned int j = 0; j < imageWidth; ++j)
@@ -666,6 +724,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                 auto range = PDFIntegerRange<unsigned int>(0, imageHeight);
                 PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Content, range.begin(), range.end(), transformPixelLine);
+                rowReporter.forwardTo(reporter);
 
                 if (exception)
                 {

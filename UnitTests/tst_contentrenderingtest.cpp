@@ -32,6 +32,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfconstants.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfexecutionpolicy.h"
 #include "pdffont.h"
 #include "pdfoptionalcontent.h"
 #include "pdfpagecontentprocessor.h"
@@ -48,6 +49,7 @@
 #include <QPainter>
 
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <cmath>
 #include <functional>
@@ -110,6 +112,7 @@ class ContentRenderingTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void parallelImageErrors();
     void placedImage_data();
     void placedImage();
     void imageOpacity_data();
@@ -249,6 +252,61 @@ QColor ContentRenderingTest::getPageColor(const QImage& image, QPointF point)
 bool ContentRenderingTest::isColor(const QColor& color, const QColor& expected, int tolerance)
 {
     return qAbs(color.red() - expected.red()) <= tolerance && qAbs(color.green() - expected.green()) <= tolerance && qAbs(color.blue() - expected.blue()) <= tolerance;
+}
+
+void ContentRenderingTest::parallelImageErrors()
+{
+    // The page processor is not thread safe. Even a system with installed CMYK
+    // profiles must exercise the missing-profile path, with many independent rows.
+    class Reporter final : public pdf::PDFRenderErrorReporter
+    {
+    public:
+        void reportRenderError(pdf::RenderErrorType, QString) override { ++unexpected; }
+        void reportRenderErrorOnce(pdf::RenderErrorType type, QString message) override
+        {
+            ++calls;
+            if (std::this_thread::get_id() != owner || type != pdf::RenderErrorType::Error || message.isEmpty())
+            {
+                ++unexpected;
+            }
+        }
+
+        const std::thread::id owner = std::this_thread::get_id();
+        std::atomic<int> calls = 0;
+        std::atomic<int> unexpected = 0;
+    };
+
+    pdf::PDFCMSManager manager(nullptr);
+    pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+    settings.deviceCMYK = QStringLiteral("missing-test-profile");
+    settings.isConsiderOutputIntent = false;
+    manager.setSettings(settings);
+    const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
+    const auto colorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+
+    using Strategy = pdf::PDFExecutionPolicy::Strategy;
+    using Mask = pdf::PDFImageData::MaskingType;
+    const auto restore = qScopeGuard([]() { pdf::PDFExecutionPolicy::setStrategy(Strategy::PageMultithreaded); });
+    pdf::PDFExecutionPolicy::setStrategy(Strategy::AlwaysMultithreaded);
+
+    constexpr int HEIGHT = 257;
+    const QByteArray row = QByteArray::fromHex("ff000000 00ff0000 0000ff00");
+    const pdf::PDFImageData alpha(1, 8, 3, HEIGHT, 3, Mask::None, QByteArray(3 * HEIGHT, char(255)), {}, {}, {});
+    for (Mask mask : { Mask::None, Mask::SoftMask, Mask::ColorKeyMasking })
+    {
+        Reporter reporter;
+        const pdf::PDFImageData data(4, 8, 3, HEIGHT, 12, mask, row.repeated(HEIGHT), { 0, 0, 0, 0, 0, 0, 0, 0 }, {}, {});
+        const QImage image = colorSpace->getImage(data, alpha, cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+        QCOMPARE(reporter.unexpected.load(), 0);
+        QCOMPARE(reporter.calls.load(), 1);
+        QCOMPARE(image.size(), QSize(3, HEIGHT));
+        for (int y = 0; y < HEIGHT; ++y)
+        {
+            QCOMPARE(image.pixel(0, y), qRgb(0, 255, 255));
+            QCOMPARE(image.pixel(1, y), qRgb(255, 0, 255));
+            QCOMPARE(image.pixel(2, y), qRgb(255, 255, 0));
+        }
+    }
 }
 
 void ContentRenderingTest::placedImage_data()
