@@ -1,6 +1,6 @@
 # New transparency renderer
 
-**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0 to 5 are finished (waves 1 and 2, 2026-12-29), also the implicit groups of text and `B` of step 6. Next is the third wave: `PDFColor`, then the rest of step 6 and steps 7 and 8. `master` is merged only at the end of the fifth wave, when the commits are joined to one for each wave (owner 2026-12-30).
+**Priority:** P1. **State:** in progress on the branch `branches/transparency_renderer` (since 2026-12-27). Steps 0 to 8 are finished (waves 1 to 3, 2026-12-31). Next is the fourth wave, step 9, which begins with [the transform in blocks for Little CMS](#step-9-a-transform-in-blocks-for-little-cms). `master` is merged only at the end of the fifth wave, when the commits are joined to one for each wave (owner 2026-12-30).
 
 **Goal:** a new renderer that replaces `PDFTransparencyRenderer`. It implements the whole transparent imaging model of PDF, it is fast, needs little memory, works in more threads and can draw only a part of a page.
 
@@ -64,7 +64,7 @@ Measured once, while the machine was also compiling, so only the ratios matter. 
 
 The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On the 76 of 177 pages of the Ghent suite that the new renderer draws completely, it needs (median) 3.7 times the time of Blend2D for the test pages and 2.1 times for the text pages at 1000 px, 2.1 and 1.9 times at 4096 px, and about as much as `QPainter`. The worst page is GWG 16.4 (blend modes in ICC based CMYK), 9.7 times at 1000 px.
 
-**After the third wave** (2026-12-31, one thread, 185 pages, the longer side has 1000 or 4096 px). The time in milliseconds is the geometric mean of the recording or compiling with the first drawing; the peak of the memory in MiB contains the finished picture. The old renderer had 10 seconds for a page and did not finish 14 of them, they are not in its means. Images with one component, small images in patterns and Lab profiles were changed after this measurement.
+**After the third wave** (2026-12-31, one thread, 185 pages, the longer side has 1000 or 4096 px). The time in milliseconds is the geometric mean of the recording or compiling with the first drawing; the peak of the memory in MiB contains the finished picture. The old renderer had 10 seconds for a page and did not finish 14 of them, they are not in its means. Later changes of the third wave are in [the last measurement](#the-last-measurement-of-the-third-wave).
 
 | Pages | Old | New | New with inks | QPainter | Blend2D | Peak old | Peak new | Peak Blend2D |
 |---|---|---|---|---|---|---|---|---|
@@ -79,9 +79,44 @@ The peak of the memory at 4096 px is about 50 MB in place of 2.2 to 7.6 GB. On t
 
 - The old renderer does the work of "new with inks": it is 16 to 53 times slower. Only three RGB pages are slower with the inks than in the old one (two shadings over the page, 2000 small images), because their pixels go to CMYK and back.
 - A page drawn again is 2.3 to 13 times slower than in Blend2D, which has the colors converted in advance. Nearly all of the difference is the color management.
-- Foreign renderers, the time divided by ours at 1000 / 4096 px: PDFium 0.24 to 0.66 / 0.36 to 0.65, MuPDF 0.34 to 0.65 / 1.2 to 1.7 (this build has no ICC profiles), Poppler 1.4 to 2.8 / 2.5 to 3.1, Ghostscript 1.1 to 2.3 / 1.3 to 2.5. Three of them ran in WSL. **Ours is here the drawing without the inks**, because the others painted to RGB too. Against "new with inks" the RGB drawing of Ghostscript is faster in six of the eight rows (0.3 to 0.94 of our time) and slower only on the photographs (1.05 and 1.8), but it is the setting with 11 wrong Ghent pages. The time of Ghostscript with a separation device and the output intent, which is the fair opponent of our inks, was not measured yet.
 - **Correctness**, 66 own pages with 372 areas, expected colors computed from the clauses of ISO 32000-2: new 372 right, Ghostscript 352, the old renderer 343, MuPDF 322 and 30 imprecise, Poppler 318, PDFium 303, the normal view 162. PDFium does not simulate the overprint, MuPDF has no ICC profiles. Of the 20 others of Ghostscript 9 come from its own weights of the luminosity, which 11.5.3 leaves to the implementation, 7 are knockout groups (AIS is ignored; a non-isolated group painted with an alpha), 4 are a page where it crashes.
 - **Ghent suite**, 61 pages, pages with a cross: new with inks 0, Ghostscript 1 (layers of 15.2, not the transparency), Poppler 3, MuPDF 7 (six because of the missing ICC profiles), the old renderer 8, PDFium 26, the normal view 28. Ghostscript has to run with a separation device and the output intent of the document; with an RGB device it had 11, which was a fault of the settings. The fields come from our own picture, which was judged by eye before, and 12 pages have no field to judge, so our zero says that nothing got worse.
+
+#### The last measurement of the third wave
+
+2026-12-31, commit 44d07934, one thread, one program at a time. The settings of each foreign program were checked by pictures first. **Median / sum** in milliseconds for a page: ours is the recording and the first drawing with warm caches, the others a repeated drawing. The ratio is the geometric mean of the time of the program divided by ours, over 1 ours is faster.
+
+**Screen** (RGB, embedded profiles, ours without the inks). 1000 px are 183 pages (Ghostscript crashes on two), 4096 px a sample of 21 pages.
+
+| Pages | Ours | Blend2D | Ghostscript | Poppler | PDFium |
+|---|---|---|---|---|---|
+| 33 synthetic, 1000 px | 17.0 / 1227 | 19.8 / 25812 | 22.5 / 2047 | 31.4 / 14237 | 11.0 / 4684 |
+| 61 of the Ghent suite, 1000 px | 15.3 / 1772 | 10.7 / 3832 | 14.0 / 1734 | 44.9 / 3819 | 3.7 / 685 |
+| 48 real, 1000 px | 6.8 / 693 | 7.3 / 1748 | 15.2 / 1080 | 18.1 / 1293 | 2.1 / 408 |
+| 41 with photographs, 1000 px | 96.9 / 5169 | 39.5 / 7856 | 87.0 / 4030 | 85.8 / 4390 | 14.9 / 1101 |
+| Ratio, 1000 px | 1 | 0.97 | 1.27 | 2.40 | 0.35 |
+| 21 of all sets, 4096 px | 69.5 / 3850 | 16.8 / 4328 | 68.5 / 11316 | 125.4 / 7355 | 24.4 / 1228 |
+| Ratio, 4096 px | 1 | 0.49 | 1.79 | 2.43 | 0.44 |
+
+**Print** (CMYK, output intent, overprint, spot inks, ours with the inks), samples of 47 and 21 pages.
+
+| Pages | Ours | Ghostscript | Poppler |
+|---|---|---|---|
+| 5 synthetic, 1000 px | 152.1 / 729 | 47.5 / 1473 | 34.3 / 7284 |
+| 21 of the Ghent suite, 1000 px | 21.7 / 711 | 29.5 / 840 | 53.3 / 1388 |
+| 10 real, 1000 px | 19.5 / 281 | 29.8 / 336 | 29.7 / 358 |
+| 11 with photographs, 1000 px | 121.2 / 1297 | 98.5 / 1209 | 231.3 / 3495 |
+| Ratio, 1000 px | 1 | 1.43 | 2.22 |
+| 21 of all sets, 4096 px | 142.8 / 6465 | 362.0 / 14964 | 413.0 / 16424 |
+| Ratio, 4096 px | 1 | 2.73 | 2.97 |
+
+- **Only Ghostscript does the same work.** It is slower on the average, but faster at 1000 px on the photographs in both tables, and its median is lower for the Ghent pages on the screen and for the synthetic pages in print. Its time in print contains the writing of the separations to the memory, about a tenth of the sum at 4096 px.
+- **PDFium** does not know the output intent and converts DeviceCMYK always in the same built-in way. **Poppler** turns spot inks to CMYK and blends without the space of the output intent; its time is that of the process without its start. No conclusion rests on these two alone.
+- **MuPDF is only a guide**, this build has no ICC profiles: 7.5 ms on the screen and 6.5 ms in print at 1000 px (medians; ours 15.0 and 24.2), 115 and 78 ms at 4096 px (ours 69.5 and 142.8).
+- Ghostscript, Poppler and MuPDF ran in WSL, ours and PDFium on Windows. PDFium and MuPDF are from the morning of the same day.
+- **Old renderer**, 1000 px, the pages it finished in 10 seconds: ours is 62 times faster without the inks (171 pages) and 31 times with them (44 pages of the sample). The second number is the fair one. Its peak of the memory was 152 MiB, now 8.3 MiB (medians, 171 pages).
+- **Later changes of the wave**, 1000 px: a scan in gray 63 -> 17 ms, a black and white scan 29 -> 18 ms, a drawing with 9,245 stroked curves 111 -> 84 ms. One page is slower by 0.4 ms (2.7 -> 3.1), the reason was not examined. All pages together are as fast as in the morning.
+- **Noise:** 90 % of the pages differ by less than 10 % between two runs, the whole set by 1 %.
 
 ### Wrong results, reproduced
 
