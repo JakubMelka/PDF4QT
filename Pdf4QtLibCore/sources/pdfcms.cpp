@@ -69,6 +69,7 @@
 #endif
 #include <windows.h>
 #include <icm.h>
+#include <QScopeGuard>
 #if defined(PDF4QT_USE_PRAGMA_LIB)
 #pragma comment(lib, "Mscms")
 #endif
@@ -106,56 +107,50 @@ static QStringList parseMultiString(const wchar_t* string)
     return result;
 }
 
-static QByteArray getWindowsColorProfileData(const QString& profileName)
-{
-    std::wstring profileNameW = profileName.toStdWString();
-
-    PROFILE profile = { };
-    profile.dwType = PROFILE_FILENAME;
-    profile.pProfileData = profileNameW.data();
-    profile.cbDataSize = DWORD((profileNameW.size() + 1) * sizeof(wchar_t));
-
-    HPROFILE profileHandle = OpenColorProfileW(&profile, PROFILE_READ, FILE_SHARE_READ, OPEN_EXISTING);
-    if (!profileHandle)
-    {
-        return { };
-    }
-
-    DWORD profileSize = 0;
-    QByteArray result;
-    if (!GetColorProfileFromHandle(profileHandle, nullptr, &profileSize) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-    {
-        CloseColorProfile(profileHandle);
-        return { };
-    }
-
-    if (profileSize > 0)
-    {
-        result.resize(int(profileSize));
-        if (!GetColorProfileFromHandle(profileHandle, reinterpret_cast<PBYTE>(result.data()), &profileSize))
-        {
-            result.clear();
-        }
-        else
-        {
-            result.resize(int(profileSize));
-        }
-    }
-
-    CloseColorProfile(profileHandle);
-    return result;
-}
-
 static HPROFILE openWindowsColorProfile(const QString& profileName)
 {
-    std::wstring profileNameW = profileName.toStdWString();
+    if (profileName.size() >= qsizetype((std::numeric_limits<DWORD>::max)() / sizeof(wchar_t)))
+    {
+        return nullptr;
+    }
 
+    std::wstring profileNameW = profileName.toStdWString();
     PROFILE profile = { };
     profile.dwType = PROFILE_FILENAME;
     profile.pProfileData = profileNameW.data();
     profile.cbDataSize = DWORD((profileNameW.size() + 1) * sizeof(wchar_t));
 
     return OpenColorProfileW(&profile, PROFILE_READ, FILE_SHARE_READ, OPEN_EXISTING);
+}
+
+static QByteArray getWindowsColorProfileData(const QString& profileName)
+{
+    HPROFILE profileHandle = openWindowsColorProfile(profileName);
+    if (!profileHandle)
+    {
+        return { };
+    }
+    const auto closeProfile = qScopeGuard([profileHandle]() { CloseColorProfile(profileHandle); });
+
+    DWORD profileSize = 0;
+    if (!GetColorProfileFromHandle(profileHandle, nullptr, &profileSize) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        return { };
+    }
+
+    if (profileSize == 0 || profileSize > DWORD((std::numeric_limits<int>::max)()))
+    {
+        return { };
+    }
+
+    QByteArray result(int(profileSize), Qt::Uninitialized);
+    if (!GetColorProfileFromHandle(profileHandle, reinterpret_cast<PBYTE>(result.data()), &profileSize) ||
+        profileSize > DWORD(result.size()))
+    {
+        return { };
+    }
+    result.resize(int(profileSize));
+    return result;
 }
 
 static PDFColorProfileIdentifier::Type getWindowsColorProfileType(HPROFILE profileHandle)
@@ -166,15 +161,16 @@ static PDFColorProfileIdentifier::Type getWindowsColorProfileType(HPROFILE profi
         return PDFColorProfileIdentifier::Type::Invalid;
     }
 
+    // The ICC signatures avoid implementation-defined multicharacter literals in the Windows SDK.
     switch (header.phDataColorSpace)
     {
-        case SPACE_GRAY:
+        case cmsSigGrayData:
             return PDFColorProfileIdentifier::Type::WindowsSystemGray;
 
-        case SPACE_RGB:
+        case cmsSigRgbData:
             return PDFColorProfileIdentifier::Type::WindowsSystemRGB;
 
-        case SPACE_CMYK:
+        case cmsSigCmykData:
             return PDFColorProfileIdentifier::Type::WindowsSystemCMYK;
 
         default:
@@ -199,18 +195,19 @@ static PDFColorProfileIdentifiers getInstalledWindowsColorProfiles()
         return result;
     }
 
-    if (bufferSize == 0)
+    if (bufferSize == 0 || bufferSize % sizeof(wchar_t) != 0 || bufferSize > DWORD((std::numeric_limits<int>::max)()))
     {
         return result;
     }
 
-    QByteArray buffer(int(bufferSize), Qt::Uninitialized);
+    // Keep two terminators outside the range that EnumColorProfilesW can fill.
+    std::vector<wchar_t> buffer(bufferSize / sizeof(wchar_t) + 2, L'\0');
     if (!EnumColorProfilesW(nullptr, &enumRecord, reinterpret_cast<PBYTE>(buffer.data()), &bufferSize, &profileCount))
     {
         return result;
     }
 
-    for (const QString& profileName : parseMultiString(reinterpret_cast<const wchar_t*>(buffer.constData())))
+    for (const QString& profileName : parseMultiString(buffer.data()))
     {
         HPROFILE profileHandle = openWindowsColorProfile(profileName);
         if (!profileHandle)
