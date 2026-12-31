@@ -200,6 +200,7 @@ private:
     static void gatherFromUInt8(float* PDF4QT_RESTRICT target, const unsigned char* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, float factor, int count);
     static void gatherFromUInt16(float* PDF4QT_RESTRICT target, const unsigned short* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, float factor, int count);
     static void reduceColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count);
+    static void reducePixels(float* const* targets, int componentCount, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count);
     static void combine3(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT coefficients, int count);
     static void combine4(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source0, const float* PDF4QT_RESTRICT source1, const float* PDF4QT_RESTRICT source2, const float* PDF4QT_RESTRICT source3, const float* PDF4QT_RESTRICT coefficients, int count);
     static void interpolate(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT table, const float* PDF4QT_RESTRICT position, int count);
@@ -1572,6 +1573,81 @@ void PDF4QT_KERNEL_CLASS::reduceColumns(float* PDF4QT_RESTRICT target, const flo
     }
 }
 
+void PDF4QT_KERNEL_CLASS::reducePixels(float* const* targets, int componentCount, const float* PDF4QT_RESTRICT source, const int* PDF4QT_RESTRICT index, const int* PDF4QT_RESTRICT innerCount, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT inner, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count)
+{
+    const int end = count & ROW_MASK;
+    if (componentCount == 3)
+    {
+        float* PDF4QT_RESTRICT target0 = targets[0];
+        float* PDF4QT_RESTRICT target1 = targets[1];
+        float* PDF4QT_RESTRICT target2 = targets[2];
+        PDF4QT_CHECK_ROWS(3, target0, target1, target2, index, innerCount, first, inner, beforeLast, last);
+        for (int i = 0; i < end; ++i) // NOT VECTORIZED: reads by an index
+        {
+            const float* pixel = source + index[i];
+            const int size = innerCount[i];
+            const float firstWeight = first[i];
+            const float innerWeight = inner[i];
+            const float beforeLastWeight = beforeLast[i];
+            const float lastWeight = last[i];
+            const float begin0 = pixel[0] * firstWeight;
+            const float begin1 = pixel[1] * firstWeight;
+            const float begin2 = pixel[2] * firstWeight;
+            float sum0 = 0.0f;
+            float sum1 = 0.0f;
+            float sum2 = 0.0f;
+            pixel += 3;
+            for (int j = 0; j < size; ++j) // NOT VECTORIZED: a sum in the order of the pixels
+            {
+                sum0 += pixel[0];
+                sum1 += pixel[1];
+                sum2 += pixel[2];
+                pixel += 3;
+            }
+            target0[i] = begin0 + sum0 * innerWeight + pixel[0] * beforeLastWeight + pixel[3] * lastWeight;
+            target1[i] = begin1 + sum1 * innerWeight + pixel[1] * beforeLastWeight + pixel[4] * lastWeight;
+            target2[i] = begin2 + sum2 * innerWeight + pixel[2] * beforeLastWeight + pixel[5] * lastWeight;
+        }
+        return;
+    }
+
+    float* PDF4QT_RESTRICT target0 = targets[0];
+    float* PDF4QT_RESTRICT target1 = targets[1];
+    float* PDF4QT_RESTRICT target2 = targets[2];
+    float* PDF4QT_RESTRICT target3 = targets[3];
+    PDF4QT_CHECK_ROWS(4, target0, target1, target2, target3, index, innerCount, first, inner, beforeLast, last);
+    for (int i = 0; i < end; ++i) // NOT VECTORIZED: reads by an index
+    {
+        const float* pixel = source + index[i];
+        const int size = innerCount[i];
+        const float firstWeight = first[i];
+        const float innerWeight = inner[i];
+        const float beforeLastWeight = beforeLast[i];
+        const float lastWeight = last[i];
+        const float begin0 = pixel[0] * firstWeight;
+        const float begin1 = pixel[1] * firstWeight;
+        const float begin2 = pixel[2] * firstWeight;
+        const float begin3 = pixel[3] * firstWeight;
+        float sum0 = 0.0f;
+        float sum1 = 0.0f;
+        float sum2 = 0.0f;
+        float sum3 = 0.0f;
+        pixel += 4;
+        for (int j = 0; j < size; ++j) // NOT VECTORIZED: a sum in the order of the pixels
+        {
+            sum0 += pixel[0];
+            sum1 += pixel[1];
+            sum2 += pixel[2];
+            sum3 += pixel[3];
+            pixel += 4;
+        }
+        target0[i] = begin0 + sum0 * innerWeight + pixel[0] * beforeLastWeight + pixel[4] * lastWeight;
+        target1[i] = begin1 + sum1 * innerWeight + pixel[1] * beforeLastWeight + pixel[5] * lastWeight;
+        target2[i] = begin2 + sum2 * innerWeight + pixel[2] * beforeLastWeight + pixel[6] * lastWeight;
+        target3[i] = begin3 + sum3 * innerWeight + pixel[3] * beforeLastWeight + pixel[7] * lastWeight;
+    }
+}
+
 void PDF4QT_KERNEL_CLASS::mixColumns(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, int stride, const int* PDF4QT_RESTRICT index, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT beforeLast, const float* PDF4QT_RESTRICT last, int count)
 {
     PDF4QT_CHECK_ROWS(1, target, index, first, beforeLast, last);
@@ -1780,6 +1856,7 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .gatherFromUInt8 = gatherFromUInt8,
     .gatherFromUInt16 = gatherFromUInt16,
     .reduceColumns = reduceColumns,
+    .reducePixels = reducePixels,
     .mixColumns = mixColumns,
     .combine3 = combine3,
     .combine4 = combine4,

@@ -641,7 +641,7 @@ void PDFRasterObjectColorConversion::convert(const float* colors, float* const* 
 
     const PDFGraphicsKernelTable& kernel = PDFGraphicsKernelAccess::get();
     const PDFGraphicsKernelMemory::Mark mark = memory.getMark();
-    if (m_steps.empty() && !m_sources.empty() && m_isUnitRange)
+    if (isDirect())
     {
         // Each plane is a component of the color, or its complement
         std::array<float*, PDFColor::MAXIMUM_SIZE> components = { };

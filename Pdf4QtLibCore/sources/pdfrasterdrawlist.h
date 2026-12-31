@@ -44,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 namespace pdf
@@ -51,6 +52,7 @@ namespace pdf
 
 class PDFGraphicsKernelMemory;
 class PDFOperationControl;
+class PDFRasterImageColors;
 class PDFTileRenderer;
 struct PDFShadingMeshData;
 struct PDFRasterDrawListSettings;
@@ -630,6 +632,19 @@ struct PDFRasterPreparation
 
     /// The read data of the meshes by PDFType4567Shading::getDataKey, common for all the matrices and lists
     std::map<QByteArray, std::shared_ptr<const PDFShadingMeshData>> meshes;
+
+    /// The conversions of the colors of images, common for all the images and lists (PDFRasterImageColors::create). The key has the pointers of the space
+    /// and of the group, so the entry keeps them.
+    struct ImageColors
+    {
+        PDFColorSpacePointer space;
+        PDFRasterGroupColorsPointer group;
+        std::shared_ptr<PDFRasterImageColors> colors;
+    };
+    std::map<std::tuple<const void*, const void*, PDFRasterConversionMode, float, float>, ImageColors> imageColors;
+
+    /// The first of the different ones. Each image reads its space from the document, so equal spaces are different objects.
+    std::vector<std::shared_ptr<PDFRasterImageColors>> differentImageColors;
 };
 
 }   // namespace pdf
