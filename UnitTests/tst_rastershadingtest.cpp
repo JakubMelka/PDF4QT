@@ -2524,7 +2524,8 @@ void RasterShadingTest::symmetricFold()
         constexpr std::array<double, 4> SQUARE = { 0.0, 0.0, 1.0 / 3.0, 1.0 };
         return QPointF(20.0 + 80.0 * (column + row) / 3.0, 30.4 + 150.0 * (SQUARE[size_t(column)] + SQUARE[size_t(row)] - 2.0 * column * row / 9.0));
     }), { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } });
-    const QString failure = compare(Image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3)), [](double x, double y) -> std::optional<Color>
+    const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
+    const QString failure = compare(image, [](double x, double y) -> std::optional<Color>
     {
         const double sum = (x - 20.0) / 80.0;
         const double square = (y - 30.4) / 150.0;
@@ -2535,17 +2536,38 @@ void RasterShadingTest::symmetricFold()
         return Color{ 0.5 * (sum - std::sqrt(square)), 0.5 * (sum + std::sqrt(square)), 0.0 };
     }, 0.03, 0.12);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // Also in the pixels that are only touched by the outer curves. In the fold itself, where u is nearly v, there is only one point.
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            const double u = image.getValue(x, y, 0);
+            const double v = image.getValue(x, y, 1);
+            QVERIFY2(image.getAlpha(x, y) == 0.0 || v > u - 0.05, qPrintable(QString("(%1, %2): %3 %4, alpha %5").arg(x).arg(y).arg(u).arg(v).arg(image.getAlpha(x, y))));
+        }
+    }
 }
 
 void RasterShadingTest::touchedFold_data()
 {
     QTest::addColumn<double>("side");
     QTest::addColumn<double>("skew");
-    for (const double side : { 25.7, 25.6, 25.9 })
+    QTest::addColumn<double>("tilt");
+    QTest::addColumn<bool>("isTransposed");
+    for (const bool isTransposed : { false, true })
     {
-        for (const double skew : { 0.0, 0.17, 0.5 })
+        const char* direction = isTransposed ? "horizontal" : "vertical";
+        for (const double side : { 25.7, 25.6, 25.9 })
         {
-            QTest::addRow("side %.1f, skew %.2f", side, skew) << side << skew;
+            for (const double skew : { 0.0, 0.17, 0.5 })
+            {
+                QTest::addRow("%s, side %.1f, skew %.2f", direction, side, skew) << side << skew << 0.0 << isTransposed;
+            }
+            for (const double tilt : { 0.0625, -0.0625 })
+            {
+                QTest::addRow("%s, side %.1f, tilt %.4f", direction, side, tilt) << side << 0.0 << tilt << isTransposed;
+            }
         }
     }
 }
@@ -2553,12 +2575,15 @@ void RasterShadingTest::touchedFold_data()
 void RasterShadingTest::touchedFold()
 {
     // The sides u = 0 and u = 1 are one line, from which both sheets go to the right. The parameter v of both of them is the same in each point of the line, so the sheet
-    // with the larger u is above (8.7.4.5.7), also in the pixels whose center is not covered. The color is u.
+    // with the larger u is above (8.7.4.5.7), also in the pixels whose center is not covered. With a tilt, one of the sides is shifted along the line by less than a quarter of a
+    // pixel, and its sheet has the larger v there. The color is u. A transposed patch has x and y exchanged, so v changes along x.
     QFETCH(double, side);
     QFETCH(double, skew);
+    QFETCH(double, tilt);
+    QFETCH(bool, isTransposed);
     constexpr std::array<double, 4> COLUMNS = { 0.0, 220.0, 20.0, 0.0 };
     constexpr std::array<double, 4> ROWS = { 0.0, 20.0, 120.0, 150.0 };
-    const auto getPoint = [&](int column, int row) { const double x = side + COLUMNS[size_t(column)]; return QPointF(x, 25.0 + ROWS[size_t(row)] + skew * (x - 25.0)); };
+    const auto getPoint = [&](int column, int row) { const double x = side + COLUMNS[size_t(column)]; const QPointF point(x, 25.0 + ROWS[size_t(row)] + skew * (x - 25.0) + tilt * column); return isTransposed ? point.transposed() : point; };
     RasterTestMeshData mesh(-32.0, 1.0 / 128.0);
     addPatch(mesh, getTensorPoints(getPoint), { { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 }, { 1, 1, 1 } });
     const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
@@ -2566,50 +2591,66 @@ void RasterShadingTest::touchedFold()
     for (int y = 40; y < 170; ++y)
     {
         // The area of the pixel to the right of the line
-        const double alpha = image.getAlpha(25, y);
+        const QPoint pixel = isTransposed ? QPoint(y, 25) : QPoint(25, y);
+        const double alpha = image.getAlpha(pixel.x(), pixel.y());
+        const double u = image.getValue(pixel.x(), pixel.y(), 0);
         QVERIFY2(std::abs(alpha - (26.0 - side)) < 0.05, qPrintable(QString("alpha %1 in the row %2").arg(alpha).arg(y)));
-        QVERIFY2(image.getValue(25, y, 0) > 0.5, qPrintable(QString("u = %1 in the row %2").arg(image.getValue(25, y, 0)).arg(y)));
+        QVERIFY2((u > 0.5) == (tilt <= 0.0), qPrintable(QString("u = %1 in the row %2").arg(u).arg(y)));
     }
 }
 
 void RasterShadingTest::touchedClosedPatches_data()
 {
-    // The control values of x along u and of y along v, the skew and the number of the same patches over each other
+    // The control values of x along u and of y along v, the matrix, the number of the same patches over each other and the number of the pixels, in which a fold ends in the outer
+    // curve. The sheets have no common point near the touched one, to which both could be moved, so the lower one can be seen in the touched part of the pixel.
     QTest::addColumn<QList<double>>("columns");
     QTest::addColumn<QList<double>>("rows");
-    QTest::addColumn<double>("skew");
+    QTest::addColumn<QTransform>("matrix");
     QTest::addColumn<int>("count");
+    QTest::addColumn<int>("foldCount");
     const QList<double> closed = { 25.7, 245.7, 45.7, 25.7 };
     const QList<double> closedRows = { 30.3, 250.3, 70.3, 30.3 };
     const QList<double> straight = { 30.3, 73.3, 116.3, 160.3 };
     const QList<double> folded = { 25.7, 275.7, -49.3, 138.2 };
-    for (const double skew : { 0.0, 0.3 })
+    for (const auto& [name, matrix] : { std::pair("", QTransform()), std::pair(", skew", QTransform(1.0, 0.3, 0.0, 1.0, 0.0, -7.7)), std::pair(", turned", QTransform(0.8, 0.6, -0.6, 0.8, 70.0, -20.0)), std::pair(", turned back", QTransform(0.8, -0.6, 0.6, 0.8, -20.0, 90.0)) })
     {
-        QTest::addRow("closed in both, skew %.1f", skew) << closed << closedRows << skew << 1;
-        QTest::addRow("u there and back, skew %.1f", skew) << folded << straight << skew << 1;
-        QTest::addRow("two closed ones, skew %.1f", skew) << closed << straight << skew << 2;
+        QTest::addRow("closed in both%s", name) << closed << closedRows << matrix << 1 << 0;
+        QTest::addRow("u there and back%s", name) << folded << straight << matrix << 1 << (name == QString(", turned") ? 1 : 0);
+        QTest::addRow("two closed ones%s", name) << closed << straight << matrix << 2 << 0;
     }
 }
 
 void RasterShadingTest::touchedClosedPatches()
 {
-    // x is a polynomial of u and y - skew * x is one of v, so up to nine points of the surface are in one point: that with the largest v and then with the largest u is seen
-    // (8.7.4.5.7), also in a pixel whose center is not covered. The color is (u, v, number of the patch).
+    // In the space of the patch, x is a polynomial of u and y is one of v, so up to nine points of the surface are in one point: that with the largest v and then with the largest u
+    // is seen (8.7.4.5.7), also in a pixel whose center is not covered. The color is (u, v, number of the patch).
     QFETCH(QList<double>, columns);
     QFETCH(QList<double>, rows);
-    QFETCH(double, skew);
+    QFETCH(QTransform, matrix);
     QFETCH(int, count);
+    QFETCH(int, foldCount);
+    const QTransform inverse = matrix.inverted();
     const std::array<double, 4> columnValues = { columns[0], columns[1], columns[2], columns[3] };
     const std::array<double, 4> rowValues = { rows[0], rows[1], rows[2], rows[3] };
     RasterTestMeshData mesh(-128.0, 1.0 / 128.0);
     for (int i = 0; i < count; ++i)
     {
         const double number = i;
-        addPatch(mesh, getTensorPoints([&](int column, int row) { return QPointF(columnValues[size_t(column)], rowValues[size_t(row)] + skew * (columnValues[size_t(column)] - 25.7)); }), { { 0, 0, number }, { 0, 1, number }, { 1, 1, number }, { 1, 0, number } });
+        addPatch(mesh, getTensorPoints([&](int column, int row) { return matrix.map(QPointF(columnValues[size_t(column)], rowValues[size_t(row)])); }), { { 0, 0, number }, { 0, 1, number }, { 1, 1, number }, { 1, 0, number } });
     }
     const Image image(writeMesh("/ShadingType 7 /ColorSpace /DeviceRGB", mesh, 3));
     QVERIFY(image.errors.isEmpty());
     int touchedCount = 0;
+    int foundFoldCount = 0;
+
+    // The first fold, it is the greatest x in the first half of the curve
+    double lowerFold = columnValues[0];
+    for (int i = 0; i <= 5000; ++i)
+    {
+        const double t = i * 1.0e-4;
+        const double s = 1.0 - t;
+        lowerFold = std::max(lowerFold, s * s * s * columnValues[0] + 3.0 * s * s * t * columnValues[1] + 3.0 * s * t * t * columnValues[2] + t * t * t * columnValues[3]);
+    }
     for (int y = 0; y < SIZE; ++y)
     {
         for (int x = 0; x < SIZE; ++x)
@@ -2626,19 +2667,27 @@ void RasterShadingTest::touchedClosedPatches()
                 const auto end = solveLargest(values, last);
                 return begin && end && std::abs(*begin - *end) < 0.1 ? std::optional(std::minmax(*begin, *end)) : std::nullopt;
             };
-            const std::optional<std::pair<double, double>> rangeU = getRange(columnValues, std::max(double(x), 25.71), x + 1.0);
-            const std::optional<std::pair<double, double>> rangeV = getRange(rowValues, std::max(y - skew * (x + 1.0 - 25.7), 30.31), y + 1.0 - skew * (x - 25.7));
+            const QRectF pixel = inverse.mapRect(QRectF(x, y, 1, 1));
+            const std::optional<std::pair<double, double>> rangeU = getRange(columnValues, std::max(pixel.left(), 25.71), pixel.right());
+            const std::optional<std::pair<double, double>> rangeV = getRange(rowValues, std::max(pixel.top(), 30.31), pixel.bottom());
             constexpr double TOLERANCE = 0.02;
             const double u = image.getValue(x, y, 0);
             const double v = image.getValue(x, y, 1);
             touchedCount += image.getAlpha(x, y) < 0.5 ? 1 : 0;
             const QString message = QString("(%1, %2): %3 %4, alpha %5").arg(x).arg(y).arg(u).arg(v).arg(image.getAlpha(x, y));
-            QVERIFY2(!rangeU || (u > rangeU->first - TOLERANCE && u < rangeU->second + TOLERANCE), qPrintable(message));
+            const bool isRightU = !rangeU || (u > rangeU->first - TOLERANCE && u < rangeU->second + TOLERANCE);
+            if (!isRightU && image.getAlpha(x, y) < 0.5 && lowerFold > pixel.left() && lowerFold < pixel.right())
+            {
+                ++foundFoldCount;
+                continue;
+            }
+            QVERIFY2(isRightU, qPrintable(message));
             QVERIFY2(!rangeV || (v > rangeV->first - TOLERANCE && v < rangeV->second + TOLERANCE), qPrintable(message));
             QVERIFY2(std::abs(image.getValue(x, y, 2) - (count - 1)) < 1.0e-6, qPrintable(message));
         }
     }
     QVERIFY(touchedCount > 100);
+    QVERIFY(foundFoldCount <= foldCount);
 }
 
 void RasterShadingTest::equalV_data()
