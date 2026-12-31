@@ -722,7 +722,12 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
 
     BLContextCreateInfo info{};
 
-    if (m_isMultithreaded)
+    // Blend2D 0.22.1 can crash in WorkerProc::process_work_data when
+    // rasterizing paths in search and annotation overlays. FALLBACK_TO_SYNC
+    // only covers failure to acquire workers. Use immediate rasterization
+    // on this version, leaving page and thumbnail workers independent.
+    constexpr bool allowDeferredRaster = BL_VERSION != BL_MAKE_VERSION(0, 22, 1);
+    if (m_isMultithreaded && allowDeferredRaster)
     {
         info.flags = BL_CONTEXT_CREATE_FLAG_FALLBACK_TO_SYNC;
         blcompat::thread_count(info) = qMax(1, QThread::idealThreadCount());
