@@ -162,6 +162,10 @@ private slots:
     void narrowGaps();
     void stripsInPages_data();
     void stripsInPages();
+    void stripsInKnockoutGroup_data();
+    void stripsInKnockoutGroup();
+    void inksInStrips_data();
+    void inksInStrips();
     void contentsOfTouchingCells_data();
     void contentsOfTouchingCells();
     void strokeOverFill_data();
@@ -247,6 +251,10 @@ private:
 
     /// Compares two pictures: the alpha and the colors times the alpha. An empty text is a success.
     static QString compareImages(const RasterTestTree::Image& first, const RasterTestTree::Image& second, int width, double tolerance);
+
+    /// Checks that all pixels of the page of 200 x 200 have the same values, with all shortcuts and with none
+    /// \param expected Values of the channels, a negative one is not checked
+    static void checkPage(RasterTestPage& page, const std::vector<double>& expected, const RasterTestDrawOptions& options = RasterTestDrawOptions());
 
     /// The item painted by the pattern of a tree with one object
     static pdf::PDFRasterItem& getItem(pdf::PDFRasterScene& scene, int group, int index) { return scene.items[size_t(scene.groups[size_t(group)].items[size_t(index)])]; }
@@ -827,22 +835,91 @@ void RasterPatternTest::stripsInPages()
         {
             page.add("/Pattern cs " + page.addTilingPattern(painted, QRectF(0, 0, 50.001, 50.001), 50, 50) + " scn 0 0 200 200 re f");
         }
-        const pdf::PDFDocument document = page.build();
-        for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+        checkPage(page, { 0.0, 0.0, 1.0, 1.0 });
+        QVERIFY2(!QTest::currentTestFailed(), qPrintable(QString::number(use)));
+    }
+}
+
+void RasterPatternTest::checkPage(RasterTestPage& page, const std::vector<double>& expected, const RasterTestDrawOptions& options)
+{
+    const pdf::PDFDocument document = page.build();
+    for (const Settings::Shortcuts shortcuts : { Settings::Shortcuts(Settings::AllShortcuts), Settings::Shortcuts(Settings::NoShortcut) })
+    {
+        const RasterTestImage image = RasterTestTileDrawer(RasterTestImage::Kind::PageGroup, shortcuts).draw(document, 0, options);
+        QVERIFY2(image.errors.isEmpty(), qPrintable(image.errors.join('\n')));
+        QCOMPARE(image.values.size(), size_t(200 * 200) * expected.size());
+        for (size_t i = 0; i < image.values.size(); ++i)
         {
-            const RasterTestImage image = RasterTestTileDrawer(RasterTestImage::Kind::PageGroup, shortcuts).draw(document, 0, RasterTestDrawOptions());
-            QVERIFY2(image.errors.isEmpty(), qPrintable(image.errors.join('\n')));
-            QCOMPARE(image.values.size(), size_t(200 * 200 * 4));
-            for (size_t i = 0; i < image.values.size(); i += 4)
-            {
-                const std::array<double, 4> expected = { 0.0, 0.0, 1.0, 1.0 };
-                for (size_t channel = 0; channel < 4; ++channel)
-                {
-                    const double value = double(image.values[i + channel]);
-                    QVERIFY2(std::abs(value - expected[channel]) < 3e-5, qPrintable(QString("Use %1, pixel (%2, %3), channel %4: %5").arg(use).arg(i / 4 % 200).arg(i / 800).arg(channel).arg(value)));
-                }
-            }
+            const size_t pixel = i / expected.size();
+            const size_t channel = i % expected.size();
+            const double value = double(image.values[i]);
+            QVERIFY2(expected[channel] < 0.0 || std::abs(value - expected[channel]) < 3e-5, qPrintable(QString("Pixel (%1, %2), channel %3: %4, expected %5").arg(pixel % 200).arg(pixel / 200).arg(channel).arg(value).arg(expected[channel])));
         }
+    }
+}
+
+void RasterPatternTest::stripsInKnockoutGroup_data()
+{
+    QTest::addColumn<QSizeF>("size");
+    QTest::newRow("narrow strips of the columns, rows overlap") << QSizeF(10.12, 14.3);
+    QTest::newRow("narrow strips of the rows, columns overlap") << QSizeF(14.3, 10.12);
+    QTest::newRow("narrow strips") << QSizeF(10.12, 10.07);
+}
+
+void RasterPatternTest::stripsInKnockoutGroup()
+{
+    QFETCH(QSizeF, size);
+
+    // Red, over it a knockout group with a green object and with an object painted by a blue pattern with /ca 0.5. The shape of the pattern is 1 everywhere, so it
+    // knocks out the green (11.4.6, 11.6.7): 0.5 of the red and 0.5 of the blue.
+    RasterTestPage page;
+    const QByteArray pattern = page.addTilingPattern("0 0 1 rg -5 -5 30 30 re f", QRectF(QPointF(0, 0), size), 10, 10, QTransform::fromTranslate(0.5, 0.4));
+    const QByteArray half = page.addState("/ca 0.5");
+    page.add("1 0 0 rg 0 0 200 200 re f " + page.addGroup("0 1 0 rg 0 0 200 200 re f /Pattern cs " + pattern + " scn " + half + " gs 0 0 200 200 re f", false, true) + " Do");
+    checkPage(page, { 0.5, 0.0, 0.5, 1.0 });
+
+    // The same with the opacity in the cell. Where the cells really overlap, there is more of the blue, but no green either: the shape of a row of
+    // cells must not be over 1, when the next row is painted over it.
+    const bool isOverlap = size.width() > 11.0 || size.height() > 11.0;
+    RasterTestPage cellPage;
+    const QByteArray cellPattern = cellPage.addTilingPattern(cellPage.addState("/ca 0.5") + " gs 0 0 1 rg -5 -5 30 30 re f", QRectF(QPointF(0, 0), size), 10, 10, QTransform::fromTranslate(0.5, 0.4));
+    cellPage.add("1 0 0 rg 0 0 200 200 re f " + cellPage.addGroup("0 1 0 rg 0 0 200 200 re f /Pattern cs " + cellPattern + " scn 0 0 200 200 re f", false, true) + " Do");
+    checkPage(cellPage, isOverlap ? std::vector<double>{ -1.0, 0.0, -1.0, 1.0 } : std::vector<double>{ 0.5, 0.0, 0.5, 1.0 });
+}
+
+void RasterPatternTest::inksInStrips_data()
+{
+    QTest::addColumn<QByteArray>("state");
+    QTest::addColumn<QByteArray>("color");
+    QTest::addColumn<std::vector<double>>("expected");
+
+    // Cyan, magenta, yellow, black, the spot ink and the alpha. The page has 0.3 0 0.1 0 and the tint 0.2 of the spot ink under the pattern.
+    const QByteArray overprint = "/op true /OP true /OPM 1";
+    QTest::newRow("spot ink") << QByteArray("/op false") << QByteArray("spot") << std::vector<double>{ 0.0, 0.0, 0.0, 0.0, 0.6, 1.0 };
+    QTest::newRow("spot ink, overprint") << overprint << QByteArray("spot") << std::vector<double>{ 0.3, 0.0, 0.1, 0.0, 0.6, 1.0 };
+    QTest::newRow("magenta") << QByteArray("/op false") << QByteArray("0 0.5 0 0 k") << std::vector<double>{ 0.0, 0.5, 0.0, 0.0, 0.0, 1.0 };
+    QTest::newRow("magenta, overprint") << overprint << QByteArray("0 0.5 0 0 k") << std::vector<double>{ 0.3, 0.5, 0.1, 0.0, 0.2, 1.0 };
+}
+
+void RasterPatternTest::inksInStrips()
+{
+    QFETCH(QByteArray, state);
+    QFETCH(QByteArray, color);
+    QFETCH(std::vector<double>, expected);
+
+    // The object in the cell sees the page (11.6.7): with the overprint it keeps the inks that its color does not specify (11.7.4.3), also in the strips
+    for (const QSizeF& size : { QSizeF(10.05, 10.12), QSizeF(10.12, 14.3), QSizeF(14.3, 10.05) })
+    {
+        RasterTestPage page;
+        page.setGroup("/CS /DeviceCMYK");
+        const QByteArray space = page.addColorSpace(RasterTestPage::createSeparation("Spot", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 1, 1, 0 }));
+        const QByteArray pattern = page.addTilingPattern(page.addState(state) + " gs " + (color == "spot" ? space + " cs 0.6 scn" : color) + " -5 -5 30 30 re f", QRectF(QPointF(0, 0), size), 10, 10, QTransform::fromTranslate(0.5, 0.4));
+        page.add("0.3 0 0.1 0 k 0 0 200 200 re f q " + page.addState("/op true /OP true") + " gs " + space + " cs 0.2 scn 0 0 200 200 re f Q /Pattern cs " + pattern + " scn 0 0 200 200 re f");
+        RasterTestDrawOptions options;
+        options.spotInks = { "Spot" };
+        options.pageSpace = RasterColorSpace::cmyk();
+        checkPage(page, expected, options);
+        QVERIFY2(!QTest::currentTestFailed(), qPrintable(QString("%1 x %2").arg(size.width()).arg(size.height())));
     }
 }
 

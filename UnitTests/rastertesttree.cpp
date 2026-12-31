@@ -534,21 +534,23 @@ public:
     /// each other, in one or in both directions, are one sum by the areas, the others are painted over each other.
     static std::vector<RasterReferenceElement> getCellElements(const RasterTestTreeTiling& tiling, RasterColorSpace::Model space, const QByteArray& ink, const Pixel& pixel)
     {
-        const auto createSum = []()
+        // A common strip up to 1/8 of the pixel, or of the step of smaller cells, is from the rounding of the box: the cells are beside each other
+        const auto isOverlapping = [](double length, double step) { return length - step > 0.125 * std::min(step, 1.0); };
+        const bool isColumnOverlapping = isOverlapping(tiling.box.width(), tiling.xStep);
+        const bool isRowOverlapping = isOverlapping(tiling.box.height(), tiling.yStep);
+        const bool hasStrip = (!isColumnOverlapping && tiling.box.width() > tiling.xStep) || (!isRowOverlapping && tiling.box.height() > tiling.yStep);
+        const auto createSum = [hasStrip]()
         {
             RasterReferenceElement element;
             element.type = RasterReferenceElement::Type::Group;
             element.isAreaSum = true;
+            element.hasStrip = hasStrip;
             return element;
         };
         const auto getIndices = [](double first, double last, double start, double end, double step) { return std::make_pair(int(std::floor((first - end) / step)), int(std::ceil((last - start) / step))); };
         const QRectF part = pixel.part.translated(-tiling.origin);
         const auto [firstColumn, lastColumn] = getIndices(part.left(), part.right(), tiling.box.left(), tiling.box.right(), tiling.xStep);
         const auto [firstRow, lastRow] = getIndices(part.top(), part.bottom(), tiling.box.top(), tiling.box.bottom(), tiling.yStep);
-        // A common strip up to 1/8 of the pixel, or of the step of smaller cells, is from the rounding of the box: the cells are beside each other
-        const auto isOverlapping = [](double length, double step) { return length - step > 0.125 * std::min(step, 1.0); };
-        const bool isColumnOverlapping = isOverlapping(tiling.box.width(), tiling.xStep);
-        const bool isRowOverlapping = isOverlapping(tiling.box.height(), tiling.yStep);
 
         // The sums by the row and column that matter for the order
         std::map<std::pair<int, int>, RasterReferenceElement> sums;

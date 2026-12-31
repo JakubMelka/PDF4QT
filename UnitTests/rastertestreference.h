@@ -257,6 +257,9 @@ struct RasterReferenceElement
     /// another one, the results are added by the areas. If the sum is over 1, it is the mean of the groups.
     bool isAreaSum = false;
 
+    /// Can the areas of the sum have a narrow common strip? Otherwise a sum of the areas over the pixel is an error of the test.
+    bool hasStrip = false;
+
     // Both
 
     RasterBlendMode blendMode = RasterBlendMode::Normal;
@@ -367,7 +370,7 @@ public:
     Result compositeGroup(const Result& backdrop, const std::vector<RasterReferenceElement>& elements, bool isIsolated, bool isKnockout, const Spaces& spaces) const;
 
     /// The sum of groups that cover different parts of the pixel (RasterReferenceElement::isAreaSum)
-    Result compositeAreas(const Result& backdrop, const std::vector<RasterReferenceElement>& areas, const Spaces& spaces) const;
+    Result compositeAreas(const Result& backdrop, const RasterReferenceElement& areaSum, const Spaces& spaces) const;
 
     /// The value of a soft mask (11.5.2, 11.5.3)
     /// \param isIllConditioned Is set to true, if the value is ill-conditioned (Result::isIllConditioned)

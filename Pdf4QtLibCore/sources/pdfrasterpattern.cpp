@@ -104,7 +104,8 @@ private:
 
     /// The widest strip that is not a common area, in pixels, and as a part of the step of the cells smaller than a pixel. If the next cell begins at
     /// the part f of a pixel and the strip has the width s, then cells painted over each other cover 1 - f * (1 - f - s) of it: a line up to 1/4
-    /// lighter, for the most ((1 - s) / 2)^2. The sum of the cells differs by the part s at most, which is less up to s = 0.17.
+    /// lighter, for the most ((1 - s) / 2)^2. The sum of the cells is larger by the part s at most, which is less up to s = 0.17. Where the strips of
+    /// both directions meet, it is (1 + s)^2.
     static constexpr double MAXIMUM_STRIP = 0.125;
 
     /// A smaller strip, as a part of the step, comes from the arithmetic and is not visible
