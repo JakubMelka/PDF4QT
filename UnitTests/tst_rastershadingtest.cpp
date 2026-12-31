@@ -235,6 +235,8 @@ private slots:
     void interpolatedPeaks();
     void interpolatedBends_data();
     void interpolatedBends();
+    void interpolatedPixels_data();
+    void interpolatedPixels();
     void exactColors_data();
     void exactColors();
     void memoryOfInterpolation();
@@ -1277,6 +1279,7 @@ void RasterShadingTest::interpolatedBends_data()
     QTest::newRow("between the tested points") << 0;
     QTest::newRow("samples") << 1;
     QTest::newRow("bounds over a PostScript function") << 2;
+    QTest::newRow("between the tested points, only in the first component") << 3;
 }
 
 void RasterShadingTest::interpolatedBends()
@@ -1302,13 +1305,18 @@ void RasterShadingTest::interpolatedBends()
             }
             function = page.addStream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [4096] /BitsPerSample 8", samples);
         }
+        else if (type == 3)
+        {
+            // The same peaks as in the first row
+            function = page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]", "{ dup 32 mul dup floor sub 0.03125 lt { pop 1 } { 512 mul dup floor sub 4 mul 1.385 sub abs 0.0019 mul 0.001171875 exch sub } ifelse 0.25 0.5 }");
+        }
         else
         {
             // The bends of a PostScript function are not known, but the bounds behind it are
             const QByteArray outer = page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ pop 0 }");
             function = "<< /FunctionType 3 /Domain [0 1] /Bounds [0.2 0.4 0.4002] /Encode [0 1 0 1 0 1 0 1] /Functions [" + outer + " " + outer + RasterTestPage::createExponentialFunction({ 1 }, { 1 }) + " " + outer + "] >>";
         }
-        page.add(page.addShading("/ShadingType 2 /ColorSpace /DeviceGray /Extend [true true] /Coords [11.3 40.7 161.3 140.2] /Function " + function) + " sh");
+        page.add(page.addShading("/ShadingType 2 /ColorSpace " + QByteArray(type == 3 ? "/DeviceRGB" : "/DeviceGray") + " /Extend [true true] /Coords [11.3 40.7 161.3 140.2] /Function " + function) + " sh");
     };
     const Page page(write);
     const Page exactPage(write, QSize(SIZE, SIZE), 128, getExactLimits());
@@ -1318,13 +1326,73 @@ void RasterShadingTest::interpolatedBends()
     QVERIFY2(difference <= INTERPOLATION_ERROR, qPrintable(QString::number(1024.0 * difference)));
 
     // Some pixels are in the peaks
-    const auto isPeak = [type](float value) { return type == 0 ? value > 0.0011f && value < 0.0012f : value > 0.9f; };
+    const auto isPeak = [type](float value) { return type == 0 || type == 3 ? value > 0.0011f && value < 0.0012f : value > 0.9f; };
     int count = 0;
     for (size_t i = 0; i < exact.size(); i += 4)
     {
         count += isPeak(exact[i]) ? 1 : 0;
     }
     QVERIFY2(count > 0, qPrintable(QString::number(count)));
+}
+
+void RasterShadingTest::interpolatedPixels_data()
+{
+    QTest::addColumn<QByteArray>("shading");
+    QTest::addColumn<QByteArray>("matrix");
+    for (const char* const coordinates : { "0 0 200 200", "200 0 0 200", "200 200 0 0", "0 200 200 0", "-40 30 260 150", "260 150 -40 30", "30 260 150 -40", "150 -40 30 260", "-300 -500 900 800" })
+    {
+        QTest::addRow("axial, %s", coordinates) << QByteArray("/ShadingType 2 /Coords [") + coordinates + "]" << QByteArray();
+    }
+
+    // Common center in the page and out of it, both directions, and the axis in the directions of the rows and columns with the same radii or a cone
+    for (const char* const coordinates : { "100 100 0 100 100 150", "100 100 150 100 100 0", "-60 -30 20 -60 -30 400", "290 100 350 290 100 20", "100 280 10 100 280 320", "-200 100 120 420 100 120", "100 -200 120 100 420 120", "100 -150 0 100 -50 100", "-150 100 200 40 100 10" })
+    {
+        QTest::addRow("radial, %s", coordinates) << QByteArray("/ShadingType 3 /Coords [") + coordinates + "]" << QByteArray();
+    }
+    QTest::newRow("axial, narrow space") << QByteArray("/ShadingType 2 /Coords [0 0 2000 200]") << QByteArray("0.1 0 0 1 0 0 cm ");
+    QTest::newRow("radial, narrow space") << QByteArray("/ShadingType 3 /Coords [1000 100 0 1000 100 1000]") << QByteArray("0.1 0 0 1 0 0 cm ");
+    QTest::newRow("radial, turned space") << QByteArray("/ShadingType 3 /Coords [100 -100 0 100 -100 150]") << QByteArray("0 1 -1 0 0 0 cm ");
+}
+
+void RasterShadingTest::interpolatedPixels()
+{
+    // The colors of a smooth and long shading are interpolated in all parts of the page, wherever the shading is: exact ones would take several times longer. An interpolated color has only rarely
+    // the bits of the exact one.
+    QFETCH(QByteArray, shading);
+    QFETCH(QByteArray, matrix);
+    const Page::Write write = [&](RasterTestPage& page)
+    {
+        page.add(matrix + page.addShading(shading + " /ColorSpace /DeviceRGB /Function " + RasterTestPage::createExponentialFunction({ 0.03, 0.9, 0.11 }, { 0.97, 0.07, 0.83 }, 1.7)) + " sh");
+    };
+    const Page page(write);
+    const Page exactPage(write, QSize(SIZE, SIZE), 128, getExactLimits());
+    QVERIFY(page.errors.empty() && exactPage.errors.empty());
+    const std::vector<float> values = page.draw();
+    const std::vector<float> exact = exactPage.draw();
+    QVERIFY(getDifference(values, exact) <= INTERPOLATION_ERROR);
+
+    constexpr int BLOCK_SIZE = 20;
+    int blockCount = 0;
+    for (int top = 0; top < SIZE; top += BLOCK_SIZE)
+    {
+        for (int left = 0; left < SIZE; left += BLOCK_SIZE)
+        {
+            int paintedCount = 0;
+            int sameCount = 0;
+            for (int i = 0; i < BLOCK_SIZE * BLOCK_SIZE; ++i)
+            {
+                const size_t pixel = 4 * (size_t(top + i / BLOCK_SIZE) * SIZE + size_t(left + i % BLOCK_SIZE));
+                paintedCount += exact[pixel + 3] == 1.0f ? 1 : 0;
+                sameCount += exact[pixel + 3] == 1.0f && std::equal(&exact[pixel], &exact[pixel] + 3, &values[pixel]) ? 1 : 0;
+            }
+            if (paintedCount > BLOCK_SIZE * BLOCK_SIZE / 2)
+            {
+                ++blockCount;
+                QVERIFY2(3 * sameCount < 2 * paintedCount, qPrintable(QString("(%1, %2): %3 of %4").arg(left).arg(top).arg(sameCount).arg(paintedCount)));
+            }
+        }
+    }
+    QVERIFY2(blockCount > 10, qPrintable(QString::number(blockCount)));
 }
 
 void RasterShadingTest::exactColors_data()
@@ -2140,6 +2208,22 @@ void RasterShadingTest::edgeOfMesh()
     QCOMPARE(image.getAlpha(150, 100), 2.0 / 64.0);
     QCOMPARE(image.getAlpha(100, 60), 2.0 / 64.0);
     QCOMPARE(image.getAlpha(100, 160), 62.0 / 64.0);
+
+    // Also an odd number of the columns and rows
+    for (const int count : { 1, 3, 33, 63 })
+    {
+        const double part = count / 64.0;
+        RasterTestMeshData oddMesh(0.0, 1.0 / 128.0);
+        for (const QPointF& point : { QPointF(50.0 + part, 60.0 + part), QPointF(150.0 + part, 60.0 + part), QPointF(50.0 + part, 160.0 + part), QPointF(150.0 + part, 160.0 + part) })
+        {
+            oddMesh.addPoint(point).addColor({ 1.0, 0.0, 0.0 });
+        }
+        const Image oddImage(writeMesh("/ShadingType 5 /VerticesPerRow 2 /ColorSpace /DeviceRGB", oddMesh, 3, false));
+        QCOMPARE(oddImage.getAlpha(50, 100), 1.0 - part);
+        QCOMPARE(oddImage.getAlpha(150, 100), part);
+        QCOMPARE(oddImage.getAlpha(100, 60), 1.0 - part);
+        QCOMPARE(oddImage.getAlpha(100, 160), part);
+    }
 }
 
 void RasterShadingTest::edgeInCenter_data()

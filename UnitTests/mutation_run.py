@@ -32,18 +32,22 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --out DIR        results, copies of the sources and programs (default <tree>/mutation)
     --jobs N         workers, each has one process at a time (default 8), of the lowest priority
     --sample N       only N mutations of each source, chosen by --seed (default 1)
+    --share N        only one of N mutations, which are not in mutation_known.txt, and at least one of each function. The keys and --seed
+                     choose them, not the results, so it is the same share in each run
     --base COMMIT    only the lines changed since the commit
     --lines A-B      only these lines of the source (one source without its header)
-    --functions A,B  only the member functions with these names (one source without its header)
+    --functions A,B  only the member functions with these names (one source without its header); --functions=-A all but this one
     --rules A,B      only these rules (RULES below)
     --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key;
-                     those of mutation_known.txt only by their key
+                     those of mutation_known.txt only by their key or by "known"
     --list           print the mutations, run nothing
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
     --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
-    --self-test      checks the script itself; with --tree also by the compiler of the tree (two minutes)
-    --alone          a program for each mutation and all the tests, for a result that surprises
+    --self-test      checks the script itself; with --tree, or with a build directory in the variable of the environment
+                     PDF4QT_MUTATION_RUN_TREE, also by the compiler of the tree (two minutes)
+    --alone          a program for each mutation and all the tests, for a result that surprises; one that has survived with the same
+                     tests is run only by the functions that found another value there
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
 and runs the tests. The first failure ends them. The functions of a test, which have found the mutations of the near lines, are run
@@ -100,16 +104,16 @@ import time
 TESTS = {
     'pdfpathboolean': 'UnitTestsPathBoolean,UnitTestsRasterClip,UnitTestsPainterUtils,UnitTestsRedact,UnitTestsPageDrawing,UnitTestsRasterCoverage',
     'pdfrasterresolver': 'UnitTestsRasterResolver,UnitTestsRasterCoverage,UnitTestsRasterClip',
-    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
+    'pdfrastercoverage': 'UnitTestsRasterClip,UnitTestsRasterCoverage,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor,UnitTestsTileRenderer',
     'pdfrastercolors': 'UnitTestsRasterColor,UnitTestsRasterSink,UnitTestsRasterDrawList,UnitTestsTileRenderer,UnitTestsCompositor',
     'pdfrastersink': 'UnitTestsRasterSink,UnitTestsTileRenderer,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterdrawlist': 'UnitTestsRasterDrawList,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterImage,UnitTestsTileRenderer,UnitTestsCompositor',
-    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor',
+    'pdftilerenderer': 'UnitTestsTileRenderer,UnitTestsRasterSink,UnitTestsRasterColor,UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages,UnitTestsRasterDrawList,UnitTestsCompositor',
     'pdfrasterscenerecorder': 'UnitTestsRasterScene,UnitTestsDefaultColorSpaces',
     'pdfpagecontentprocessor': 'UnitTestsDefaultColorSpaces,UnitTestsPageDrawing,UnitTestsRasterScene,UnitTestsContentProcessor,UnitTestsTransparencyRenderer',
     'pdfrastersources': 'UnitTestsRasterImage,UnitTestsRasterShading,UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
     'pdfdecodedimage': 'UnitTestsDecodedImage,UnitTestsRasterImage',
-    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage',
+    'pdfrasterimage': 'UnitTestsRasterImage,UnitTestsDecodedImage,UnitTestsRasterPattern:randomPages',
     'pdfimage': 'UnitTestsImageOptimizer,UnitTestsDecodedImage,UnitTestsRasterImage,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsPageDrawing',
     'pdfrastersoftmask': 'UnitTestsRasterSoftMask:randomPages,UnitTestsRasterPattern:randomPages',
     'pdfrasterpattern': 'UnitTestsRasterPattern:randomPages,UnitTestsRasterSoftMask:randomPages',
@@ -119,7 +123,10 @@ TESTS = {
     'pdffunction': 'UnitTests,UnitTestsContentHelpers,UnitTestsColorsAndShadings,UnitTestsShadingGradient,UnitTestsRasterSoftMask:randomPages',
     'pdfshadinggradient': 'UnitTestsShadingGradient,UnitTestsRasterShading,UnitTestsColorsAndShadings',
     'pdfcolorspaces': 'UnitTestsColor,UnitTestsColorsAndShadings,UnitTestsDocumentColorSpaces,UnitTestsDefaultColorSpaces,UnitTestsRasterColor',
+    'pdfcontentcolor': 'UnitTestsContentColor,UnitTestsRasterColor',
+    'pdfgraphicskernel': 'UnitTestsGraphicsKernel,UnitTestsGraphicsKernelAccess',
     'pdfgraphicskernel_impl': 'UnitTestsGraphicsKernel',
+    'pdfgraphicskernelmemory': 'UnitTestsGraphicsKernel',
 }
 
 # Headers mutated with a source beside its own one
@@ -159,6 +166,7 @@ LARGEST_USERS = 40              # Sources, which include a mutated header
 LARGEST_BUILD = 24              # Copies of functions in one program
 BUSY_MESSAGE = 'more processor time than usual'
 OTHER_PROGRAMS = 10.0           # So many times later comes a function of a program, which only uses the source
+LONG_SECONDS = 10.0             # Such functions are always the last ones
 PART_SECONDS = 0.3              # A function of the tests with a longer time is divided into parts of its rows
 LARGEST_PARTS = 40
 LARGEST_COMMAND = 30000         # Characters
@@ -229,10 +237,25 @@ RECORD_TEXT = '''
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <memory>
 #include <type_traits>
+#include <utility>
 #include <excpt.h>
 inline std::atomic<unsigned> s_mutationReached[@COUNT@];
 inline std::atomic<unsigned> s_mutationDifferent[@COUNT@];
+/// The object of an expression, or its value: with another object, which has the same value now, an assignment or a reference has another effect
+template<typename Value>
+auto getMutationObject(Value&& value)
+{
+    if constexpr (std::is_lvalue_reference_v<Value>)
+    {
+        return static_cast<const volatile void*>(std::addressof(value));
+    }
+    else
+    {
+        return std::decay_t<Value>(std::forward<Value>(value));
+    }
+}
 struct MutationWriter
 {
     ~MutationWriter()
@@ -375,7 +398,8 @@ class Source:
         self.path = path
         self.text = text
         if text is None:
-            with open(path, encoding='utf-8', newline='') as file:
+            # Without the mark at the beginning, which must not be behind the declarations of a changed source
+            with open(path, encoding='utf-8-sig', newline='') as file:
                 self.text = file.read()
         self.newline = '\r\n' if '\r\n' in self.text else '\n'
         self.text = self.text.replace('\r\n', '\n')
@@ -425,7 +449,7 @@ class Source:
                 before = self.text_of(index - 1)
                 words = [other.text for other in self.tokens[statement:index]]
                 if in_code or any(kind == 'code' for kind in stack):
-                    is_block = before in (')', 'else', 'do', 'try', ';', '{', '}', ':', 'const', 'noexcept', 'mutable') or '->' in words[-6:]
+                    is_block = before in (')', 'else', 'do', 'try', ';', '{', '}', ':', 'const', 'noexcept', 'mutable') or '->' in words[-6:] and before not in ('=', '(', ',', '[', '?')
                     kind = 'code' if is_block else 'list'
                     if is_block and any(word in ('struct', 'class', 'enum') for word in words[:2]):
                         kind = 'scope'
@@ -770,6 +794,12 @@ class Source:
             self.units[first] = Unit(first, scope, name, frozenset(self.text_of(other) for other in range(first, last + 1) if self.tokens[other].kind == 'name' and self.text_of(other + 1) != '::'), fingerprint)
         return self.units[first]
 
+    def get_function_name(self, begin):
+        """The name with its class and place, or nothing for a declaration out of the functions"""
+        index = bisect.bisect_right(self.token_begins, begin) - 1
+        first = next((first for first, brace in self.functions if first <= index <= self.partner.get(brace, brace)), None)
+        return '{}:{}'.format(self.get_unit(begin).name, first) if first is not None else ''
+
     def get_switched(self, mutation):
         """(first token, brace, is a function): the function with the mutation, or the value of a variable or of a member; None = a compile time
         constant can depend on it, or it is another declaration"""
@@ -1021,7 +1051,7 @@ class Instrumenter:
                 index = first
                 while index <= last and self.text_of(index) != ':':
                     index = self.jump(index) + 1
-                self.add_host(index + 1, last)
+                self.scan_elements(index + 1, last)         # It can be a list in braces
             elif len(parts) == 3:
                 self.scan_simple(*parts[0])
                 self.add_host(*parts[1], 'condition')
@@ -1118,6 +1148,18 @@ class Instrumenter:
             elif text in ('new', 'delete', 'throw', 'co_await', 'return'):
                 return False
         return True
+
+    def is_read(self, first, last):
+        """Is only the value of the expression used? Else it can be assigned, or a reference can be made of it."""
+        before, after = self.text_of(first - 1), self.text_of(last + 1)
+        if after in ALL_ASSIGNMENTS or after in ('?', ':') or before in ('?', ':'):
+            return after == '?'
+        if before in ALL_ASSIGNMENTS:
+            # Type& name = ..., auto& [a, b] = ...
+            index = first - 2
+            index = self.source.partner.get(index, index) if self.text_of(index) == ']' else index
+            return self.text_of(index - 1) not in ('&', '&&')
+        return before == '[' or self.source.is_binary(first - 1) or self.source.is_binary(last + 1)
 
     def get_parts(self, first, last, host):
         """Expressions around the tokens, from the whole one to the smallest one"""
@@ -1289,7 +1331,10 @@ class Instrumenter:
                 parts = self.get_parts(first, last, place) if level == 0 else [place[:2]]
                 pure = next((part for part in parts if self.is_pure(*part)), None) if level == 0 else None
                 if pure:
-                    self.record[(*self.get_offsets(*pure), 'condition' if pure == place[:2] and place[2] == 'condition' else 'expression')]['compare'].append(number)
+                    key = (*self.get_offsets(*pure), 'condition' if pure == place[:2] and place[2] == 'condition' else 'expression')
+                    self.record[key]['compare'].append(number)
+                    if key[2] != 'condition' and not self.is_read(*pure):
+                        self.record[key]['object'].append(number)
                 else:
                     self.record[(*self.get_offsets(*place[:2]), 'condition' if place[2] == 'condition' else 'expression')]['reach'].append(number)
                 continue
@@ -1326,9 +1371,10 @@ class Instrumenter:
             parts.append(('\n' + reach + ',\n', tuple(reached)))
         if record['compare']:
             numbers = record['compare']
-            parts.append(('compareMutations({{ {} }}, [&] {{ return {}{}); }}'.format(', '.join(str(number) for number in numbers), opening, self.get_text(node.begin, node.end)), tuple(numbers)))
+            value = 'getMutationObject(' if record['object'] else opening
+            parts.append(('compareMutations({{ {} }}, [&] {{ return {}{}); }}'.format(', '.join(str(number) for number in numbers), value, self.get_text(node.begin, node.end)), tuple(numbers)))
             for number in numbers:
-                parts.append((',\n[&] {{ return {}{}); }}\n'.format(opening, self.get_text(node.begin, node.end, self.mutations[number])), (number,)))
+                parts.append((',\n[&] {{ return {}{}); }}\n'.format(value, self.get_text(node.begin, node.end, self.mutations[number])), (number,)))
             parts.append(('), ', ()))
         return parts + [(opening, ())] + inner + [('))', ())]
 
@@ -1604,7 +1650,7 @@ class History:
         best = self.get_best([mutation], times)
         # The first program is the own test of the source, the others only use it
         first = programs[0].name
-        rest = sorted((item for item in times if item not in best), key=lambda item: (0.02 + times[item]) / (1.0 + functions[item]) * (1.0 if item[0] == first else OTHER_PROGRAMS))
+        rest = sorted((item for item in times if item not in best), key=lambda item: (times[item] > LONG_SECONDS, (0.02 + times[item]) / (1.0 + functions[item]) * (1.0 if item[0] == first else OTHER_PROGRAMS)))
         order = []
         for program, function in best + rest:
             if order and order[-1][0] == program:
@@ -1622,6 +1668,13 @@ class Candidate:
         self.functions = functions      # {(program, function): how often was the value different}
         self.reason = ''                # Why is it a survivor without a run?
         self.seconds = 0.0
+        self.reached = set()            # {(program, function)}
+
+    def get_survivor(self):
+        """The result of a survivor with the functions of the tests that reach it: '*' = its value was another one there"""
+        different = {(program, get_function(part)) for program, part in self.functions}
+        names = {(program, get_function(part)) for program, part in self.reached} | different
+        return {'result': 'survived', **({'reason': self.reason} if self.reason else {}), 'reached': sorted('{}.{}{}'.format(*name, '*' if name in different else '') for name in names)}
 
 
 class Worker:
@@ -1968,7 +2021,7 @@ class Worker:
         self.spend([candidate])
         if result == 'undecided':
             return False
-        record = {'result': 'survived' if result == 'passed' else result}
+        record = candidate.get_survivor() if result == 'passed' else {'result': result}
         if name:
             record['test'] = name + '.' + get_function(function)
             self.run.history.add(candidate.mutation, name, function)
@@ -2167,7 +2220,7 @@ class Run:
         source = self.get_source(mutation)
         record = {'key': mutation.key, 'file': mutation.file, 'line': mutation.line, 'rule': mutation.rule, 'change': source.describe(mutation),
                   'text': source.lines[mutation.line - 1].strip()[:200], **result, 'seconds': round(seconds, 2),
-                  'function': source.get_unit(mutation.begin).fingerprint, 'tests': self.tests}
+                  'function': source.get_unit(mutation.begin).fingerprint, 'tests': self.tests, **({'alone': True} if self.arguments.alone else {})}
         with self.write_lock:
             with open(self.results_path, 'a', encoding='utf-8') as file:
                 file.write(json.dumps(record) + '\n')
@@ -2229,6 +2282,7 @@ class Run:
         others = []
         for number, mutation in enumerate(everything):
             candidate = Candidate(mutation, {item: 0 for item in self.times} if levels[number] >= 3 else different[number])
+            candidate.reached = reached.get(number, set())
             if not candidate.functions:
                 candidate.reason = 'no difference' if number in reached else 'not reached'
             if number >= len(ordered) or number in left_out:
@@ -2254,22 +2308,22 @@ class Run:
         self.execute_others(source, others)
 
     def save_survivor(self, candidate):
-        self.save(candidate.mutation, {'result': 'survived', 'reason': candidate.reason}, candidate.seconds)
+        self.save(candidate.mutation, candidate.get_survivor(), candidate.seconds)
 
     def check_time(self):
         if time.monotonic() > self.arguments.end:
             self.arguments.stop.set()
 
     def record(self, recorder, count):
-        """Runs each function of the tests alone. Returns the numbers reached and {number: {(program, function): how often was the value different}}."""
-        reached = set()
+        """Runs each function of the tests alone. Returns {number: {(program, function)}} and {number: {(program, function): how often was the value different}}."""
+        reached = collections.defaultdict(set)
         different = collections.defaultdict(dict)
         runners = queue.Queue()
         for index in range(self.arguments.jobs):
             runners.put(recorder.get_runner(index))
 
         def run_part(item):
-            """Returns {number: (reached, different)}, None = nothing is known"""
+            """Returns {number: how often was the value different}, None = nothing is known"""
             runner = runners.get()
             try:
                 path = os.path.join(runner.directory, 'record')
@@ -2310,7 +2364,7 @@ class Run:
         for item, values in recorded.items():
             # Nothing is known about a function: it is run for all of them
             for number, differences in (dict.fromkeys(range(count), 1) if values is None else values).items():
-                reached.add(number)
+                reached[number].add(item)
                 if differences:
                     different[number][item] = differences
         return reached, different
@@ -2379,10 +2433,19 @@ class Run:
                     mutation = work.popleft()
                 except IndexError:
                     return
-                worker.execute_alone(Candidate(mutation, {item: 0 for item in self.times}))
+                worker.execute_alone(self.get_alone(mutation))
                 self.check_time()
 
         self.share(run_worker, range(self.arguments.jobs), self.arguments.jobs)
+
+    def get_alone(self, mutation):
+        """All the functions. When the mutation has survived already with the same tests: those that found another value, or that reach it."""
+        record = self.arguments.results.get(mutation.key) or {}
+        reached = record.get('reached', []) if record.get('result') == 'survived' and record.get('tests') == self.tests else []
+        names = {name[:-1] for name in reached if name.endswith('*')} or set(reached)
+        candidate = Candidate(mutation, {item: 0 for item in self.times if not names or '.'.join(item) in names})
+        candidate.reached = {tuple(name.rstrip('*').split('.')) for name in reached}
+        return candidate
 
     def check_headers(self, worker):
         """Is a changed copy of a header really used by the source?"""
@@ -2427,11 +2490,26 @@ def is_old(record, function, tests):
 def needs_run(record, function, tests, is_known, repeated):
     """Has a mutation with this last result (None = no one) to be run? The last argument is the option --repeat."""
     if record is None:
-        return not repeated
+        # One judged before (mutation_known.txt) would take a long time to pass all the tests again: only by --repeat known
+        return 'known' in repeated if is_known else not repeated
     if repeated:
         states = {record['result'], 'grouped' if record.get('group') else ''}
-        return record['key'] in repeated or 'quick' in states or bool(states & set(repeated)) and not is_known
+        return record['key'] in repeated or 'known' in repeated and is_known and record['result'] == 'survived' or 'quick' in states or bool(states & set(repeated)) and not is_known
     return record['result'] == 'quick' or record.get('function') != function or not is_known and is_old(record, function, tests)
+
+
+def get_share(items, share, seed):
+    """The keys of one of so many of the items (key, name of the function or nothing), at least one of each function"""
+    numbers = {key: int(hashlib.sha256('{}:{}'.format(seed, key).encode()).hexdigest()[:12], 16) for key, _ in items}
+    chosen = {key for key, number in numbers.items() if number % share == 0}
+    functions = collections.defaultdict(list)
+    for key, function in items:
+        if function:
+            functions[function].append(key)
+    for keys in functions.values():
+        if not chosen.intersection(keys):
+            chosen.add(min(keys, key=lambda key: (numbers[key] // share, key)))
+    return chosen
 
 
 def read_known(path):
@@ -2467,7 +2545,7 @@ def get_function_lines(source, names):
 
 
 def print_report(sources, selected, results, known, tests):
-    print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'open'))
+    print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>11}{:>8}'.format('source', 'places', 'broken', 'same', 'counted', 'killed', 'timeout', 'known', 'not asked', 'open'))
     survivors = []
     old = 0
     for source in sources:
@@ -2478,8 +2556,9 @@ def print_report(sources, selected, results, known, tests):
         counts = collections.Counter(record['result'] for _, record in valid)
         alive = [(mutation, record) for mutation, record in valid if record['result'] == 'survived']
         judged = sum(mutation.key in known for mutation, _ in alive)
+        not_asked = sum(record is None and mutation.key in known for mutation, record in records)
         counted = counts['killed'] + counts['timeout'] + counts['survived']
-        print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, len(alive) - judged))
+        print('{:<58}{:>8}{:>8}{:>8}{:>9}{:>9}{:>9}{:>8}{:>11}{:>8}'.format(source.name, len(records), counts['broken'], counts['equivalent'], counted, counts['killed'], counts['timeout'], judged, not_asked, len(alive) - judged))
         survivors += [(source, mutation) for mutation, _ in alive if mutation.key not in known]
     unfinished = sum(1 for source in sources for mutation in selected[source.name] if mutation.key in results and results[mutation.key]['result'] == 'quick')
     if old:
@@ -2643,9 +2722,14 @@ void testCalls()
     {
         std::printf("first;");
     }
-    const int third = next() + next() * 10;
+    const int tens = next() * 10;       // The order of two calls in one expression is not specified
+    const int third = tens + next();
     const bool isLast = next() > third && third < s_calls;
     std::printf("%d %d %d", third, s_calls, int(isLast));
+    for (const int value : { 7, 8 })
+    {
+        std::printf(";%d", value);
+    }
 }
 
 void testNumbers()
@@ -2675,6 +2759,14 @@ void testObjects()
     Base base(3, "name");
     const std::vector<int> items = { 4, base.getValue(), 6 };
     std::vector<int> others;
+    std::vector<int> zeros(3, 0);
+    zeros.front() = 1;
+    int& zero = zeros[1];
+    zero = 2;
+    for (const int value : zeros)
+    {
+        std::printf("%d,", value);
+    }
     visit(items, [&others](int item)
     {
         if (item % 2 == 1)
@@ -2824,16 +2916,28 @@ def self_test(tree):
              ('survived without a note about the tests', old, False, True, True), ('judged', get_record('survived'), True, False, False),
              ('judged with other tests', get_record('survived', tests='u'), True, False, False), ('judged in another function', get_record('survived', function='g'), True, True, False),
              ('killed in another function', get_record('killed', function='g'), False, True, False), ('broken', get_record('broken', tests='u'), False, False, False),
-             ('quick', get_record('quick'), False, True, True), ('quick and judged', get_record('quick'), True, True, True)]
+             ('quick', get_record('quick'), False, True, True), ('quick and judged', get_record('quick'), True, True, True),
+             ('judged without a result', None, True, False, False)]
     for name, record, is_known, usual, repeated in table:
         check(name, needs_run(record, 'f', 't', is_known, []), usual)
         check(name + ', repeated', needs_run(record, 'f', 't', is_known, ['survived']), repeated)
     for name, record, expected in (('survived', get_record('survived'), False), ('survived other tests', get_record('survived', tests='u'), True), ('killed by other tests', get_record('killed', tests='u'), False),
                                    ('killed in another function', get_record('killed', function='g'), True)):
         check('old: ' + name, is_old(record, 'f', 't'), expected)
+    check('known, without a result', needs_run(None, 'f', 't', True, ['known']), True)
+    check('known', (needs_run(get_record('survived'), 'f', 't', True, ['known']), needs_run(get_record('survived'), 'f', 't', False, ['known'])), (True, False))
     check('a key', needs_run(get_record('survived'), 'f', 't', True, ['k']), True)
     check('grouped', needs_run(get_record('survived', group=3), 'f', 't', False, ['grouped']), True)
     check('not grouped', needs_run(get_record('survived'), 'f', 't', False, ['grouped']), False)
+
+    # A share does not depend on the order, the keys of a larger one contain it, and each function has a mutation
+    items = [('{:012x}'.format(37 * index), 'f{}'.format(index // 100) if index < 1000 else 'g{}'.format(index) if index < 1003 else '') for index in range(4000)]
+    share = get_share(items, 4, 5)
+    check('a share', 850 < len(share) < 1150, True)
+    check('the order', get_share(items[::-1], 4, 5), share)
+    check('a part of a share', get_share(items, 8, 5) - {key for key, function in items if function.startswith('g')} <= share, True)
+    check('another seed', get_share(items, 4, 6) == share, False)
+    check('each function', {function for key, function in items if key in share} >= {function for _, function in items if function}, True)
 
     source = Source('test.cpp', None, SELF_TEST_SOURCE)
     mutations = source.get_mutations()
@@ -2849,6 +2953,12 @@ def self_test(tree):
     check('constant', source.get_switched(by_text[('LIMIT', '16 -> 17')]), None)
     check('the only return', source.get_switched(by_text[('getName', 'return nullptr -> (nothing)')]), None)
     check('a return before another one', source.get_switched(by_text[('getSize', 'return 10 -> (nothing)')]) is not None, True)
+
+    # A list assigned to a member of a pointer is no block, the body of a lambda with its type is one
+    lists = Source('list.cpp', None, 'void set(Space* space)\n{\n    space->items = { get(4), get(5) };\n    space->call([](int value) -> int { return value + 6; });\n}\n')
+    instrumenter = Instrumenter(lists)
+    places = {lists.describe(mutation): instrumenter.get_place(mutation) for mutation in lists.get_mutations() if mutation.rule == 'constant'}
+    check('places in a list and in a lambda', [lists.text[slice(*instrumenter.get_offsets(*places[change][:2]))] for change in ('5 -> 6', '6 -> 7')], ['space->items = { get(4), get(5) }', 'value + 6'])
 
     # A change of one function: only its fingerprint is another one, the keys of the others stay, also when it has the same line as they
     prints = {(unit.name, unit.fingerprint) for unit in (source.get_unit(mutation.begin) for mutation in mutations)}
@@ -2887,6 +2997,7 @@ def main():
     parser.add_argument('--out')
     parser.add_argument('--jobs', type=int, default=8)
     parser.add_argument('--sample', type=int)
+    parser.add_argument('--share', type=int)
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--base')
     parser.add_argument('--lines')
@@ -2901,7 +3012,7 @@ def main():
     parser.add_argument('--self-test', action='store_true')
     arguments = parser.parse_args()
     if arguments.self_test:
-        return self_test(arguments.tree)
+        return self_test(arguments.tree or os.environ.get('PDF4QT_MUTATION_RUN_TREE'))
     if not arguments.tree or not arguments.sources:
         parser.error('--tree and a source are needed')
     if os.name != 'nt':
@@ -2915,6 +3026,7 @@ def main():
     rules = arguments.rules.split(',') if arguments.rules else RULES
     if any(rule not in RULES for rule in rules):
         fail('the rules are ' + ', '.join(RULES))
+    arguments.results = results
     arguments.stop = threading.Event()
     arguments.end = time.monotonic() + (arguments.minutes * 60.0 if arguments.minutes else 1e9)
     job = None
@@ -2952,9 +3064,18 @@ def main():
                 first, last = (int(value) for value in arguments.lines.split('-'))
                 mutations = [mutation for mutation in mutations if first <= mutation.line <= last and source is run.sources[0]]
             if arguments.functions:
-                lines = get_function_lines(source, arguments.functions.split(',')) if source is run.sources[0] else ()
-                mutations = [mutation for mutation in mutations if mutation.line in lines]
+                names = arguments.functions.split(',')
+                left_out = get_function_lines(source, [name[1:] for name in names if name.startswith('-')]) if source is run.sources[0] else ()
+                names = [name for name in names if not name.startswith('-')]
+                lines = get_function_lines(source, names) if source is run.sources[0] else ()
+                mutations = [mutation for mutation in mutations if mutation.line not in left_out and (mutation.line in lines or not names)]
             selected += mutations
+        if arguments.share:
+            texts = {source.name: source for source in run.sources}
+            left = [mutation for mutation in selected if mutation.key not in known]
+            chosen = get_share([(mutation.key, texts[mutation.file].get_function_name(mutation.begin)) for mutation in left], arguments.share, arguments.seed)
+            print('{}: a share of 1/{} with the seed {}: {} of {} places, {} judged before are left out'.format(name, arguments.share, arguments.seed, len(chosen), len(left), len(selected) - len(left)))
+            selected = [mutation for mutation in left if mutation.key in chosen]
         # A part of a random order is a sample, and the tests learn from all places of the source
         random.Random('{}{}'.format(arguments.seed, stem)).shuffle(selected)
         if arguments.sample:

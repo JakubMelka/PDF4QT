@@ -62,13 +62,22 @@ using namespace pdftest;
 class RasterPatternTestSource : public pdf::PDFRasterSource
 {
 public:
-    explicit RasterPatternTestSource(bool isMovable, QPointF corner, int* count, std::vector<QPointF>* offsets) : m_isMovable(isMovable), m_corner(corner), m_count(count), m_offsets(offsets) { }
+    explicit RasterPatternTestSource(bool isMovable, QPointF corner, int* count, std::vector<QPointF>* offsets, std::vector<pdf::PDFRasterDrawing>* drawings) :
+        m_isMovable(isMovable),
+        m_corner(corner),
+        m_count(count),
+        m_offsets(offsets),
+        m_drawings(drawings)
+    {
+
+    }
 
     virtual pdf::PDFRasterComponents::Mask getComponents() const override { return 7; }
     virtual bool hasShape() const override { return false; }
     virtual bool hasOpacity() const override { return false; }
     virtual bool hasAlpha() const override { return false; }
     virtual bool isMovable() const override { return m_isMovable; }
+    virtual void addDrawing(const pdf::PDFRasterDrawing& drawing) const override { m_drawings->push_back(drawing); }
 
     virtual void getRows(const Rows& rows, pdf::PDFTileRenderer& renderer) const override
     {
@@ -98,6 +107,7 @@ private:
     QPointF m_corner;
     int* m_count;
     std::vector<QPointF>* m_offsets;
+    std::vector<pdf::PDFRasterDrawing>* m_drawings;
 };
 
 /// The content factory with this source in place of the shadings
@@ -109,7 +119,7 @@ public:
         if (request.item->fill.type == pdf::PDFRasterPaint::Type::Shading)
         {
             ++sourceCount;
-            return std::make_shared<RasterPatternTestSource>(isMovable, request.settings->toDevice.map(QPointF(0, 0)), &drawnCount, &offsets);
+            return std::make_shared<RasterPatternTestSource>(isMovable, request.settings->toDevice.map(QPointF(0, 0)), &drawnCount, &offsets, &drawings);
         }
         const std::shared_ptr<const pdf::PDFRasterSource> source = PDFRasterContentFactory::createSource(request);
         tilingSources.push_back(source);
@@ -120,6 +130,7 @@ public:
     mutable int sourceCount = 0;
     mutable int drawnCount = 0;
     mutable std::vector<QPointF> offsets;
+    mutable std::vector<pdf::PDFRasterDrawing> drawings;
     mutable std::vector<std::shared_ptr<const pdf::PDFRasterSource>> tilingSources;
 };
 
@@ -174,6 +185,7 @@ private slots:
     void imagesInTouchingCells_data();
     void imagesInTouchingCells();
     void stripsOverBox();
+    void thinStripsInCells();
     void movedImages_data();
     void movedImages();
     void manyImages();
@@ -202,6 +214,13 @@ private slots:
     void repeatedCells_data();
     void repeatedCells();
     void repeatedCellsInCell();
+    void longCells();
+    void manyObjectsInCell();
+    void glyphsOverEachOther();
+    void stencilsWithOnePattern();
+    void imageWithComplexClip();
+    void drawingsOfCells_data();
+    void drawingsOfCells();
 
     void emptyPatterns();
     void invalidPatterns();
@@ -721,6 +740,11 @@ void RasterPatternTest::narrowStrips()
     const QRectF farBox(1.0e8 + 0.1, 0, 10.0 + strip, 10);
     const RasterTestTree tree = createTree(QSize(48, 40), createTiling(farBox, 10, 10, { Node::fill(farBox.adjusted(-5, -5, 5, 5), blue()) }, QPointF(-1.0e8 + 0.4, 0.5)));
     checkAlpha(tree.createScene(), tree.createSettings(), { QTransform::fromTranslate(-1.0e8 + 0.4, 0.5) }, 1.0);
+
+    // The strip is only between the rows, whose step is larger than the cells are wide
+    const QRectF highBox(0, 0, 7, 10.0 + strip);
+    const RasterTestTree highTree = createTree(QSize(48, 40), createTiling(highBox, 7, 10, { Node::fill(highBox.adjusted(-5, -5, 5, 5), blue(), Mode::Normal, 0.5) }));
+    checkAlpha(highTree.createScene(), highTree.createSettings(), { QTransform::fromTranslate(0.5, 0.5) }, 0.5);
 }
 
 void RasterPatternTest::limitOfStrips_data()
@@ -1279,6 +1303,43 @@ void RasterPatternTest::imagesInNestedCells()
     const Tiling inner = createTiling(QRectF(0, 0, 3.3, 3.3), 3.3, 3.3, { Node::fill(QRectF(0, 0, 1.8, 3.3), red()).asImage(), Node::fill(QRectF(1.8, 0, 1.5, 3.3), blue()).asImage() });
     const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 10, 10), 10, 10, { Node::fill(QRectF(0, 0, 10, 10), red()).withTiling(inner) }));
     checkAlpha(tree.createScene(), tree.createSettings(), { QTransform(), QTransform::fromTranslate(0.3, 0.4), QTransform::fromScale(0.73, 0.61) }, 1.0);
+}
+
+void RasterPatternTest::thinStripsInCells()
+{
+    // Black and white strips of a half of a pixel: each pixel is their mean, wherever the cell is. One by one they would make stripes.
+    for (const bool isRow : { true, false })
+    {
+        std::vector<Node> nodes;
+        for (int i = 0; i < 20; ++i)
+        {
+            nodes.push_back(Node::fill(isRow ? QRectF(0, 0.5 * i, 10, 0.5) : QRectF(0.5 * i, 0, 0.5, 10), red()).asImage());
+        }
+        const RasterTestTree tree = createTree(QSize(40, 30), createTiling(QRectF(0, 0, 10, 10), 10, 10, nodes));
+        pdf::PDFRasterScene scene = tree.createScene();
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            setImage(scene, getItem(scene, scene.tilings.front().cell, int(i)), createImage(1, 1, QByteArray::fromHex(i % 2 == 0 ? "00" : "FF")));
+        }
+        for (const double origin : { 0.0, 0.25, 0.5 })
+        {
+            scene.tilings.front().matrix = QTransform::fromTranslate(origin, origin);
+            const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+            QVERIFY(image.errors.isEmpty());
+            for (int i = 0; i < 40 * 30; ++i)
+            {
+                const int x = i % 40;
+                const int y = i / 40;
+
+                // A pixel at the side of a cell has only a part of its strips
+                if (const int place = (isRow ? y : x) % 10; origin == 0.0 || (place > 0 && place < 9))
+                {
+                    QVERIFY2(std::abs(getValue(image, 40, x, y, 3) - 1.0) < 3e-5, qPrintable(QString("Pixel (%1, %2): alpha %3").arg(x).arg(y).arg(getValue(image, 40, x, y, 3))));
+                    QVERIFY2(std::abs(getValue(image, 40, x, y, 0) - 0.5) < 3e-5, qPrintable(QString("Pixel (%1, %2): %3").arg(x).arg(y).arg(getValue(image, 40, x, y, 0))));
+                }
+            }
+        }
+    }
 }
 
 void RasterPatternTest::stripsOverBox()
@@ -1998,15 +2059,31 @@ void RasterPatternTest::repeatedCells()
         QCOMPARE(preparedCount > 0, isShortcut && isRepeated);
         QCOMPARE(factory.drawnCount == preparedCount, isShortcut && isRepeated);
     }
+
+    // Cells that cannot be moved are prepared only for the period, or for each place. The picture is that of one moved cell.
+    std::vector<RasterTestTree::Image> images;
+    for (const auto& [isMovable, isShortcut] : { std::pair(true, false), std::pair(false, true), std::pair(false, false) })
+    {
+        RasterPatternTestFactory factory;
+        factory.isMovable = isMovable;
+        settings.sourceFactory = &factory;
+        settings.shortcuts.setFlag(Settings::RepeatCells, isShortcut);
+        images.push_back(drawScene(scene, settings));
+    }
+    for (const size_t i : { size_t(1), size_t(2) })
+    {
+        const QString fixedFailure = compareImages(images[0], images[i], size.width(), 1e-5);
+        QVERIFY2(fixedFailure.isEmpty(), qPrintable(fixedFailure));
+    }
 }
 
 void RasterPatternTest::repeatedCellsInCell()
 {
     // A pattern with a period in a cell: at whole pixels it is copied, at parts of a pixel it has to be drawn
     const Tiling inner = createTiling(QRectF(0, 0, 4, 4), 5, 5, { Node::fill(QRectF(0.5, 0.5, 3, 3), red()) });
-    for (const double step : { 21.0, 21.3 })
+    for (const auto& [step, yStep] : { std::pair(21.0, 21.0), std::pair(21.3, 21.3), std::pair(21.0, 21.3), std::pair(21.3, 21.0) })
     {
-        const RasterTestTree tree = createTree(QSize(100, 60), createTiling(QRectF(0, 0, 20, 20), step, step, { Node::fill(QRectF(1, 1, 17, 18), red()).withTiling(inner) }));
+        const RasterTestTree tree = createTree(QSize(100, 60), createTiling(QRectF(0, 0, 20, 20), step, yStep, { Node::fill(QRectF(1, 1, 17, 18), red()).withTiling(inner) }));
         Settings settings = tree.createSettings();
         const RasterTestTree::Image image = tree.draw(settings);
         settings.shortcuts.setFlag(Settings::RepeatCells, false);
@@ -2017,6 +2094,193 @@ void RasterPatternTest::repeatedCellsInCell()
         failure = std::abs(getValue(image, 100, int(left), 10, 3) - RasterTestTree::getCoverage(QRectF(left, 5.5, 2.5, 3), int(left), 7)) < 1.0 ? QString() : "Wrong place";
         QVERIFY(failure.isEmpty());
     }
+}
+
+void RasterPatternTest::longCells()
+{
+    // Cells much longer than the picture in one direction, or as far from each other, and near in the other direction: the object of each one is where it is with small cells
+    constexpr int SIZE = 40;
+    const QRectF object(2, 1, 20, 2);
+    for (const bool isTransposed : { false, true })
+    {
+        for (const auto& [length, step] : { std::pair(1.0e4, 1.0e4), std::pair(1.0e9, 1.0e9), std::pair(1.0e12, 1.0e12), std::pair(30.0, 1.0e10), std::pair(30.0, 1.0e12) })
+        {
+            RasterTestTree tree = createTree(QSize(SIZE, SIZE), createTiling(QRectF(0, 0, 40, 4), 40, 5, { Node::fill(object, red()) }));
+            pdf::PDFRasterScene scene = tree.createScene();
+            pdf::PDFRasterTiling& tiling = scene.tilings.front();
+            tiling.boundingBox = QRectF(0, 0, length, 4);
+            tiling.xStep = step;
+            tiling.matrix = isTransposed ? QTransform(0.0, 1.0, 1.0, 0.0, 0.0, 0.0) : QTransform();
+            const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+            QVERIFY(image.errors.isEmpty());
+            for (int y = 0; y < SIZE; ++y)
+            {
+                for (int x = 0; x < SIZE; ++x)
+                {
+                    const QPoint place = isTransposed ? QPoint(y, x) : QPoint(x, y);
+                    const double expected = place.x() >= 2 && place.x() < 22 && place.y() % 5 >= 1 && place.y() % 5 < 3 ? 1.0 : 0.0;
+                    QVERIFY2(std::abs(getValue(image, SIZE, x, y, 3) - expected) < 1e-5, qPrintable(QString("%1 %2, pixel %3 %4: %5").arg(length).arg(step).arg(x).arg(y).arg(getValue(image, SIZE, x, y, 3))));
+                }
+            }
+        }
+    }
+}
+
+void RasterPatternTest::manyObjectsInCell()
+{
+    // So many objects that the list of the cell has them by its tiles. A tile of the page has more tiles of the cell, a large object is in all of them and it is painted once.
+    const QSize size(420, 200);
+    std::vector<Node> nodes;
+    for (int i = 0; i < 300; ++i)
+    {
+        const auto getColor = [i](int divisor) { return (i / divisor % 7) / 7.0; };
+        nodes.push_back(Node::fill(QRectF(i % 25 * 15.5 + 3, i / 25 * 15.5 + 2, 20, 18), RasterSourceColor::rgb(getColor(1), getColor(7), getColor(3)), Mode::Normal, 0.5));
+        if (i % 100 == 50)
+        {
+            nodes.push_back(Node::fill(QRectF(i / 10, i / 20, 330, 170), RasterSourceColor::rgb(getColor(2), 0.5, 1.0), Mode::Normal, 0.5));
+        }
+    }
+    RasterTestTree direct;
+    direct.size = size;
+    direct.children = nodes;
+    for (const int tileSize : { 64, 128 })
+    {
+        Settings settings = direct.createSettings();
+        settings.tileSize = tileSize;
+        const RasterTestTree::Image expected = direct.draw(settings);
+        for (const QPointF& corner : { QPointF(0, 0), QPointF(-37, 45), QPointF(50, -23) })
+        {
+            // The cell is moved, the pattern moves it back to its place
+            std::vector<Node> movedNodes = nodes;
+            for (Node& node : movedNodes)
+            {
+                node.rects.front().translate(corner);
+            }
+            const RasterTestTree tree = createTree(size, createTiling(QRectF(corner, QSizeF(size)), 1000, 1000, movedNodes, -corner));
+            const QString failure = compareImages(tree.draw(settings), expected, size.width(), TOLERANCE);
+            QVERIFY2(failure.isEmpty(), qPrintable(QString("%1 %2: %3").arg(tileSize).arg(corner.x()).arg(failure)));
+        }
+    }
+}
+
+void RasterPatternTest::glyphsOverEachOther()
+{
+    // The cell of the pattern sees the page by Multiply (11.6.7). With /TK false the second glyph sees the first one too, so their common part is not the same as in their union.
+    const Tiling tiling = createTiling(QRectF(0, 0, 4, 4), 4, 4, { Node::fill(QRectF(0, 0, 4, 4), RasterSourceColor::gray(0.5), Mode::Multiply) });
+    for (const bool isTextKnockout : { true, false })
+    {
+        RasterTestTree tree;
+        tree.size = QSize(24, 10);
+        tree.children = { Node::fill(QRectF(0, 0, 24, 10), RasterSourceColor::gray(0.8)), Node::text({ QRectF(2, 1, 10, 7), QRectF(8, 2, 10, 7) }, red(), isTextKnockout).withTiling(tiling) };
+        const RasterTestTree::Image image = tree.draw(tree.createSettings());
+        QVERIFY(image.errors.isEmpty());
+        QVERIFY(std::abs(getValue(image, 24, 4, 4, 0) - 0.4) < 1e-5);
+        QVERIFY(std::abs(getValue(image, 24, 15, 4, 0) - 0.4) < 1e-5);
+        QVERIFY(std::abs(getValue(image, 24, 10, 4, 0) - (isTextKnockout ? 0.4 : 0.2)) < 1e-5);
+        QVERIFY(std::abs(getValue(image, 24, 21, 4, 0) - 0.8) < 1e-5);
+    }
+}
+
+void RasterPatternTest::stencilsWithOnePattern()
+{
+    // Each stencil mask has its own place and picture, although they are painted by the same pattern
+    const Tiling tiling = createTiling(QRectF(0, 0, 4, 4), 4, 4, { Node::fill(QRectF(0, 0, 4, 4), red()) });
+    RasterTestTree tree;
+    tree.size = QSize(40, 20);
+    tree.children = { Node::fill(QRectF(2, 3, 10, 6), red()).withTiling(tiling).asImage(), Node::fill(QRectF(20, 5, 14, 12), red()).withTiling(tiling).asImage(), Node::fill(QRectF(1, 12, 9, 7), red()).withTiling(tiling) };
+    pdf::PDFRasterScene scene = tree.createScene();
+    for (int i = 1; i < 3; ++i)
+    {
+        getItem(scene, 0, i).fill.pattern = getItem(scene, 0, 0).fill.pattern;
+    }
+    const QString failure = tree.compare(drawScene(scene, tree.createSettings()), TOLERANCE);
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // Only the left half of the second mask is painted: its samples are 0 and 1, the 0 is painted (8.9.6.2)
+    pdf::PDFDictionaryBuilder dictionary;
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(2));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(1));
+    dictionary.addEntry(pdf::PDFInplaceOrMemoryString("ImageMask"), pdf::PDFObject::createBool(true));
+    const pdf::PDFStream stream(std::move(dictionary), QByteArray(1, char(0x40)));
+    const pdf::PDFDocument document;
+    pdf::PDFRenderErrorReporterDummy reporter;
+    scene.images[size_t(getItem(scene, 0, 1).image)] = std::make_shared<const pdf::PDFDecodedImage>(pdf::PDFImage::createImage(&document, &stream, nullptr, false, pdf::RenderingIntent::Perceptual, &reporter));
+    const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+    QVERIFY(image.errors.isEmpty());
+    QVERIFY(std::abs(getValue(image, 40, 6, 5, 3) - 1.0) < 1e-5 && std::abs(getValue(image, 40, 10, 5, 3) - 1.0) < 1e-5);
+    QVERIFY(std::abs(getValue(image, 40, 22, 10, 3) - 1.0) < 1e-5);
+    QVERIFY(std::abs(getValue(image, 40, 31, 10, 3)) < 1e-5);
+}
+
+void RasterPatternTest::imageWithComplexClip()
+{
+    // An image in a cell with a clip of two rectangles, and one without a clip
+    const QRectF box(0, 0, 20, 20);
+    const std::array<QRectF, 2> parts = { QRectF(2, 3, 5, 14), QRectF(10, 3, 8, 6) };
+    for (const bool isClipped : { true, false })
+    {
+        const RasterTestTree tree = createTree(QSize(60, 40), createTiling(box, 20, 20, { Node::fill(QRectF(1, 1, 18, 18), red()).withClip(box).asImage() }));
+        pdf::PDFRasterScene scene = tree.createScene();
+        scene.clips.back().path = RasterTestTree::createGeometry({ parts[0], parts[1] });
+        if (!isClipped)
+        {
+            getItem(scene, scene.tilings.front().cell, 0).state.clip = 0;
+        }
+        const RasterTestTree::Image image = drawScene(scene, tree.createSettings());
+        QVERIFY(image.errors.isEmpty());
+        for (int y = 0; y < 40; ++y)
+        {
+            for (int x = 0; x < 60; ++x)
+            {
+                const QPointF point(x % 20 + 0.5, y % 20 + 0.5);
+                const bool isPainted = isClipped ? parts[0].contains(point) || parts[1].contains(point) : QRectF(1, 1, 18, 18).contains(point);
+                QVERIFY2(std::abs(getValue(image, 60, x, y, 3) - (isPainted ? 1.0 : 0.0)) < 1e-5, qPrintable(QString("%1 %2").arg(x).arg(y)));
+            }
+        }
+    }
+}
+
+void RasterPatternTest::drawingsOfCells_data()
+{
+    QTest::addColumn<QPointF>("steps");
+    QTest::addColumn<bool>("isMovable");
+    QTest::addColumn<bool>("isRepeated");
+    QTest::addColumn<double>("pixelCount");
+
+    // The pixels of all visible parts of the objects, which have the size 40 x 30, in the picture of 200 x 150
+    QTest::newRow("a few cells") << QPointF(110.5, 200.3) << true << false << 40.0 * 30 + 40.0 * 30;
+    QTest::newRow("a few cells, some of them cut") << QPointF(180.5, 130.3) << true << false << 40.0 * 30 + 19.5 * 30 + 40.0 * 19.7 + 19.5 * 19.7;
+    QTest::newRow("many cells") << QPointF(41.3, 31.7) << true << false << 200.0 * 150 * 40 * 30 / (41.3 * 31.7);
+    QTest::newRow("cells at their places") << QPointF(180.5, 130.3) << false << false << 40.0 * 30 + 19.5 * 30 + 40.0 * 19.7 + 19.5 * 19.7;
+    QTest::newRow("a period") << QPointF(42.0, 64.0) << true << true << 40.0 * 30;
+    QTest::newRow("a period of cells at their places") << QPointF(42.0, 64.0) << false << true << 40.0 * 30;
+    QTest::newRow("a high and narrow period") << QPointF(64.0, 32.0) << true << true << 40.0 * 30;
+}
+
+void RasterPatternTest::drawingsOfCells()
+{
+    // A source in the cell learns how many pixels are painted by it, so that it can prepare what makes the drawing faster. It is an estimate.
+    QFETCH(QPointF, steps);
+    QFETCH(bool, isMovable);
+    QFETCH(bool, isRepeated);
+    QFETCH(double, pixelCount);
+    const RasterTestTree tree = createTree(QSize(200, 150), createTiling(QRectF(0, 0, 40, 30), steps.x(), steps.y(), { Node::fill(QRectF(0, 0, 40, 30), red()) }));
+    pdf::PDFRasterScene scene = tree.createScene();
+    setSource(getItem(scene, scene.tilings.front().cell, 0));
+    RasterPatternTestFactory factory;
+    factory.isMovable = isMovable;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.shortcuts.setFlag(Settings::RepeatCells, isRepeated);
+    const pdf::PDFRasterDrawList drawList(scene, settings);
+    QVERIFY(drawList.isValid() && !factory.drawings.empty());
+    double sum = 0.0;
+    for (const pdf::PDFRasterDrawing& drawing : factory.drawings)
+    {
+        QCOMPARE(drawing.isMoved, isMovable);
+        sum += drawing.count * drawing.area.width() * drawing.area.height();
+    }
+    QVERIFY2(sum > 0.9 * pixelCount && sum < 1.2 * pixelCount, qPrintable(QString("%1, expected %2").arg(sum).arg(pixelCount)));
 }
 
 void RasterPatternTest::emptyPatterns()
@@ -2292,7 +2556,7 @@ void RasterPatternTest::preparationBudget()
     setSource(getItem(scene, scene.tilings.front().cell, 0));
     setSource(getItem(scene, 0, 2));
     setSource(getItem(scene, 0, 3));
-    // Three different shadings, else they would have one source
+    // Different shadings, else they would have one source. The memory is enough for three of them.
     scene.shadings.resize(4);
     getItem(scene, scene.tilings.front().cell, 0).fill.pattern = 1;
     getItem(scene, 0, 2).fill.pattern = 2;
@@ -2300,10 +2564,10 @@ void RasterPatternTest::preparationBudget()
     Factory factory;
     settings = tree.createSettings();
     settings.sourceFactory = &factory;
-    settings.maximumPreparationMemory = 2999;
+    settings.maximumPreparationMemory = 3999;
     const pdf::PDFRasterDrawList drawList(scene, settings);
     QVERIFY(factory.requestCount >= 4);
-    QCOMPARE(factory.takenCount, 2);
+    QCOMPARE(factory.takenCount, 3);
     const QList<pdf::PDFRenderError> errors = drawList.getErrors();
     QCOMPARE(std::count_if(errors.cbegin(), errors.cend(), [](const pdf::PDFRenderError& error) { return error.message.contains("too complex"); }), qsizetype(1));
 
@@ -2324,6 +2588,22 @@ void RasterPatternTest::preparationBudget()
         const QString failure = compareImages(periodTree.draw(settings), expected, 100, 1e-6);
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
     }
+
+    // The same with cells that cannot be moved: those prepared for the period are replaced by those of the whole picture, each one is painted once
+    pdf::PDFRasterScene fixedScene = createTree(QSize(100, 100), createTiling(QRectF(0, 0, 9, 7), 9, 7, { Node::fill(QRectF(1, 1, 5, 5), red(), Mode::Normal, 0.5), Node::fill(QRectF(6, 1, 2, 2), red()) })).createScene();
+    setSource(getItem(fixedScene, fixedScene.tilings.front().cell, 1));
+    std::vector<RasterTestTree::Image> images;
+    for (const qint64 memory : { qint64(1) << 28, qint64(5 * 4 * 7 * 73 - 1) })
+    {
+        RasterPatternTestFactory fixedFactory;
+        fixedFactory.isMovable = false;
+        settings.sourceFactory = &fixedFactory;
+        settings.maximumPreparationMemory = memory;
+        images.push_back(drawScene(fixedScene, settings));
+        QVERIFY(std::abs(getValue(images.back(), 100, 3, 3, 3) - 0.5) < 1e-5 && std::abs(getValue(images.back(), 100, 84, 73, 3) - 0.5) < 1e-5);
+    }
+    const QString fixedFailure = compareImages(images[0], images[1], 100, 1e-5);
+    QVERIFY2(fixedFailure.isEmpty(), qPrintable(fixedFailure));
 }
 
 void RasterPatternTest::placeLimit()

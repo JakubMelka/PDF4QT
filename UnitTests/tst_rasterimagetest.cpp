@@ -185,6 +185,8 @@ private slots:
     void joinedAreas();
     void transparentStrips_data();
     void transparentStrips();
+    void maskedStrips();
+    void stripsOverBackdrop();
     void stripsInTriangle();
     void widerStrips();
     void randomStrips_data();
@@ -1555,7 +1557,7 @@ void RasterImageTest::transparentStrips_data()
     QTest::addColumn<double>("gap");
     for (const double size : { 0.3, 0.72, 0.9 })
     {
-        for (const char* type : { "SMask", "clip", "key", "tiling", "tiling with holes", "shading", "intents", "alphas", "soft and plain" })
+        for (const char* type : { "SMask", "clip", "key", "tiling", "tiling with holes", "tiling with alpha", "shading", "intents", "alphas", "soft and plain" })
         {
             QTest::addRow("%s, %.2f px", type, size) << QByteArray(type) << size << 0.0;
         }
@@ -1583,11 +1585,12 @@ void RasterImageTest::transparentStrips()
     const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
     const QByteArray half = page.addState("/ca 0.5") + " gs ";
     const QByteArray whole = page.addState("/ca 1") + " gs ";
-    QByteArray content = type == "SMask" || type == "alphas" || type == "soft and plain" ? QByteArray() : half;
+    const bool isAlphaInCell = type == "tiling with alpha";
+    QByteArray content = type == "SMask" || type == "alphas" || type == "soft and plain" || isAlphaInCell ? QByteArray() : half;
     const bool isTiling = type.startsWith("tiling");
     if (isTiling)
     {
-        content += "/Pattern cs " + page.addTilingPattern(type == "tiling" ? "0 g 0 0 20 20 re f" : "0 g 0 0 10.5 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) + " scn ";
+        content += "/Pattern cs " + page.addTilingPattern((isAlphaInCell ? half : QByteArray()) + (type == "tiling with holes" ? "0 g 0 0 10.5 20 re f" : "0 g 0 0 20 20 re f"), QRectF(0, 0, 20, 20), 20.0, 20.0) + " scn ";
     }
     if (type == "shading")
     {
@@ -1647,6 +1650,53 @@ void RasterImageTest::transparentStrips()
             }
         }
     }
+}
+
+void RasterImageTest::maskedStrips()
+{
+    // Every second strip is not painted, its color is the color key: a half of each pixel is painted, and it has the color of the other strips
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    std::array<QByteArray, 2> images;
+    for (unsigned int i = 0; i < 2; ++i)
+    {
+        images[i] = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { i == 0 ? 204u : 7u }, "/Mask [5 9]" });
+    }
+    for (int i = 0; i < 200; ++i)
+    {
+        page.add(drawImage(images[size_t(i % 2)], createMatrix(QRectF(20.0, 30.0 + 0.5 * i, 100.0, 0.5), 0, false)));
+    }
+    const QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ 0.8, QRect(20, 30, 100, 100).contains(x, y) ? 0.5 : 0.0 }; });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterImageTest::stripsOverBackdrop()
+{
+    // Strips of stencil masks painted by a pattern, whose cells are multiplied by the page under them (11.6.7): 0.5 * 0.4
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
+    page.add("0.5 g 0 0 200 200 re f /Pattern cs " + page.addTilingPattern(page.addState("/BM /Multiply") + " gs 0.4 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) + " scn ");
+    for (int i = 0; i < 200; ++i)
+    {
+        page.add(drawImage(stencil, createMatrix(QRectF(20.0, 30.0 + 0.5 * i, 100.0, 0.5), 0, false)));
+    }
+    QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ QRect(20, 30, 100, 100).contains(x, y) ? 0.2 : 0.5, 1.0 }; });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // Painted by a shading with the overprint: DeviceCMYK specifies all the colorants of the page, so none of them is kept (11.7.4.3)
+    RasterTestPage inkPage;
+    inkPage.setGroup("/CS /DeviceCMYK");
+    const QByteArray inkStencil = inkPage.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
+    const std::vector<double> color = { 0.1, 0.2, 0.3, 0.4 };
+    inkPage.add("0.5 0.6 0 0.1 k 0 0 200 200 re f " + inkPage.addState("/op true") + " gs /Pattern cs " +
+                inkPage.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction(color, color)) + " scn ");
+    for (int i = 0; i < 200; ++i)
+    {
+        inkPage.add(drawImage(inkStencil, createMatrix(QRectF(20.0, 30.0 + 0.5 * i, 100.0, 0.5), 0, false)));
+    }
+    failure = compare(draw(inkPage), [](int x, int y) { return QRect(20, 30, 100, 100).contains(x, y) ? std::vector<double>{ 0.1, 0.2, 0.3, 0.4, 1.0 } : std::vector<double>{ 0.5, 0.6, 0.0, 0.1, 1.0 }; });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
 void RasterImageTest::stripsInTriangle()
@@ -2604,6 +2654,20 @@ void RasterImageTest::clippedImages()
         return std::vector<double>{ 1.0, !isInside ? 0.0 : x == y ? 0.5 : 1.0 };
     });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // A turned image has its own clip, not the one of the object before it
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    page.add("q 5 5 10 10 re W n 0 g 5 5 10 10 re f Q q 60 60 80 80 re W n " + drawImage(page.addImage(data), createTurnedMatrix(200.0, 200.0, 25.0)) + "Q ");
+    const RasterTestImage image = draw(page);
+    QVERIFY(image.isValid() && image.errors.isEmpty());
+    for (int y = 0; y < SIZE; ++y)
+    {
+        for (int x = 0; x < SIZE; ++x)
+        {
+            QCOMPARE(image.getValue(x, y, 1), QRect(60, 60, 80, 80).contains(x, y) || QRect(5, 185, 10, 10).contains(x, y) ? 1.0f : 0.0f);
+        }
+    }
 }
 
 void RasterImageTest::areaOfTurnedImage()
@@ -2764,8 +2828,8 @@ void RasterImageTest::colorKeys()
 
 void RasterImageTest::hiddenColors()
 {
-    // The colors under the zero alpha are not visible in a reduced picture, also turned and also from a level: white columns that are not painted
-    // between the red ones
+    // The colors under the zero alpha are not visible in a reduced picture, also turned, from a level and reduced in one direction only: white columns
+    // that are not painted between the red ones
     for (const int width : { 200, 3200 })
     {
         for (const QByteArray& type : { QByteArray("SMask"), QByteArray("Mask"), QByteArray("key") })
@@ -2782,7 +2846,8 @@ void RasterImageTest::hiddenColors()
             }
             data.entries = type == "key" ? QByteArray("/Mask [255 255 255 255 255 255]") : "/" + type + " " + page.addImageObject(mask);
             const QByteArray image = page.addImage(data);
-            page.add(drawImage(image, createMatrix(QRectF(10.0, 10.0, 100.0, 40.0), 0, false)) + drawImage(image, QTransform(60.0, 20.0, 20.0, -60.0, 60.0, 140.0)));
+            page.add(drawImage(image, createMatrix(QRectF(10.0, 10.0, 100.0, 40.0), 0, false)) + drawImage(image, QTransform(60.0, 20.0, 20.0, -60.0, 60.0, 140.0)) +
+                     drawImage(image, createMatrix(QRectF(145.0, -30.0, 50.0, 260.0), 0, false)));
             const RasterTestImage result = draw(page);
             QVERIFY2(result.isValid() && result.errors.isEmpty(), qPrintable(result.errors.join("; ")));
             int count = 0;
@@ -3298,11 +3363,12 @@ void RasterImageTest::tableOfPicture_data()
 {
     QTest::addColumn<QByteArray>("type");
     QTest::addColumn<int>("tableCount");
-    for (const char* type : { "gray", "16 bits", "Decode", "SMask", "matte", "matte, Decode", "color key", "Separation", "Separation, overprint", "DeviceN", "turned", "interpolated", "strips", "small images" })
+    for (const char* type : { "gray", "16 bits", "Decode", "SMask", "matte", "matte, Decode", "color key", "Separation", "Separation, overprint", "DeviceN", "turned", "interpolated", "strips", "small images", "one new pixel" })
     {
         QTest::newRow(type) << QByteArray(type) << 1;
     }
     QTest::newRow("two decodings") << QByteArray("two decodings") << 2;
+    QTest::newRow("two ends of a decoding") << QByteArray("two ends") << 2;
     QTest::newRow("two objects of a space") << QByteArray("two objects") << 1;
     QTest::newRow("two functions of tints") << QByteArray("two functions") << 2;
     QTest::newRow("two intents") << QByteArray("two intents") << 2;
@@ -3354,6 +3420,17 @@ void RasterImageTest::tableOfPicture()
             page.add(drawImage(image, createMatrix(QRectF(9.0 * (i % 20), 9.0 * (i / 20), 13.0, 13.0), 0, false)));
         }
     }
+    else if (type == "one new pixel")
+    {
+        // The value of a single pixel is not in the table, when the second image is painted. The first one is seen through it.
+        page.add(page.addState("/ca 0.5") + " gs ");
+        for (const unsigned int value : { 200u, 90u })
+        {
+            RasterTestImageData data{ SIZE, SIZE, 8, space, std::vector<unsigned int>(size_t(SIZE) * SIZE, 200u), QByteArray() };
+            data.samples[size_t(100 * SIZE + 70)] = value;
+            page.add(drawImage(page.addImage(data), createMatrix(QRectF(0.0, 0.0, SIZE, SIZE), 0, false)));
+        }
+    }
     else if (type == "few pixels")
     {
         page.add(drawImage(image, createMatrix(QRectF(0.0, 0.0, 200.0, 180.0), 0, false)));
@@ -3362,7 +3439,7 @@ void RasterImageTest::tableOfPicture()
     {
         // Each of them twice over the page, 80,000 pixels; the two objects of one space once
         const QByteArray otherSpace = RasterTestPage::createSeparation("Orange", page.createIccBased(RasterTestProfiles::createRgb(2.2), 3), { 1, 1, 1 }, { 0.3, 0.5, 0.9 });
-        const QByteArray second = type == "two decodings" ? addImage("/Decode [1 0]") : type == "two objects" ? addImage("") :
+        const QByteArray second = type == "two decodings" ? addImage("/Decode [1 0]") : type == "two ends" ? addImage("/Decode [0 0.6]") : type == "two objects" ? addImage("") :
                                   type == "two functions" ? page.addImage(RasterTestImageData::createRandom(310, 290, 8, 1, otherSpace, 3)) : image;
         for (int i = 0; i < std::max(tableCount, 1); ++i)
         {

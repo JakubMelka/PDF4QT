@@ -3264,12 +3264,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ScannerNoDialogs COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --root "${PROJECT_SOURCE_DIR}" --strict)
     add_test(NAME ScannerNoDialogsSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --self-test)
 
-    # The mutation run: which results are used again, the keys; with the compiler also the mutations of a small program
-    set(PDF4QT_MUTATION_RUN_TREE "")
-    if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        set(PDF4QT_MUTATION_RUN_TREE --tree "${CMAKE_BINARY_DIR}")
-    endif()
-    add_test(NAME MutationRunSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/mutation_run.py" --self-test ${PDF4QT_MUTATION_RUN_TREE})
+    # The mutation run: which results are used again, the keys (seconds). With the build directory of MSVC in the variable PDF4QT_MUTATION_RUN_TREE of the
+    # environment also the mutations of a small program by the compiler (two minutes).
+    add_test(NAME MutationRunSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/mutation_run.py" --self-test)
 else()
     message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys, ToolKeysSelfTest (tool_keys.py), ScannerNoDialogs, ScannerNoDialogsSelfTest (scanner_no_dialogs.py) and MutationRunSelfTest (mutation_run.py) are skipped")
 endif()

@@ -96,6 +96,7 @@ private slots:
     void complexShapesInTurnedBox();
     void fullPixels();
     void sharedBudget();
+    void largeOutlineInRectangle();
 
 private:
     using Type = PDFRasterClipNode::Type;
@@ -668,7 +669,7 @@ void RasterClipTest::movedShapes()
     const Polygon clipTriangle = { QPointF(1.0, 6.5), QPointF(4.0, 0.5), QPointF(8.5, 7.0) };
     const PDFRasterStroke pen{ 1.5 };
     int movedCount = 0;
-    for (const QPointF& offset : { QPointF(0.0, 0.0), QPointF(5.0, 7.0), QPointF(3.3, 10.6), QPointF(-4.7, 12.25), QPointF(11.125, -2.0), QPointF(40.0, 0.0) })
+    for (const QPointF& offset : { QPointF(0.0, 0.0), QPointF(5.0, 7.0), QPointF(3.3, 10.6), QPointF(-4.7, 12.25), QPointF(11.125, -2.0), QPointF(40.0, 0.0), QPointF(0.0, 6.5), QPointF(0.0, 1.0), QPointF(1.0, 0.0) })
     {
         const QTransform place = QTransform::fromTranslate(offset.x(), offset.y());
         const auto renderMoved = [&](const PDFRasterShape& shape) { return render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return shape.getCoverage(plane, offset, workspace); }); };
@@ -698,8 +699,8 @@ void RasterClipTest::movedShapes()
         const std::vector<double> values = render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return clips.getCoverage(3, plane, offset, workspace); });
         QVERIFY(std::all_of(values.cbegin(), values.cend(), [](double value) { return value == 0.0; }));
     }
-    // All the places but the last one are visible
-    QCOMPARE(movedCount, 10);
+    // All the places but one are visible
+    QCOMPARE(movedCount, 16);
 
     // The mask of a text is made of the pixels of the page
     PDFRasterClipNode text;
@@ -709,6 +710,25 @@ void RasterClipTest::movedShapes()
     const PDFRasterClips clips({ PDFRasterClipNode(), text }, QTransform(), cellPage);
     QVERIFY(clips.isMovable(0));
     QVERIFY(!clips.isMovable(1));
+
+    // An outline with an index of its edges: also a part of the plane finds the moved ones
+    const PDFRasterGeometryPointer circle = createGeometry({ createCircle(QPointF(7.0, 7.0), 6.0, 2000) });
+    const PDFRasterShape largeShape = PDFRasterShape::createFill(*circle, QTransform(), cellPage, false);
+    QVERIFY(largeShape.isMovable());
+    for (const QPointF& offset : { QPointF(0.0, 9.5), QPointF(3.25, -5.5), QPointF(2.0, 4.0) })
+    {
+        const std::vector<double> expected = render(PDFRasterShape::createFill(*circle, QTransform::fromTranslate(offset.x(), offset.y()), PAGE, false));
+        for (const int top : { 0, 4, 9, 15 })
+        {
+            const QRect area(0, top, PAGE.width(), 5);
+            const std::vector<double> values = render([&](const PDFRasterPlane& plane, PDFRasterShape::Workspace& workspace) { return largeShape.getCoverage(plane, offset, workspace); }, area);
+            QVERIFY(getDifference(values, std::vector<double>(expected.cbegin() + top * PAGE.width(), expected.cbegin() + (top + 5) * PAGE.width())) < MANY_EDGES_ROUNDING);
+        }
+    }
+
+    // An outline normalized only by the cells of the page cannot be moved
+    const PDFRasterClips largeClips({ PDFRasterClipNode(), createNode(0, { createCircle(QPointF(7.0, 7.0), 6.0, 6000) }) }, QTransform(), cellPage);
+    QVERIFY(!largeClips.isMovable(1));
 }
 
 void RasterClipTest::boxOfCell()
@@ -843,6 +863,25 @@ void RasterClipTest::fullPixels()
     {
         QVERIFY(clips.getFullPixels(clip, QPointF()).isEmpty());
         QVERIFY(!clips.getFullPixels(clip, QPointF()).contains(QRect(5, 5, 1, 1)));
+    }
+
+    // A rectangle clipped by a text is no rectangle, for the first text and for the next one
+    PDFRasterClipNode text;
+    text.type = Type::Text;
+    text.glyphs.push_back(PDFRasterGlyph{ createGeometry({ { QPointF(1.0, 1.0), QPointF(18.0, 2.0), QPointF(2.0, 18.0) } }), QTransform() });
+    std::vector<PDFRasterClipNode> textNodes = { PDFRasterClipNode(), createNode(0, { createRectangle(2.0, 3.0, 10.0, 15.0) }) };
+    for (int i = 0; i < 3; ++i)
+    {
+        text.parent = 1 + i;
+        textNodes.push_back(text);
+    }
+    const PDFRasterClips textClips(textNodes, QTransform(), PAGE);
+    QCOMPARE(textClips.getRectangle(1), std::optional<QRectF>(QRectF(2.0, 3.0, 8.0, 12.0)));
+    QCOMPARE(textClips.getFullPixels(1, QPointF()), QRect(2, 3, 8, 12));
+    for (const int clip : { 2, 3, 4 })
+    {
+        QVERIFY(!textClips.getRectangle(clip));
+        QVERIFY(textClips.getFullPixels(clip, QPointF()).isEmpty());
     }
 }
 
@@ -2157,6 +2196,55 @@ void RasterClipTest::canceledCoverage()
     draw(3, &control);
     QVERIFY(workspace.takeCanceled());
     QCOMPARE(draw(1, nullptr), render(clips, 1));
+}
+
+void RasterClipTest::largeOutlineInRectangle()
+{
+    // An outline with too many crossings is cut, when it is drawn
+    std::mt19937 generator(31);
+    const auto createScribble = [&generator](const QRectF& area)
+    {
+        Polygon polygon;
+        for (int i = 0; i < 420; ++i)
+        {
+            polygon.emplace_back(area.left() + area.width() * (generator() % 1025) / 1024.0, area.top() + area.height() * (generator() % 1025) / 1024.0);
+        }
+        return polygon;
+    };
+
+    // It has no common area with the rectangle, although both are in the same pixels
+    Polygon scribble = createScribble(QRectF(1.0, 5.0, 9.0, 10.0));
+    scribble.emplace_back(10.3, 10.0);
+    PDFRasterShape shape = PDFRasterShape::createFill(*createGeometry({ scribble }), QTransform(), PAGE, false);
+    QVERIFY(!shape.isNormalized());
+    QCOMPARE(shape.getBounds().right(), 10);
+    const PDFRasterClips clips({ PDFRasterClipNode(), createNode(0, { createRectangle(10.6, 2.0, 15.0, 18.0) }) }, QTransform(), PAGE);
+    QVERIFY(clips.intersect(&shape, 1));
+    QVERIFY(shape.isEmpty());
+
+    // Bands over more cells, cut inside of a cell in the middle of a pixel: the side of the cut is closed there. The scribble is beside them. The first outline has no index of its
+    // cells, the second one, that of a clip, has it.
+    const QRect page(0, 0, 300, 128);
+    std::vector<Polygon> bands;
+    for (int i = 0; i < 12; ++i)
+    {
+        bands.push_back(createRectangle(5.0, 10.0 * i + 2.0, 290.0, 10.0 * i + 7.0));
+        bands.push_back({ QPointF(20.0, 10.0 * i + 1.0), QPointF(280.0, 10.0 * i + 8.0), QPointF(20.0, 10.0 * i + 8.0) });
+    }
+    std::vector<Polygon> polygons = bands;
+    polygons.push_back(createScribble(QRectF(150.0, 20.0, 100.0, 60.0)));
+    const QRect area(0, 0, 140, 110);
+    for (const QRectF& box : { QRectF(30.25, 14.5, 30.25, 84.75), QRectF(-20.0, -5.0, 80.5, 104.75), QRectF(3.0, 1.5, 130.5, 62.25) })
+    {
+        const Polygon rectangle = createRectangle(box.left(), box.top(), box.right(), box.bottom());
+        const std::vector<double> expected = Helper::getExactCoverage({ Helper::Area{ bands, Qt::WindingFill }, Helper::Area{ { rectangle }, Qt::WindingFill } }, area);
+        shape = PDFRasterShape::createFill(*createGeometry(polygons), QTransform(), page, false);
+        QVERIFY(!shape.isNormalized());
+        const PDFRasterClips rectangleClips({ PDFRasterClipNode(), createNode(0, { rectangle }), createNode(1, polygons) }, QTransform(), page);
+        QVERIFY(rectangleClips.intersect(&shape, 1));
+        QVERIFY(getDifference(render(shape, area), expected) < MANY_EDGES_ROUNDING);
+        QVERIFY(getDifference(render(rectangleClips, 2, area), expected) < MANY_EDGES_ROUNDING);
+    }
 }
 
 QTEST_GUILESS_MAIN(RasterClipTest)
