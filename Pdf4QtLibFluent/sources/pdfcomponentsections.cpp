@@ -436,7 +436,11 @@ void PDFPathSegment::setCurrent(bool isCurrent)
 
 #if QT_CONFIG(accessibility)
     // The role changes between a text and a link
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
     QAccessibleEvent roleEvent(this, QAccessible::RoleChanged);
+#else
+    QAccessibleEvent roleEvent(this, QAccessible::ObjectAttributeChanged);
+#endif
     QAccessible::updateAccessibility(&roleEvent);
 #endif
 
