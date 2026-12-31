@@ -78,6 +78,10 @@ public:
     /// Returns true, if it is a geometry of a radial shading, which paints something
     bool isRadial() const { return m_type == Type::Radial; }
 
+    /// Returns true, if the circles of a radial shading touch each other in one point, up to a tolerance. The circles behind an extended end, which are
+    /// larger than any page then, paint nothing.
+    bool isTangent() const { return m_isTangent; }
+
     /// Returns true, if the parameter is a parameter of a painted point
     static constexpr bool isPainted(PDFReal parameter) { return parameter >= 0.0; }
 
