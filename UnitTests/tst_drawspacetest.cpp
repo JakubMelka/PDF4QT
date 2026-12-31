@@ -57,6 +57,7 @@ private slots:
     void compilerBoundsPendingResults();
     void prefetchFollowsScrollDirection();
     void prefetchProtectsVisiblePages();
+    void visiblePagesShareLimitedCache();
     void cacheCountsDistinctImageBuffers();
     void compilerStoppedDuringCompilation();
     void activityDiesBeforeItsHolders();
@@ -557,6 +558,98 @@ void DrawSpaceTest::prefetchProtectsVisiblePages()
     const bool firstCached = compiler->getCompiledPage(4, CompileMode::None);
     const bool secondCached = compiler->getCompiledPage(5, CompileMode::None);
     QVERIFY(firstCached != secondCached);
+}
+
+void DrawSpaceTest::visiblePagesShareLimitedCache()
+{
+    // Each page fits on its own. A full insertion which evicts the other
+    // visible page would trigger a repaint and recompile it indefinitely.
+    pdf::PDFDocumentBuilder builder;
+    for (int i = 0; i < 7; ++i)
+    {
+        const auto page = builder.appendPage(QRectF(0, 0, 595, 842));
+        pdf::PDFPageContentStreamBuilder content(&builder);
+        QPainter* painter = content.begin(page);
+        painter->fillRect(QRectF(20, 30, 40, 50), Qt::blue);
+        content.end(painter);
+    }
+    DrawSpaceFixture fixture(builder.build(), pdf::PageLayout::TwoPagesLeft, QSize(800, 600));
+    fixture.performOperation(pdf::PDFDrawWidgetProxy::ZoomFit);
+    auto* compiler = fixture.widget.getDrawWidgetProxy()->getCompiler();
+    using Mode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+    const int timeout = 10000 * DrawSpaceFixture::getTimeoutFactor();
+    compiler->setActivePages({ 0, 1 });
+    compiler->getCompiledPage(0, Mode::Viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(0, Mode::None), timeout);
+    const auto* first = compiler->getCompiledPage(0, Mode::None);
+    QVERIFY(first->isValid());
+    const auto cost = first->getMemoryConsumptionEstimate();
+    compiler->setCacheLimit(cost);
+    compiler->getCompiledPage(1, Mode::Viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getPreview(1) || compiler->getCompiledPage(1, Mode::None), timeout);
+    QVERIFY(compiler->getCompiledPage(0, Mode::None));
+    QVERIFY(compiler->getPreview(1) && compiler->getPreview(1)->isValid());
+
+    // Repainting the spread must leave the paint-only result out of editing
+    // and full-page consumers. Increasing the budget wakes the deferred page.
+    for (int i = 0; i < 8; ++i)
+    {
+        QVERIFY(!compiler->getCompiledPage(1, Mode::Viewport));
+        compiler->setActivePages({ 0, 1 });
+    }
+    compiler->setCacheLimit(2 * cost);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(1, Mode::None), timeout);
+    QVERIFY(!compiler->getPreview(1));
+    QVERIFY(compiler->getCompiledPage(0, Mode::None));
+
+    // Page 0 is most recently used. After shrinking the cache, page 1
+    // gets its turn when page 0 leaves the viewport but remains nearby.
+    compiler->setCacheLimit(cost);
+    QVERIFY(!compiler->getCompiledPage(1, Mode::Viewport));
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getPreview(1), timeout);
+    compiler->setActivePages({ 0, 1 }, { 1 });
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(1, Mode::None), timeout);
+    QVERIFY(!compiler->getPreview(1));
+
+    // A persistent request can promote a deferred page even at the old limit.
+    compiler->setActivePages({ 0, 1 });
+    compiler->getCompiledPage(0, Mode::Viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getPreview(0), timeout);
+    compiler->getCompiledPage(0, Mode::Persistent);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(0, Mode::None), timeout);
+    QVERIFY(!compiler->getPreview(0));
+
+    // Make every page too large for the full cache. There are six shared
+    // paint slots. A seventh page reports the shortage once, then waits.
+    compiler->reset();
+    compiler->setCacheLimit(cost - 1);
+    const std::vector<pdf::PDFInteger> allPages = { 0, 1, 2, 3, 4, 5, 6 };
+    compiler->setActivePages(allPages);
+    std::vector<pdf::PDFInteger> errors;
+    QObject context;
+    QObject::connect(compiler, &pdf::PDFAsynchronousPageCompiler::renderingError, &context,
+                     [&](pdf::PDFInteger pageIndex, const QList<pdf::PDFRenderError>&) { errors.push_back(pageIndex); });
+    for (int i = 0; i < 6; ++i)
+    {
+        compiler->getCompiledPage(i, Mode::Viewport);
+        QTRY_VERIFY_WITH_TIMEOUT(compiler->getPreview(i), timeout);
+        QVERIFY(!compiler->getCompiledPage(i, Mode::None));
+    }
+    compiler->getCompiledPage(6, Mode::Viewport);
+    QTRY_COMPARE_WITH_TIMEOUT(errors.size(), size_t(1), timeout);
+    QCOMPARE(errors.front(), pdf::PDFInteger(6));
+    QVERIFY(!compiler->getPreview(6));
+    QVERIFY(!compiler->getCompiledPage(6, Mode::Viewport));
+
+    // Free the offscreen slots and restore just enough capacity for page 6.
+    compiler->setActivePages(allPages, { 6 });
+    for (int i = 0; i < 6; ++i)
+    {
+        QVERIFY(!compiler->getPreview(i));
+    }
+    compiler->setCacheLimit(cost);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(6, Mode::None), timeout);
+    QCOMPARE(errors.size(), size_t(1));
 }
 
 void DrawSpaceTest::cacheCountsDistinctImageBuffers()

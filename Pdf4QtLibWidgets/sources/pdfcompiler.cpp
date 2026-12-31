@@ -27,6 +27,7 @@
 #include "pdfthreadannotations.h"
 #include "pdftextlayoutgenerator.h"
 #include "pdfdrawspacecontroller.h"
+#include "pdfdrawwidget.h"
 
 #include <QCache>
 #include <QPointer>
@@ -136,7 +137,7 @@ void PDFAsynchronousPageCompilerWorkerThread::run()
                 {
                     // Charge at most 4 MiB to each of six temporary slots.
                     // A larger page is refined immediately without retaining it.
-                    if (task.precompiledPage.isValid() && task.precompiledPage.getMemoryConsumptionEstimate() <= 4 * 1024 * 1024)
+                    if (task.precompiledPage.isValid() && task.precompiledPage.getMemoryConsumptionEstimate() <= PDFAsynchronousPageCompiler::MAX_PREVIEW_BYTES)
                     {
                         auto page = std::make_shared<PDFPrecompiledPage>(std::move(task.precompiledPage));
                         QMutexLocker lock(m_mutex);
@@ -145,9 +146,7 @@ void PDFAsynchronousPageCompilerWorkerThread::run()
                         {
                             return;
                         }
-                        const auto& pending = m_compiler->m_tasks;
-                        const auto count = std::count_if(pending.begin(), pending.end(), [](const auto& entry) { return bool(entry.second.preview); });
-                        if (count < 6 && it->second.isCancellable)
+                        if (it->second.isCancellable && m_compiler->hasPreviewSlot())
                         {
                             it->second.preview = std::move(page);
                             it->second.previewChanged = true;
@@ -221,6 +220,11 @@ void PDFAsynchronousPageCompiler::start()
         case State::Inactive:
         {
             Q_ASSERT(!m_thread);
+            // A reset can restart compilation without another layout signal.
+            if (m_proxy->getWidget())
+            {
+                m_visiblePages = m_proxy->getWidget()->getDrawWidget()->getCurrentPages();
+            }
             m_state = State::Active;
             m_thread = new PDFAsynchronousPageCompilerWorkerThread(this);
             connect(m_thread, &PDFAsynchronousPageCompilerWorkerThread::pageCompiled, this, &PDFAsynchronousPageCompiler::onPageCompiled, Qt::QueuedConnection);
@@ -305,7 +309,13 @@ std::shared_ptr<const PDFPrecompiledPage> PDFAsynchronousPageCompiler::getPrevie
 
 void PDFAsynchronousPageCompiler::setCacheLimit(qsizetype limit)
 {
+    const bool increased = limit > m_cache->maxCost();
     m_cache->setMaxCost(limit);
+    if (increased)
+    {
+        QMutexLocker locker(&m_mutex);
+        resumeDeferredPages();
+    }
 }
 
 const PDFPrecompiledPage* PDFAsynchronousPageCompiler::getCompiledPage(PDFInteger pageIndex, CompileMode mode)
@@ -335,6 +345,8 @@ const PDFPrecompiledPage* PDFAsynchronousPageCompiler::getCompiledPage(PDFIntege
             // it is requested also by a consumer, which is independent on the viewport.
             // Such task must not be canceled by scrolling anymore.
             it->second.isCancellable = false;
+            it->second.deferredCost = 0;
+            m_waitCondition.wakeOne();
         }
     }
 
@@ -403,7 +415,7 @@ std::vector<PDFAsynchronousPageCompiler::CompileTask> PDFAsynchronousPageCompile
     for (const auto& item : m_tasks)
     {
         const CompileTask& candidate = item.second;
-        if (candidate.finished || candidate.isCanceled())
+        if (candidate.finished || candidate.deferredCost || candidate.isCanceled())
         {
             continue;
         }
@@ -446,6 +458,7 @@ void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& 
     Q_ASSERT(std::includes(activePages.cbegin(), activePages.cend(), visiblePages.cbegin(), visiblePages.cend()));
 
     QMutexLocker locker(&m_mutex);
+    const bool visibleChanged = m_visiblePages != visiblePages;
     m_visiblePages = visiblePages;
 
     // Cancel and erase all tasks of pages, which are not active anymore. Already
@@ -455,8 +468,10 @@ void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& 
     {
         const CompileTask& task = it->second;
 
-        if (!task.isCancellable ||
-            std::binary_search(activePages.cbegin(), activePages.cend(), task.pageIndex))
+        // A deferred result is only for painting. Free its slot as soon as
+        // it leaves the viewport, even if it remains within prefetch range.
+        const auto& keep = task.deferredCost ? visiblePages : activePages;
+        if (!task.isCancellable || std::binary_search(keep.cbegin(), keep.cend(), task.pageIndex))
         {
             ++it;
             continue;
@@ -464,6 +479,10 @@ void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& 
 
         task.cancel();
         it = m_tasks.erase(it);
+    }
+    if (visibleChanged)
+    {
+        resumeDeferredPages();
     }
 }
 
@@ -496,25 +515,45 @@ void PDFAsynchronousPageCompiler::smartClearCache(const int milisecondsLimit, co
     }
 }
 
-bool PDFAsynchronousPageCompiler::canCachePage(const CompileTask& task)
+bool PDFAsynchronousPageCompiler::hasPreviewSlot() const
 {
-    if (!task.isCancellable || m_visiblePages.empty() ||
-        std::binary_search(m_visiblePages.begin(), m_visiblePages.end(), task.pageIndex))
-    {
-        return true;
-    }
+    return std::count_if(m_tasks.begin(), m_tasks.end(), [](const auto& entry) { return bool(entry.second.preview); }) < 6;
+}
 
-    // Reading the visible entries moves them to the front of the LRU list.
-    // Only admit a prefetched result if those entries will all fit beside it.
+qint64 PDFAsynchronousPageCompiler::remainingCacheCost() const
+{
     qint64 remaining = m_cache->maxCost();
-    for (PDFInteger index : m_visiblePages)
+    for (auto it = m_visiblePages.begin(); it != m_visiblePages.end(); ++it)
     {
-        if (const auto* page = m_cache->object(index))
+        // A custom layout can place the same page more than once.
+        if (it == m_visiblePages.begin() || *it != *std::prev(it))
         {
-            remaining -= page->getMemoryConsumptionEstimate();
+            if (const auto* page = m_cache->object(*it))
+            {
+                remaining -= page->getMemoryConsumptionEstimate();
+            }
         }
     }
-    return task.precompiledPage.getMemoryConsumptionEstimate() <= remaining;
+    return remaining;
+}
+
+void PDFAsynchronousPageCompiler::resumeDeferredPages()
+{
+    if (std::none_of(m_tasks.begin(), m_tasks.end(), [](const auto& entry) { return entry.second.deferredCost != 0; }))
+    {
+        return;
+    }
+    qint64 remaining = remainingCacheCost();
+    for (auto& entry : m_tasks)
+    {
+        CompileTask& task = entry.second;
+        if (task.deferredCost && task.deferredCost <= remaining)
+        {
+            remaining -= task.deferredCost;
+            task.deferredCost = 0;
+            m_waitCondition.wakeOne();
+        }
+    }
 }
 
 static PDFRenderError compilationError(const std::exception_ptr& failure)
@@ -559,7 +598,38 @@ void PDFAsynchronousPageCompiler::onPageCompiled()
                 {
                     errors[it->first] = compilationError(task.failure);
                 }
-                else if (m_state == State::Active && canCachePage(task))
+                else if (m_state == State::Active && task.isCancellable &&
+                         task.precompiledPage.getMemoryConsumptionEstimate() > remainingCacheCost())
+                {
+                    // A speculative page can simply be discarded. A visible
+                    // page must not evict a neighbor and trigger an endless
+                    // repaint/compile cycle when the spread exceeds the cache.
+                    if (std::binary_search(m_visiblePages.begin(), m_visiblePages.end(), task.pageIndex))
+                    {
+                        task.deferredCost = task.precompiledPage.getMemoryConsumptionEstimate();
+                        if (!task.preview && task.deferredCost <= MAX_PREVIEW_BYTES && hasPreviewSlot())
+                        {
+                            task.preview = std::make_shared<PDFPrecompiledPage>(std::move(task.precompiledPage));
+                            task.previewChanged = true;
+                        }
+                        task.precompiledPage = PDFPrecompiledPage();
+                        task.finished = false;
+                        if (task.previewChanged)
+                        {
+                            task.previewChanged = false;
+                            compiledPages.push_back(it->first);
+                        }
+                        if (!task.preview)
+                        {
+                            const QString message = PDFTranslationContext::tr("Visible pages exceed the compiled page cache (%1 kB). Increase the cache size or zoom in.")
+                                                        .arg(m_cache->maxCost() / 1024);
+                            errors[it->first] = PDFRenderError(RenderErrorType::Error, message);
+                        }
+                        ++it;
+                        continue;
+                    }
+                }
+                else if (m_state == State::Active)
                 {
                     // If we are in active state, try to store precompiled page
                     PDFPrecompiledPage* page = new PDFPrecompiledPage(std::move(task.precompiledPage));

@@ -200,6 +200,10 @@ private:
         std::shared_ptr<const PDFPrecompiledPage> preview;
         bool previewChanged = false;
 
+        /// Nonzero while a completed visible page cannot fit next to its
+        /// neighbors. Repainting must not schedule it again at the same cost.
+        qint64 deferredCost = 0;
+
         /// Can this task be canceled, when the page leaves the viewport? Tasks
         /// created for consumers independent on the viewport (thumbnails) can't.
         bool isCancellable = true;
@@ -215,8 +219,14 @@ private:
     /// function, tasks in the batch are returned as copies.
     std::vector<CompileTask> pickTasksForCompilation();
 
-    /// A speculative result must not evict the pages being displayed.
-    bool canCachePage(const CompileTask& task);
+    /// Keep the visible entries at the front of the LRU and return the
+    /// capacity available without evicting any of them. GUI thread only.
+    qint64 remainingCacheCost() const;
+    void resumeDeferredPages();
+
+    /// Both reduced JPEG previews and paint-only fallbacks share these slots.
+    static constexpr qint64 MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
+    bool hasPreviewSlot() const;
 
     /// Bound both concurrent decodes and completed pages waiting outside the
     /// cache for the GUI thread. A single photo can occupy many megabytes.
