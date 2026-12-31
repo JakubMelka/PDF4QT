@@ -1778,8 +1778,8 @@ void AppSettingsTest::reviewBlockRowPadding()
     // RC5-S: the paddings of a block row are kept, when the divider is shown or
     // hidden (updateRows, the filter); the divider is above the padding
     pdf::PDFAppSettingGroup group(QStringLiteral("Test"), QStringLiteral("Test"), QString());
-    pdf::PDFAppSettingRow* first = new pdf::PDFAppSettingRow(QStringLiteral("First"), QString(), QStringLiteral("first"));
-    pdf::PDFAppSettingRow* block = new pdf::PDFAppSettingRow(QStringLiteral("Block"), QString(), QStringLiteral("block"));
+    pdf::PDFAppSettingRow* first = new pdf::PDFAppSettingRow(QStringLiteral("First"), QString(), QStringLiteral("first"), &group);
+    pdf::PDFAppSettingRow* block = new pdf::PDFAppSettingRow(QStringLiteral("Block"), QString(), QStringLiteral("block"), &group);
     block->setBlockWidget(new QWidget(), QMargins(10, 12, 8, 14));
     QCOMPARE(block->getPadding(), QMargins(10, 12, 8, 14));
     QCOMPARE(block->layout()->contentsMargins(), QMargins(10, 12, 8, 14));

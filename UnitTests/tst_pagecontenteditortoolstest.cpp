@@ -36,6 +36,8 @@
 #include <QPointer>
 #include <QScopeGuard>
 
+#include <memory>
+
 class PageContentEditorToolsTest : public QObject
 {
     Q_OBJECT
@@ -699,12 +701,12 @@ void PageContentEditorToolsTest::toolSurvivesItsProxy()
     // deactivated by its owner afterwards): no use of the dead proxy
     pdf::PDFDocument document = createSinglePageDocument();
     pdf::PDFCMSManager cms(nullptr);
-    pdf::PDFWidget* widget = new pdf::PDFWidget(&cms, pdf::RendererEngine::QPainter, nullptr);
+    auto widget = std::make_unique<pdf::PDFWidget>(&cms, pdf::RendererEngine::QPainter, nullptr);
     pdf::PDFPageContentScene scene(nullptr);
     pdf::PDFCreatePCElementDotTool tool(widget->getDrawWidgetProxy(), &scene, nullptr);
     tool.setActive(true);
     QVERIFY(tool.isActive());
-    delete widget;
+    widget.reset();
 
     tool.setActive(false);
     QVERIFY(!tool.isActive());
@@ -717,14 +719,14 @@ void PageContentEditorToolsTest::toolForgetsItsProxy()
     // again - it has no view to work on
     pdf::PDFDocument document = createSinglePageDocument();
     pdf::PDFCMSManager cms(nullptr);
-    pdf::PDFWidget* widget = new pdf::PDFWidget(&cms, pdf::RendererEngine::QPainter, nullptr);
+    auto widget = std::make_unique<pdf::PDFWidget>(&cms, pdf::RendererEngine::QPainter, nullptr);
     pdf::PDFPageContentScene scene(nullptr);
     ProxyProbeRectangleTool tool(widget->getDrawWidgetProxy(), &scene, false, nullptr);
     QCOMPARE(tool.proxy(), widget->getDrawWidgetProxy());
     tool.setActive(true);
     QVERIFY(tool.isActive());
 
-    delete widget;
+    widget.reset();
     QVERIFY(!tool.proxy());
 
     tool.setActive(false);

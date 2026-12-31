@@ -2443,12 +2443,12 @@ void AppPagesLifetimeTest::detectorSelfTest()
     PagesMessageCollector::takeMessages();
     const PagesObjectSet before = PagesObjectTracker::getLiveObjects();
 
-    QWidget* window = new QWidget();
+    auto window = std::make_unique<QWidget>();
     window->setObjectName(QStringLiteral("leakedWindow"));
     window->show();
-    QObject* object = new QObject();
+    auto object = std::make_unique<QObject>();
     object->setObjectName(QStringLiteral("leakedObject"));
-    PagesObjectWithoutMetaObject* objectWithoutMetaObject = new PagesObjectWithoutMetaObject();
+    auto objectWithoutMetaObject = std::make_unique<PagesObjectWithoutMetaObject>();
     QObject* receiver = new QObject();
     QTimer::singleShot(60000, receiver, []() {});
     delete receiver;
@@ -2473,9 +2473,9 @@ void AppPagesLifetimeTest::detectorSelfTest()
     QTimer::singleShot(60000, qApp, []() {});
     QVERIFY(PagesObjectTracker::describeNewObjects(before, m_server, 10).contains(QStringLiteral("a pending single shot timer, whose timeout is connected")));
 
-    delete window;
-    delete object;
-    delete objectWithoutMetaObject;
+    window.reset();
+    object.reset();
+    objectWithoutMetaObject.reset();
     PagesLifetimeHelper::settle();
     QVERIFY(PagesLifetimeHelper::describeVisibleTopLevels(nullptr).isEmpty());
 

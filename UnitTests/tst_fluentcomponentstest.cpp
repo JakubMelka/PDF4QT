@@ -80,6 +80,7 @@
 #include <QPixmapCache>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QMimeData>
@@ -21950,6 +21951,7 @@ void FluentComponentsTest::deferredDeletionForeignConnections()
     // delegate), is made by PDFDeferredDeletion::connect: its handle is kept at the receiver
     // and retire of the receiver (or of an ancestor) cuts it (arch/conventions.md, Lifetime)
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     pdf::PDFAnchorGrid* anchorGrid = new pdf::PDFAnchorGrid(window);
     pdf::PDFCalendarWidget* calendar = new pdf::PDFCalendarWidget(window);
     pdf::PDFStrengthMeter* meter = new pdf::PDFStrengthMeter(window);
@@ -22006,6 +22008,7 @@ void FluentComponentsTest::deferredDeletionTextPaletteBinder()
     pdf::PDFThemeManager* themeManager = pdf::PDFThemeManager::getInstance();
     themeManager->setScheme(pdf::PDFThemeColors::Scheme::Light);
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     QLineEdit* edit = new QLineEdit(window);
     pdf::PDFThemeWidgetHelper::bindTextPalette(edit);
     const QColor lightText = edit->palette().color(QPalette::Active, QPalette::Text);
@@ -22030,6 +22033,7 @@ void FluentComponentsTest::deferredDeletionToolTip()
     // (or of an ancestor) hides it at once, a retired widget shows none, a tooltip of
     // another widget stays, a widget deleted while its tooltip is shown hides it
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(300, 100);
     QWidget* first = new QWidget(window);
     QWidget* second = new QWidget(window);
@@ -22073,6 +22077,7 @@ void FluentComponentsTest::deferredDeletionToolTipFilterBehindGate()
     // through PDFDeferredDeletion, so the gate stays in front of it: an event of a retired
     // widget is dropped before the tooltip sees it, an event of a living widget is not
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(300, 100);
     QWidget* retired = new QWidget(window);
     retired->setGeometry(0, 0, 100, 100);
@@ -22094,7 +22099,6 @@ void FluentComponentsTest::deferredDeletionToolTipFilterBehindGate()
     QVERIFY(!pdf::PDFToolTip::isVisible());
 
     settleRetired();
-    delete window.data();
 }
 
 void FluentComponentsTest::deferredDeletionColorPicker()
@@ -22104,6 +22108,7 @@ void FluentComponentsTest::deferredDeletionColorPicker()
     // it picks no more; the picking ended by the dialog leaves no token behind
     ColorPickerReaderGuard reader(&ColorPickerReaderGuard::gradient);
     QPointer<pdf::PDFColorPickerDialog> dialog = new pdf::PDFColorPickerDialog(QColor(1, 2, 3));
+    const auto dialogGuard = qScopeGuard([dialog]() { delete dialog.data(); });
     dialog->show();
     QVERIFY(QTest::qWaitForWindowExposed(dialog.data()));
 
@@ -22132,13 +22137,15 @@ void FluentComponentsTest::deferredDeletionDelegateFilters()
     // A delegate, whose parent is not its view, filters the events of the view and of its
     // viewport; retired, it filters nothing more (the view lives on), then it is deleted
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(300, 200);
     QStandardItemModel* model = new QStandardItemModel(window);
     model->appendRow(new QStandardItem(QStringLiteral("Item")));
     pdf::PDFListView* view = new pdf::PDFListView(window);
     view->setGeometry(0, 0, 300, 200);
     view->setModel(model);
-    QObject* owner = new QObject();
+    QPointer<QObject> owner = new QObject();
+    const auto ownerGuard = qScopeGuard([owner]() { delete owner.data(); });
     QPointer<DeferredDeletionCountingDelegate> delegate = new DeferredDeletionCountingDelegate(owner);
     view->setItemDelegate(delegate);
     window->show();
@@ -22162,7 +22169,6 @@ void FluentComponentsTest::deferredDeletionDelegateFilters()
     settleRetired();
     QVERIFY(!delegate);
     view->grab();
-    delete window.data();
 }
 
 void FluentComponentsTest::deferredDeletionDelegateMenu()
@@ -22172,11 +22178,13 @@ void FluentComponentsTest::deferredDeletionDelegateMenu()
     QStandardItemModel model;
     DelegateSamples::fonts(&model);
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(300, 200);
     pdf::PDFListView* view = new pdf::PDFListView(window);
     view->setGeometry(0, 0, 300, 200);
     view->setModel(&model);
     QPointer<pdf::PDFFontDelegate> delegate = new pdf::PDFFontDelegate();
+    const auto delegateGuard = qScopeGuard([delegate]() { delete delegate.data(); });
     view->setItemDelegate(delegate);
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window.data()));
@@ -22197,7 +22205,6 @@ void FluentComponentsTest::deferredDeletionDelegateMenu()
     settleRetired();
     QVERIFY(!delegate);
     QVERIFY(!menu);
-    delete window.data();
 }
 
 void FluentComponentsTest::deferredDeletionMessageBox()
@@ -22206,6 +22213,7 @@ void FluentComponentsTest::deferredDeletionMessageBox()
     // retired with the box (step 1, before any listener); an own head replaced by another
     // one is retired at once and deleted later
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(640, 480);
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window.data()));
@@ -22238,7 +22246,6 @@ void FluentComponentsTest::deferredDeletionMessageBox()
     settleRetired();
     QVERIFY(!box);
     QVERIFY(!scrim);
-    delete window.data();
 }
 
 void FluentComponentsTest::deferredDeletionReplacedParts()
@@ -22248,6 +22255,7 @@ void FluentComponentsTest::deferredDeletionReplacedParts()
     // they are hidden at once and retired from the event loop (retireLater - the rest of
     // the signal still reaches its later receivers), then they are inert and deleted later
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     pdf::PDFDocumentTabBar* tabBar = new pdf::PDFDocumentTabBar(window);
     tabBar->addTab(QStringLiteral("Home"));
     tabBar->addTab(QStringLiteral("Document"));
@@ -22311,7 +22319,6 @@ void FluentComponentsTest::deferredDeletionReplacedParts()
     {
         QVERIFY(!tag);
     }
-    delete window.data();
 }
 
 void FluentComponentsTest::deferredDeletionMoreButtonMenu()
@@ -22319,9 +22326,11 @@ void FluentComponentsTest::deferredDeletionMoreButtonMenu()
     // The menu of a more button belongs to the application (here a window of its own): the
     // button stays down while the menu is shown; a retired button gets nothing of the menu
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(200, 100);
     pdf::PDFMoreButton* button = new pdf::PDFMoreButton(window);
-    QMenu* menu = new QMenu();
+    QPointer<QMenu> menu = new QMenu();
+    const auto menuGuard = qScopeGuard([menu]() { delete menu.data(); });
     menu->addAction(QStringLiteral("Action"));
     button->setMenu(menu);
     window->show();
@@ -22347,7 +22356,7 @@ void FluentComponentsTest::deferredDeletionMoreButtonMenu()
     QVERIFY(button->isDown());
     settleRetired();
     QVERIFY(!window);
-    delete menu;
+    delete menu.data();
 }
 
 void FluentComponentsTest::deferredDeletionEndOfWatchedParts()
@@ -22361,6 +22370,7 @@ void FluentComponentsTest::deferredDeletionEndOfWatchedParts()
     // menu of the months releases it as well; a retired menu of a more button releases the
     // button at once
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(480, 480);
     QPushButton* anchor = new QPushButton(QStringLiteral("Color"), window);
     anchor->setGeometry(10, 10, 100, 30);
@@ -22453,6 +22463,7 @@ void FluentComponentsTest::deferredDeletionEndOfWatchedParts()
     moreButton->move(300, 10);
     moreButton->show();
     QPointer<QMenu> moreMenu = new QMenu();
+    const auto moreMenuGuard = qScopeGuard([moreMenu]() { delete moreMenu.data(); });
     moreMenu->addAction(QStringLiteral("Action"));
     moreButton->setMenu(moreMenu);
     QVERIFY(moreButton->showMenu());
@@ -22475,9 +22486,11 @@ void FluentComponentsTest::deferredDeletionMoreButtonRetiredMenu()
     // never shown: the gate would drop its events and its end (aboutToBeDeleted) has come already, so nothing would
     // release the button. Both ways of showing refuse it; the button stays up and connects nothing to the menu.
     QPointer<QWidget> window = new QWidget();
+    const auto windowGuard = qScopeGuard([window]() { delete window.data(); });
     window->resize(200, 100);
     pdf::PDFMoreButton* button = new pdf::PDFMoreButton(window);
     QPointer<QMenu> menu = new QMenu();
+    const auto menuGuard = qScopeGuard([menu]() { delete menu.data(); });
     menu->addAction(QStringLiteral("Action"));
     button->setMenu(menu);
     window->show();
