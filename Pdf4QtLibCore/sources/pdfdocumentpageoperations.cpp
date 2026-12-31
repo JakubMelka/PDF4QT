@@ -228,6 +228,9 @@ private:
     void sweep(const References& reachableBefore);
     PDFObject stripReferences(const PDFObject& object, int depth, bool* isChanged) const;
 
+    /// Consume the builder and renumber the reachable objects of a new split part.
+    PDFDocument createPart();
+
     const PDFDocument* m_document;
     const PDFDocumentPageOperations::PageIndex* m_index = nullptr;  ///< Shared index of a part (keepPages), nullptr = removePages
     const PDFOperationControl* m_control;
@@ -1524,6 +1527,35 @@ void PDFDocumentPageRemoval::sweep(const References& reachableBefore)
     }
 }
 
+PDFDocument PDFDocumentPageRemoval::createPart()
+{
+    PDFObjectStorage storage = std::move(m_builder).takeStorage();
+    const References reachable = collectReachable(&storage, false, nullptr);
+
+    // The finisher rewrites the whole part. Give it a dense table now, so that
+    // its passes over the table don't visit an empty slot for every omitted page.
+    // Map the entire reference (including generation) even when it resolves to
+    // null. Otherwise an old dangling reference could name a new live object.
+    std::map<PDFObjectReference, PDFObjectReference> replacements;
+    PDFInteger nextNumber = 1;
+    for (const PDFObjectReference& reference : reachable)
+    {
+        replacements.emplace(reference, PDFObjectReference(nextNumber++, 0));
+    }
+
+    PDFObjectStorage::PDFObjects objects(1);
+    objects.reserve(reachable.size() + 1);
+    for (const PDFObjectReference& reference : reachable)
+    {
+        objects.emplace_back(0, PDFObjectUtils::replaceReferences(storage.getObject(reference), replacements));
+    }
+
+    storage.setObjects(std::move(objects));
+    storage.setTrailerDictionary(PDFObjectUtils::replaceReferences(storage.getTrailerDictionary(), replacements));
+    PDFDocumentBuilder part(storage, m_document->getInfo()->version);
+    return PDFDocumentPageOperationsHelper::createDocument(part, m_document);
+}
+
 PDFDocument PDFDocumentPageRemoval::run(PDFDocumentPageOperations::RemovalStatistics* statistics)
 {
     collectPages();
@@ -1601,7 +1633,7 @@ PDFDocument PDFDocumentPageRemoval::run(PDFDocumentPageOperations::RemovalStatis
         return PDFDocument();
     }
 
-    PDFDocument result = PDFDocumentPageOperationsHelper::createDocument(m_builder, m_document);
+    PDFDocument result = m_index ? createPart() : PDFDocumentPageOperationsHelper::createDocument(m_builder, m_document);
 
     // A result without a signature is written whole: the dead containers of the file structure,
     // which hold the objects of the removed pages compressed, go with it (a signed result is
@@ -1610,25 +1642,6 @@ PDFDocument PDFDocumentPageRemoval::run(PDFDocumentPageOperations::RemovalStatis
     if (!m_index && PDFForm::getSignatureCount(&result) == 0)
     {
         result = PDFDocumentTool::createWholeFileDocument(PDFObjectStorage(result.getStorage()), m_document);
-    }
-    else if (m_index)
-    {
-        // A part keeps only the objects of its own pages and trees: the other entries are empty
-        // (one walk over the part, an empty table of the size of the document), so the finishing
-        // never visits the objects of the other parts (R2)
-        PDFObjectStorage storage = result.getStorage();
-        const References reachable = collectReachable(&storage, false, nullptr);
-        const PDFObjectStorage::PDFObjects& objects = storage.getObjects();
-        PDFObjectStorage::PDFObjects partObjects(objects.size());
-        for (const PDFObjectReference& reference : reachable)
-        {
-            if (reference.objectNumber >= 0 && size_t(reference.objectNumber) < objects.size())
-            {
-                partObjects[size_t(reference.objectNumber)] = objects[size_t(reference.objectNumber)];
-            }
-        }
-        storage.setObjects(std::move(partObjects));
-        result = PDFDocument(std::move(storage), result.getInfo()->version, result.getSourceDataHash());
     }
 
     std::vector<std::pair<PDFInteger, PDFInteger>> pageMap;

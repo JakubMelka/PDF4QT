@@ -454,6 +454,9 @@ public:
     /// Returns object storage
     const PDFObjectStorage* getStorage() const { return &m_storage; }
 
+    /// Transfer the unfinished storage from a builder that will no longer be used.
+    PDFObjectStorage takeStorage() && { return std::move(m_storage); }
+
     /// Removes annotation from the page
     void removeAnnotation(PDFObjectReference page, PDFObjectReference annotation);
 
