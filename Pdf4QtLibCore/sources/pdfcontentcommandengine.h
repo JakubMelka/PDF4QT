@@ -2529,6 +2529,17 @@ public:
                 return false;
             }
         }
+        else if (matrix.isAffine() && displacement.isAffine() &&
+                 displacement.m11() == 1.0 && displacement.m12() == 0.0 &&
+                 displacement.m21() == 0.0 && displacement.m22() == 1.0)
+        {
+            // A translation is a vector. Only the linear part of CTM^-1 acts on it.
+            // Including the page origin and subtracting it again can introduce a
+            // spurious displacement on an unchanged axis or lose a real small move.
+            const qreal dx = displacement.dx() * inverted.m11() + displacement.dy() * inverted.m21();
+            const qreal dy = displacement.dx() * inverted.m12() + displacement.dy() * inverted.m22();
+            override.transform *= QTransform::fromTranslate(dx, dy);
+        }
         else
         {
             // Inside of the wrap the matrix is T x CTM. The object moves by D in the space of the
