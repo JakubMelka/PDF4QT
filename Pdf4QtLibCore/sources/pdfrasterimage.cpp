@@ -531,7 +531,7 @@ public:
 
 private:
     /// Measured: preparation of the filters and of the conversion for each drawing. It is most of the time of an image in a small cell of a pattern.
-    static constexpr qint64 DRAWING_WORK = 2000;
+    static constexpr qint64 DRAWING_WORK = 500;
 
     /// The linear functions of the values of a component
     struct Component

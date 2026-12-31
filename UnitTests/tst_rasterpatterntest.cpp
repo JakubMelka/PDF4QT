@@ -907,6 +907,8 @@ void RasterPatternTest::movedImages_data()
     QTest::newRow("with a clip") << QList<QRectF>{ whole } << QSize(5, 4) << false << true;
     QTest::newRow("two halves") << QList<QRectF>{ QRectF(0, 0, 6.4, 11), QRectF(6.4, 0, 6.6, 11) } << QSize(2, 2) << false << false;
     QTest::newRow("thin") << QList<QRectF>{ QRectF(3, 1, 0.6, 9) } << QSize(2, 7) << false << false;
+    // It has the middle of a pixel only at some places, but it is joined with the others at all of them
+    QTest::newRow("narrow between two others") << QList<QRectF>{ QRectF(0, 0, 6, 11), QRectF(6, 0, 0.8, 11), QRectF(6.8, 0, 6.2, 11) } << QSize(2, 3) << false << false;
     QTest::newRow("strips in rows") << rowStrips << QSize(6, 2) << false << false;
     QTest::newRow("strips in columns") << columnStrips << QSize(1, 5) << false << false;
 }
