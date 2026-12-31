@@ -1,9 +1,12 @@
-// readerview.h | Pdf4QtApp/readerview.h | rev 1.7.2
+// readerview.h | Pdf4QtApp/readerview.h | rev 1.9.0
 #ifndef PDF4QT_READERVIEW_H
 #define PDF4QT_READERVIEW_H
 
 #include "pdfdocument.h"
 
+#include <QFutureWatcher>
+#include <QMap>
+#include <QTimer>
 #include <QWidget>
 
 namespace pdf
@@ -36,6 +39,12 @@ public:
     int currentPage() const;
     int pageCount() const;
 
+    bool firstPageOnRightSide() const { return m_firstPageOnRightSide; }
+    void setFirstPageOnRightSide(bool enabled) { m_firstPageOnRightSide = enabled; }
+
+    bool isAutoCropPages() const { return m_autoCropPages; }
+    void setAutoCropPages(bool enabled);
+
     void setSelectText(bool enabled);
     void copySelection();
     void followLink(const PDFAction* action);
@@ -45,6 +54,15 @@ signals:
     void message(const QString& text);
 
 private:
+    void scheduleCrop();
+    void analyzeVisiblePage();
+
+    bool m_firstPageOnRightSide = false;
+    bool m_autoCropPages = false;
+    QTimer m_cropTimer;
+    QFutureWatcher<QRectF> m_cropWatcher;
+    PDFInteger m_pendingCrop = -1;
+    QMap<PDFInteger, QRectF> m_cropBoxes;
     PDFDocumentPointer m_document;
     QString m_fileName;
     PDFCMSManager* m_cms;

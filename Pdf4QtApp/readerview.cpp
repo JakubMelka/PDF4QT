@@ -1,9 +1,10 @@
-// readerview.cpp | Pdf4QtApp/readerview.cpp | rev 1.7.2
+// readerview.cpp | Pdf4QtApp/readerview.cpp | rev 1.9.0
 #include "readerview.h"
 #include "readerfeatures.h"
 
 #include "pdfaction.h"
 #include "pdfcms.h"
+#include "pdfcompiler.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentreader.h"
 #include "pdfdrawspacecontroller.h"
@@ -17,14 +18,100 @@
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPointer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
 namespace pdf
 {
+
+namespace
+{
+
+// Scan inward on opaque white paper. Scanlines include Qt's row padding.
+// An empty result means there is no evidence for changing the page bounds.
+QRect contentBounds(const QImage& paper)
+{
+    if (paper.isNull())
+        return {};
+
+    const auto hasInk = [](QRgb pixel)
+    {
+        constexpr int white = 250;
+        return qRed(pixel) < white || qGreen(pixel) < white || qBlue(pixel) < white;
+    };
+    const auto rowHasInk = [&](int y)
+    {
+        const auto* row = reinterpret_cast<const QRgb*>(paper.constScanLine(y));
+        return std::any_of(row, row + paper.width(), hasInk);
+    };
+
+    int top = 0;
+    int bottom = paper.height() - 1;
+    while (top <= bottom && !rowHasInk(top))
+        ++top;
+    if (top > bottom)
+        return {};
+    while (bottom > top && !rowHasInk(bottom))
+        --bottom;
+
+    const auto columnHasInk = [&](int x)
+    {
+        for (int y = top; y <= bottom; ++y)
+        {
+            if (hasInk(reinterpret_cast<const QRgb*>(paper.constScanLine(y))[x]))
+                return true;
+        }
+        return false;
+    };
+    int left = 0;
+    int right = paper.width() - 1;
+    while (left < right && !columnHasInk(left))
+        ++left;
+    while (right > left && !columnHasInk(right))
+        --right;
+    return QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
+QRectF detectPageBounds(const PDFPrecompiledPage& page, const QRectF& box, const QRectF& annotations)
+{
+    // Analyze the original page without either rotation. The result stays in
+    // PDF coordinates through subsequent changes to rotation, DPI and zoom.
+    const qreal longestSide = qMax(box.width(), box.height());
+    if (!box.isValid() || !std::isfinite(longestSide) || !std::isfinite(box.x()) || !std::isfinite(box.y()))
+        return {};
+
+    constexpr int maxSide = 2048;
+    const qreal scale = qMin(2.0, maxSide / longestSide);
+    QImage paper(qMax(1, qCeil(box.width() * scale)), qMax(1, qCeil(box.height() * scale)), QImage::Format_RGB32);
+    if (paper.isNull())
+        return {};
+
+    paper.fill(Qt::white);
+    const auto transform = PDFRenderer::createMediaBoxToDevicePointMatrix(box, paper.rect(), PageRotation::None);
+    bool invertible = false;
+    const auto inverse = transform.inverted(&invertible);
+    if (!invertible)
+        return {};
+    {
+        QPainter painter(&paper);
+        page.draw(&painter, box, transform, PDFRenderer::getDefaultFeatures(), 1.0);
+    }
+
+    const QRect bounds = contentBounds(paper);
+    if (bounds.isEmpty())
+        return {};
+    const QRectF content = inverse.mapRect(QRectF(bounds)).united(annotations).intersected(box);
+    return content.isValid() ? content : QRectF();
+}
+
+} // namespace
 
 ReaderView::ReaderView(QWidget* parent) :
     QWidget(parent),
@@ -48,6 +135,21 @@ ReaderView::ReaderView(QWidget* parent) :
     m_annotations->setReadOnly(true);
     m_forms->setAppearanceFlags(PDFFormManager::ReadOnlyForm);
 
+    m_cropTimer.setSingleShot(true);
+    connect(&m_cropTimer, &QTimer::timeout, this, &ReaderView::analyzeVisiblePage);
+    connect(&m_cropWatcher, &QFutureWatcher<QRectF>::finished, this, [this]()
+    {
+        const auto index = std::exchange(m_pendingCrop, -1);
+        if (PDFDeferredDeletion::isRetired(this))
+            return;
+
+        const QRectF bounds = m_cropWatcher.result();
+        m_cropBoxes.insert(index, bounds);
+        if (m_autoCropPages && bounds.isValid() && bounds != m_document->getCatalog()->getPage(index)->getMediaBox())
+            m_widget->getDrawWidgetProxy()->setPageViewBoxes(m_cropBoxes);
+        scheduleCrop();
+    });
+
     connect(m_features, &ReaderFeatures::message, this, &ReaderView::message);
     connect(m_tools, &PDFToolManager::activeToolChanged, this, &ReaderView::viewChanged);
     connect(m_annotations, &PDFWidgetAnnotationManager::actionTriggered, this, &ReaderView::followLink);
@@ -59,6 +161,9 @@ ReaderView::~ReaderView()
     // Stop the canvas workers while the document, layers and color manager still exist.
     // The tools and annotations unregister their drawing interfaces from the live proxy.
     blockSignals(true);
+    m_autoCropPages = false;
+    m_cropTimer.stop();
+    m_cropWatcher.disconnect(this);
     delete m_features;
     m_tools->setDocument(PDFModifiedDocument());
     m_forms->setDocument(PDFModifiedDocument());
@@ -155,6 +260,8 @@ bool ReaderView::load(const QString& fileName, QString* error)
         proxy->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
         proxy->goToPage(0);
         connect(proxy, &PDFDrawWidgetProxy::drawSpaceChanged, this, &ReaderView::viewChanged);
+        connect(proxy, &PDFDrawWidgetProxy::drawSpaceChanged, this, &ReaderView::scheduleCrop);
+        connect(proxy, &PDFDrawWidgetProxy::pageImageChanged, this, &ReaderView::scheduleCrop);
         connect(proxy, &PDFDrawWidgetProxy::pageLayoutChanged, this, &ReaderView::viewChanged);
         connect(m_tools->getSelectTextTool(), &PDFSelectTextTool::selectionChanged, this, &ReaderView::viewChanged);
     }
@@ -165,6 +272,89 @@ bool ReaderView::load(const QString& fileName, QString* error)
 
     Q_EMIT viewChanged();
     return true;
+}
+
+void ReaderView::setAutoCropPages(bool enabled)
+{
+    if (!m_document || enabled == m_autoCropPages)
+        return;
+
+    m_autoCropPages = enabled;
+    m_cropTimer.stop();
+    auto* proxy = m_widget->getDrawWidgetProxy();
+    if (enabled)
+    {
+        if (!m_cropBoxes.isEmpty())
+            proxy->setPageViewBoxes(m_cropBoxes);
+        scheduleCrop();
+    }
+    else
+    {
+        proxy->setPageViewBoxes({});
+    }
+    Q_EMIT viewChanged();
+}
+
+void ReaderView::scheduleCrop()
+{
+    if (m_autoCropPages && m_pendingCrop < 0 && !m_cropTimer.isActive())
+        m_cropTimer.start(0);
+}
+
+void ReaderView::analyzeVisiblePage()
+{
+    if (!m_autoCropPages || m_pendingCrop >= 0 || PDFDeferredDeletion::isRetired(this))
+        return;
+
+    // Wait for the regular viewport compiler. Never crop from a blank placeholder
+    // or a partial preview, and keep only one in-flight page copy per document.
+    auto* compiler = m_widget->getDrawWidgetProxy()->getCompiler();
+    for (PDFInteger index : m_widget->getDrawWidget()->getCurrentPages())
+    {
+        if (m_cropBoxes.contains(index))
+            continue;
+        const auto* compiled = compiler->getCompiledPage(index, PDFAsynchronousPageCompiler::CompileMode::Viewport);
+        if (!compiled)
+            continue;
+        if (!compiled->isValid())
+        {
+            m_cropBoxes.insert(index, {});
+            continue;
+        }
+
+        const PDFPage* page = m_document->getCatalog()->getPage(index);
+        const QRectF box = page->getEffectiveCropBox();
+        QRectF annotations;
+        if (!page->getAnnotations().empty())
+        {
+            for (const auto& item : m_annotations->getPageAnnotations(index).annotations)
+            {
+                const auto& annotation = item.annotation;
+                if (annotation && !(annotation->getEffectiveFlags() & (PDFAnnotation::Hidden | PDFAnnotation::NoView)))
+                    annotations = annotations.united(annotation->getRectangle().normalized().intersected(box));
+            }
+        }
+
+        // The compiler cache can evict the page immediately after this call.
+        // The worker owns the drawing instructions and never touches a widget.
+        m_pendingCrop = index;
+        m_cropWatcher.setFuture(QtConcurrent::run([copy = *compiled, box, annotations]()
+        {
+            try
+            {
+                return detectPageBounds(copy, box, annotations);
+            }
+            catch (const PDFException&)
+            {
+                return QRectF();
+            }
+            catch (const std::bad_alloc&)
+            {
+                return QRectF();
+            }
+        }));
+        break;
+    }
 }
 
 int ReaderView::currentPage() const

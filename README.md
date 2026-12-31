@@ -1,4 +1,4 @@
-<!-- README.md | README.md | rev 1.8.0 -->
+<!-- README.md | README.md | rev 1.9.0 -->
 [![CI](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml/badge.svg)](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml)
 
 # PDF4QT
@@ -146,6 +146,19 @@ the Fluent source directory is a Qt object lifetime helper compiled into Widgets
 Open a document with Ctrl+O or drop it on the window. Ctrl+G selects a page. Ctrl+F opens
 search, F3 and Shift+F3 move between matches, F12 toggles the contents pane when the PDF has
 an outline, and F11 toggles full screen. Use Ctrl+P to print and Ctrl+W to close the current tab.
+
+In **View**, choose **Facing pages** and check **First page on right side** to show the
+cover on the right, then pages 2 and 3 together. Uncheck it to pair pages 1 and 2.
+Each tab remembers its own choice when switching layouts.
+
+Check **View → Auto-crop Pages** to hide white margins. The reader checks visible pages
+in the background and remembers their bounds in that tab. It starts inside the PDF crop
+box and treats pixels with red, green and blue values of at least 250 as white. Blank
+pages keep their original size. Very faint marks can be treated as paper. Uncheck the
+option to see the full margins again. The file and printed pages stay unchanged.
+
+**Fit width** (Ctrl+2), **Fit height** (Ctrl+3) and **Fit page** (Ctrl+0) use the displayed
+dimensions as soon as the margins are known. In facing mode they fit the whole spread.
 
 To switch an existing tree to the reader, rerun the build commands above. Use
 `make -f Makefile.msys2 deploy` for a clean portable runtime in `build/ucrt64/dist`.

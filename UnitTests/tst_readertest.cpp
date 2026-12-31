@@ -1,4 +1,4 @@
-// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.7.2
+// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.9.0
 #include "readerfeatures.h"
 #include "readerview.h"
 #include "readerwindow.h"
@@ -7,13 +7,16 @@
 #include "pdfcompiler.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdocumentwriter.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 
+#include <QAction>
 #include <QLineEdit>
+#include <QMenu>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -33,6 +36,8 @@ private slots:
     void search();
     void closeDuringSearch();
     void readerWindow();
+    void facingPages();
+    void autoCropPages();
 
 private:
     QTemporaryDir m_directory;
@@ -251,6 +256,230 @@ void ReaderTest::readerWindow()
     QVERIFY(!page->isEnabled());
     window.openFile(m_fileName);
     QCOMPARE(tabs->count(), 1);
+}
+
+void ReaderTest::facingPages()
+{
+    pdf::ReaderWindow window;
+    window.resize(900, 750);
+    window.show();
+    auto* tabs = window.findChild<QTabWidget*>();
+    auto* facing = window.findChild<QAction*>(QStringLiteral("facingPages"));
+    auto* right = window.findChild<QAction*>(QStringLiteral("firstPageOnRightSide"));
+    auto* crop = window.findChild<QAction*>(QStringLiteral("autoCropPages"));
+    QVERIFY(tabs && facing && right && crop);
+    auto* menu = qobject_cast<QMenu*>(facing->parent());
+    QVERIFY(menu);
+    QCOMPARE(menu->title(), QStringLiteral("&View"));
+    QCOMPARE(menu->actions().indexOf(right), menu->actions().indexOf(facing) + 1);
+    QVERIFY(menu->actions().contains(crop));
+    QCOMPARE(right->text(), QStringLiteral("First page on right side"));
+    QCOMPARE(crop->text(), QStringLiteral("Auto-crop Pages"));
+    QVERIFY(right->isCheckable() && crop->isCheckable());
+    QVERIFY(!right->isEnabled() && !crop->isEnabled());
+
+    window.openFile(m_fileName);
+    auto* view = qobject_cast<pdf::ReaderView*>(tabs->currentWidget());
+    QVERIFY(view);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    QVERIFY(!right->isEnabled() && !right->isChecked());
+    QVERIFY(crop->isEnabled() && !crop->isChecked());
+    facing->trigger();
+    QVERIFY(facing->isChecked() && right->isEnabled());
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::TwoColumnLeft);
+    proxy->zoom(0.15);
+    proxy->goToPage(0);
+    const auto left = proxy->getSnapshot();
+    QVERIFY(left.hasPage(0) && left.hasPage(1));
+    QCOMPARE(left.getPageSnapshot(0)->rect.top(), left.getPageSnapshot(1)->rect.top());
+    // The subpixel gutter can round to zero, so QRectF edges can touch.
+    QVERIFY(left.getPageSnapshot(0)->rect.right() <= left.getPageSnapshot(1)->rect.left());
+
+    right->trigger();
+    QVERIFY(facing->isChecked() && right->isChecked());
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::TwoColumnRight);
+    const auto spread = proxy->getSnapshot();
+    QVERIFY(spread.hasPage(0) && spread.hasPage(1) && spread.hasPage(2));
+    QVERIFY(spread.getPageSnapshot(0)->rect.bottom() < spread.getPageSnapshot(1)->rect.top());
+    QCOMPARE(spread.getPageSnapshot(0)->rect.left(), spread.getPageSnapshot(2)->rect.left());
+    QCOMPARE(spread.getPageSnapshot(1)->rect.top(), spread.getPageSnapshot(2)->rect.top());
+    QVERIFY(spread.getPageSnapshot(1)->rect.right() <= spread.getPageSnapshot(2)->rect.left());
+
+    crop->trigger();
+    QVERIFY(view->isAutoCropPages() && right->isChecked());
+    const auto second = m_directory.filePath(QStringLiteral("Other layout.pdf"));
+    QVERIFY(QFile::copy(m_fileName, second));
+    window.openFile(second);
+    QCOMPARE(tabs->count(), 2);
+    QVERIFY(!right->isChecked() && !crop->isChecked());
+    tabs->setCurrentWidget(view);
+    QVERIFY(facing->isChecked() && right->isChecked() && crop->isChecked());
+    right->trigger();
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::TwoColumnLeft);
+    QVERIFY(facing->isChecked() && !right->isChecked() && crop->isChecked());
+}
+
+void ReaderTest::autoCropPages()
+{
+    // Asymmetric margins distinguish the PDF origin from the raster's top left.
+    const QRectF paper(0, 0, 480, 640);
+    const QRectF content(72, 196, 240, 320);
+    const QRectF blank(0, 0, 358, 512);
+    const QRectF turnedContent(110, 60, 310, 140);
+    pdf::PDFDocumentBuilder builder;
+    pdf::PDFPageContentStreamBuilder stream(&builder, pdf::PDFContentStreamBuilder::CoordinateSystem::PDF);
+    QPainter* painter = stream.beginNewPage(paper);
+    QVERIFY(painter);
+    painter->fillRect(paper, QColor(253, 253, 253));
+    painter->fillRect(content, Qt::red);
+    stream.end(painter);
+    builder.appendPage(blank);
+    const auto turned = builder.appendPage(QRectF(0, 0, 520, 440));
+    builder.setPageRotation(turned, pdf::PageRotation::Rotate90);
+    painter = stream.begin(turned);
+    QVERIFY(painter);
+    painter->fillRect(turnedContent, Qt::blue);
+    stream.end(painter);
+    const auto document = builder.build();
+    const auto path = m_directory.filePath(QStringLiteral("Mixed margins.pdf"));
+    pdf::PDFDocumentWriter writer(nullptr);
+    const auto result = writer.write(path, &document, false);
+    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
+
+    pdf::ReaderWindow window;
+    window.resize(900, 700);
+    window.show();
+    window.openFile(path);
+    auto* view = window.findChild<pdf::ReaderView*>();
+    auto* crop = window.findChild<QAction*>(QStringLiteral("autoCropPages"));
+    auto* fitWidth = window.findChild<QAction*>(QStringLiteral("fitWidth"));
+    auto* fitHeight = window.findChild<QAction*>(QStringLiteral("fitHeight"));
+    QVERIFY(view && crop && fitWidth && fitHeight);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    auto* canvas = view->widget()->getDrawWidget()->getWidget();
+    proxy->setPageLayout(pdf::PageLayout::SinglePage);
+    fitWidth->trigger();
+    QTRY_VERIFY(canvas->width() > 0 && proxy->getSnapshot().hasPage(0));
+    QCOMPARE(proxy->getPageViewBox(0), paper);
+    const auto originalZoom = proxy->getZoom();
+    const auto closeBox = [](QRectF actual, QRectF expected)
+    {
+        // Allow for rounding out to a pixel on the detection raster.
+        return actual.isValid() && expected.adjusted(-3, -3, 3, 3).contains(actual) &&
+               actual.adjusted(-3, -3, 3, 3).contains(expected);
+    };
+
+    crop->trigger();
+    QVERIFY(crop->isChecked() && view->isAutoCropPages());
+    QTRY_VERIFY_WITH_TIMEOUT(closeBox(proxy->getPageViewBox(0), content), 15000);
+    QCOMPARE(view->document()->getCatalog()->getPage(0)->getMediaBox(), paper);
+    QVERIFY(proxy->getZoomFitHint() == pdf::PDFDrawWidgetProxy::ZoomHint::FitWidth);
+    QTRY_VERIFY(proxy->getZoom() > 1.9 * originalZoom);
+    const auto fits = [proxy, canvas](int page, bool width)
+    {
+        const auto snapshot = proxy->getSnapshot();
+        const auto* item = snapshot.getPageSnapshot(page);
+        if (!item)
+            return false;
+        const QRectF mapped = item->pageToDeviceMatrix.mapRect(proxy->getPageViewBox(page));
+        if (QLineF(mapped.topLeft(), item->rect.topLeft()).length() > 0.01 ||
+            QLineF(mapped.bottomRight(), item->rect.bottomRight()).length() > 0.01)
+            return false;
+        const auto unused = width ? canvas->width() - item->rect.width() : canvas->height() - item->rect.height();
+        return unused >= 0 && unused <= 3;
+    };
+    QTRY_VERIFY(fits(0, true));
+    fitHeight->trigger();
+    QVERIFY(proxy->getZoomFitHint() == pdf::PDFDrawWidgetProxy::ZoomHint::FitHeight);
+    QTRY_VERIFY(fits(0, false));
+    const auto croppedZoom = proxy->getZoom();
+
+    // The same mapping must place the content and hit-test it in original page coordinates.
+    const auto snapshot = proxy->getSnapshot();
+    const auto* item = snapshot.getPageSnapshot(0);
+    QVERIFY(item);
+    const auto box = proxy->getPageViewBox(0);
+    QVERIFY(closeBox(item->pageToDeviceMatrix.mapRect(box), item->rect));
+    QPointF hit;
+    QCOMPARE(proxy->getPageUnderPoint(item->rect.center(), &hit), 0);
+    QVERIFY(QLineF(hit, content.center()).length() < 3.0);
+
+    using Mode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+    QTRY_VERIFY_WITH_TIMEOUT(proxy->getCompiler()->getCompiledPage(0, Mode::None), 15000);
+    const QImage image = canvas->grab().toImage();
+    // Sample inside the new upper left corner, where uncropped paper would be white.
+    const QPointF inside = item->rect.topLeft() + QPointF(item->rect.width() / 8, item->rect.height() / 8);
+    const QPoint sample = (inside * image.devicePixelRatio()).toPoint();
+    QVERIFY(image.rect().contains(sample));
+    const QColor color = image.pixelColor(sample);
+    QVERIFY(color.red() > 160 && color.green() < 90 && color.blue() < 90);
+
+    proxy->goToPage(1);
+    QTRY_VERIFY(fits(1, false));
+    QCOMPARE(proxy->getPageViewBox(1), blank);
+    proxy->goToPage(2);
+    QTRY_VERIFY_WITH_TIMEOUT(closeBox(proxy->getPageViewBox(2), turnedContent), 15000);
+    QTRY_VERIFY(fits(2, false));
+    const auto rotated = proxy->getSnapshot();
+    const auto* rotatedPage = rotated.getPageSnapshot(2);
+    QVERIFY(rotatedPage && rotatedPage->rect.height() > rotatedPage->rect.width());
+    for (int i = 0; i < 4; ++i)
+    {
+        proxy->performOperation(pdf::PDFDrawWidgetProxy::RotateRight);
+        fitWidth->trigger();
+        QTRY_VERIFY(fits(2, true));
+        fitHeight->trigger();
+        QTRY_VERIFY(fits(2, false));
+    }
+
+    proxy->goToPage(0);
+    crop->trigger();
+    QVERIFY(!crop->isChecked() && !view->isAutoCropPages());
+    QCOMPARE(proxy->getPageViewBox(0), paper);
+    QCOMPARE(proxy->getPageViewBox(2), QRectF(0, 0, 520, 440));
+    QTRY_VERIFY(fits(0, false));
+    QVERIFY(proxy->getZoom() < 0.55 * croppedZoom);
+    fitWidth->trigger();
+    QTRY_VERIFY(fits(0, true));
+    QVERIFY(qAbs(proxy->getZoom() - originalZoom) < 0.01);
+
+    // Reuse the cached bounds in continuous and facing layouts. The narrower
+    // page must fit in the viewport even when a wider page owns the scrollbar.
+    crop->trigger();
+    proxy->setPageLayout(pdf::PageLayout::OneColumn);
+    proxy->goToPage(0);
+    fitWidth->trigger();
+    QTRY_VERIFY(fits(0, true));
+    auto visibleWidth = [proxy, canvas](int page)
+    {
+        const auto current = proxy->getSnapshot();
+        const auto* entry = current.getPageSnapshot(page);
+        return entry && entry->rect.left() >= -1 && entry->rect.right() <= canvas->width() + 1;
+    };
+    QTRY_VERIFY(visibleWidth(0));
+    proxy->goToPage(2);
+    QTRY_VERIFY(fits(2, true));
+    QTRY_VERIFY(visibleWidth(2));
+
+    proxy->setPageLayout(pdf::PageLayout::TwoColumnLeft);
+    proxy->goToPage(0);
+    fitWidth->trigger();
+    const auto pairFits = [proxy, canvas]()
+    {
+        const auto current = proxy->getSnapshot();
+        if (!current.hasPage(0) || !current.hasPage(1))
+            return false;
+        const QRectF pair = current.getPageSnapshot(0)->rect.united(current.getPageSnapshot(1)->rect);
+        return pair.left() >= -1 && pair.right() <= canvas->width() + 1 && pair.width() >= canvas->width() - 3;
+    };
+    QTRY_VERIFY(pairFits());
+    fitHeight->trigger();
+    QTRY_VERIFY(fits(1, false));
+    auto* right = window.findChild<QAction*>(QStringLiteral("firstPageOnRightSide"));
+    QVERIFY(right && right->isEnabled());
+    right->trigger();
+    QTRY_VERIFY(fits(0, false));
+    QVERIFY(crop->isChecked() && right->isChecked());
 }
 
 QTEST_MAIN(ReaderTest)

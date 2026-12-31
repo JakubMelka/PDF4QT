@@ -1,3 +1,4 @@
+// pdfdrawspacecontroller.h | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.h | rev 1.9.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -35,6 +36,7 @@
 #include "pdfwidgetsnapshot.h"
 #include "pdfimagescaling.h"
 
+#include <QMap>
 #include <QPointer>
 #include <QRectF>
 #include <QObject>
@@ -78,6 +80,11 @@ public:
     /// Sets the page layout. Page layout can be one of the PDF's page layouts.
     /// \param pageLayout Page layout
     void setPageLayout(PageLayout pageLayout);
+
+    /// Per-view bounds in unrotated PDF coordinates. Missing entries use the media box.
+    void setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes);
+    QRectF getPageViewBox(PDFInteger pageIndex) const;
+    bool hasPageViewBoxes() const { return !m_viewBoxes.isEmpty(); }
 
     /// Returns the page layout
     PageLayout getPageLayout() const { return m_pageLayoutMode; }
@@ -146,6 +153,9 @@ public:
     /// zoom as its neighbors. Returns invalid size, if the page is not in the layout.
     QSizeF getFitSize(PDFInteger pageIndex) const;
 
+    /// Layout bounds for fitting and centering a page or an entire spread.
+    QRectF getFitRectMM(PDFInteger pageIndex) const;
+
     /// Returns page rotation
     PageRotation getPageRotation() const { return m_pageRotation; }
 
@@ -189,6 +199,7 @@ private:
 
     PageLayout m_pageLayoutMode;
     LayoutItems m_layoutItems;
+    QMap<PDFInteger, QRectF> m_viewBoxes;
     BlockItems m_blockItems;
     PDFReal m_verticalSpacingMM;
     PDFReal m_horizontalSpacingMM;
@@ -321,8 +332,12 @@ public:
     /// Updates the draw space area
     void update();
 
+    /// Change displayed bounds without editing PDF boxes or the print layout.
+    void setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes);
+    QRectF getPageViewBox(PDFInteger pageIndex) const;
+
     /// Creates page point to device point matrix for the given rectangle. It creates transformation
-    /// from page's media box to the target rectangle.
+    /// from the displayed page bounds to the target rectangle.
     /// \param page Page, for which we want to create matrix
     /// \param rectangle Page rectangle, to which is page media box transformed
     QTransform createPagePointToDevicePointMatrix(const PDFPage* page, const QRectF& rectangle) const;
@@ -657,9 +672,11 @@ private:
 
     /// Computes the layout of the pages, the offsets and the scroll bars (the work of
     /// update without its signal)
-    void updateLayout();
+    void updateLayout(PDFInteger preferredPageIndex = -1);
 
-    void zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPosition = std::nullopt);
+    void zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPosition = std::nullopt, PDFInteger preferredPageIndex = -1);
+    void centerFitRow(PDFInteger pageIndex);
+    QTransform pageViewMatrix(const PDFPage* page, PDFInteger index, const QRectF& rectangle) const;
     PDFInteger getPreferredPageForZoom(PDFInteger preferredPageIndex = -1) const;
     PDFReal getZoomForMode(ZoomMode mode, PDFInteger preferredPageIndex = -1) const;
     void applyZoomMode(ZoomMode mode, PDFInteger preferredPageIndex = -1);

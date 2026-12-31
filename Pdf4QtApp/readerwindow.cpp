@@ -1,4 +1,4 @@
-// readerwindow.cpp | Pdf4QtApp/readerwindow.cpp | rev 1.7.2
+// readerwindow.cpp | Pdf4QtApp/readerwindow.cpp | rev 1.9.0
 #include "readerwindow.h"
 #include "readerfeatures.h"
 #include "readerview.h"
@@ -185,8 +185,14 @@ ReaderWindow::ReaderWindow(QWidget* parent) :
             proxy()->zoom(percent / 100.0);
     });
     action(display, tr("Actual size"), QKeySequence(Qt::CTRL | Qt::Key_1), [this]() { proxy()->zoom(1.0); });
-    m_bar->addAction(operation(tr("Fit page"), QKeySequence(Qt::CTRL | Qt::Key_0), PDFDrawWidgetProxy::ZoomFit));
-    m_bar->addAction(operation(tr("Fit width"), QKeySequence(Qt::CTRL | Qt::Key_2), PDFDrawWidgetProxy::ZoomFitWidth));
+    auto* fitPage = operation(tr("Fit page"), QKeySequence(Qt::CTRL | Qt::Key_0), PDFDrawWidgetProxy::ZoomFit);
+    auto* fitWidth = operation(tr("Fit width"), QKeySequence(Qt::CTRL | Qt::Key_2), PDFDrawWidgetProxy::ZoomFitWidth);
+    auto* fitHeight = operation(tr("Fit height"), QKeySequence(Qt::CTRL | Qt::Key_3), PDFDrawWidgetProxy::ZoomFitHeight);
+    fitPage->setObjectName(QStringLiteral("fitPage"));
+    fitWidth->setObjectName(QStringLiteral("fitWidth"));
+    fitHeight->setObjectName(QStringLiteral("fitHeight"));
+    m_bar->addAction(fitPage);
+    m_bar->addAction(fitWidth);
     operation(tr("Rotate right"), QKeySequence(Qt::CTRL | Qt::Key_R), PDFDrawWidgetProxy::RotateRight);
     operation(tr("Rotate left"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), PDFDrawWidgetProxy::RotateLeft);
     m_bar->addSeparator();
@@ -196,14 +202,34 @@ ReaderWindow::ReaderWindow(QWidget* parent) :
     display->addSeparator();
     const auto layout = [this, action, display](const QString& name, PageLayout mode)
     {
-        auto* item = action(display, name, {}, [this, mode]() { proxy()->setPageLayout(mode); });
+        auto* item = action(display, name, {}, [this, mode]()
+        {
+            const bool right = mode == PageLayout::TwoColumnLeft && view()->firstPageOnRightSide();
+            proxy()->setPageLayout(right ? PageLayout::TwoColumnRight : mode);
+        });
         item->setCheckable(true);
         item->setData(int(mode));
         m_layout->addAction(item);
+        return item;
     };
     layout(tr("Single page"), PageLayout::SinglePage);
     layout(tr("Continuous"), PageLayout::OneColumn);
-    layout(tr("Facing pages"), PageLayout::TwoColumnLeft);
+    layout(tr("Facing pages"), PageLayout::TwoColumnLeft)->setObjectName(QStringLiteral("facingPages"));
+    m_firstPageOnRightSide = action(display, tr("First page on right side"), {}, [this]()
+    {
+        const bool right = m_firstPageOnRightSide->isChecked();
+        view()->setFirstPageOnRightSide(right);
+        proxy()->setPageLayout(right ? PageLayout::TwoColumnRight : PageLayout::TwoColumnLeft);
+    });
+    m_firstPageOnRightSide->setObjectName(QStringLiteral("firstPageOnRightSide"));
+    m_firstPageOnRightSide->setCheckable(true);
+
+    m_autoCropPages = action(display, tr("Auto-crop Pages"), {}, [this]()
+    {
+        view()->setAutoCropPages(m_autoCropPages->isChecked());
+    });
+    m_autoCropPages->setObjectName(QStringLiteral("autoCropPages"));
+    m_autoCropPages->setCheckable(true);
     display->addSeparator();
     m_outline->setHeaderHidden(true);
     m_outline->setUniformRowHeights(true);
@@ -377,8 +403,14 @@ void ReaderWindow::refresh()
     m_page->setValue(tab ? tab->currentPage() + 1 : 0);
     m_count->setText(tr(" / %1 ").arg(pages));
     m_zoom->setValue(tab ? qRound(proxy()->getZoom() * 100) : 100);
+    // Both first-page positions share the same exclusive Facing pages action.
+    const auto layout = tab ? proxy()->getPageLayout() : PageLayout::OneColumn;
+    const auto mode = layout == PageLayout::TwoColumnRight ? PageLayout::TwoColumnLeft : layout;
     for (auto* item : m_layout->actions())
-        item->setChecked(tab && item->data().toInt() == int(proxy()->getPageLayout()));
+        item->setChecked(tab && item->data().toInt() == int(mode));
+    m_firstPageOnRightSide->setEnabled(tab && mode == PageLayout::TwoColumnLeft);
+    m_firstPageOnRightSide->setChecked(tab && tab->firstPageOnRightSide());
+    m_autoCropPages->setChecked(tab && tab->isAutoCropPages());
 }
 
 void ReaderWindow::search(bool backward)

@@ -1,3 +1,4 @@
+// pdfdrawspacecontroller.cpp | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp | rev 1.9.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -76,17 +77,50 @@ void PDFDrawSpaceController::setDocument(const PDFModifiedDocument& document)
     // application) is a change too: the old activity may be deleted
     if (document != m_document || document.getOptionalContentActivity() != m_optionalContentActivity)
     {
+        const bool resetViewBoxes = !m_viewBoxes.isEmpty() && (document.hasReset() || document.hasPageContentsChanged() || !document);
+        if (resetViewBoxes)
+        {
+            m_viewBoxes.clear();
+        }
         m_document = document;
         m_fontCache.setDocument(document);
         m_optionalContentActivity = document.getOptionalContentActivity();
 
         // If document is not being reset, then recalculation is not needed,
         // pages should remain the same.
-        if (document.hasReset())
+        if (document.hasReset() || resetViewBoxes)
         {
             recalculate();
         }
     }
+}
+
+void PDFDrawSpaceController::setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes)
+{
+    if (m_viewBoxes != boxes)
+    {
+        m_viewBoxes = boxes;
+        recalculate();
+    }
+}
+
+QRectF PDFDrawSpaceController::getPageViewBox(PDFInteger pageIndex) const
+{
+    if (!m_document || pageIndex < 0 || size_t(pageIndex) >= m_document->getCatalog()->getPageCount())
+    {
+        return {};
+    }
+    const PDFPage* page = m_document->getCatalog()->getPage(size_t(pageIndex));
+    const QRectF box = m_viewBoxes.value(pageIndex);
+    if (box.isValid() && m_pageLayoutMode != PageLayout::Custom)
+    {
+        const QRectF clipped = box.intersected(page->getEffectiveCropBox());
+        if (clipped.isValid())
+        {
+            return clipped;
+        }
+    }
+    return page->getMediaBox();
 }
 
 void PDFDrawSpaceController::setPageLayout(PageLayout pageLayout)
@@ -170,10 +204,16 @@ QSizeF PDFDrawSpaceController::getReferenceBoundingBox() const
 
 QSizeF PDFDrawSpaceController::getFitSize(PDFInteger pageIndex) const
 {
+    const QRectF rect = getFitRectMM(pageIndex);
+    return rect.isValid() ? rect.size() : QSizeF();
+}
+
+QRectF PDFDrawSpaceController::getFitRectMM(PDFInteger pageIndex) const
+{
     const LayoutItem item = getLayoutItemForPage(pageIndex);
     if (!item.isValid())
     {
-        return QSizeF();
+        return {};
     }
 
     switch (m_pageLayoutMode)
@@ -189,10 +229,12 @@ QSizeF PDFDrawSpaceController::getFitSize(PDFInteger pageIndex) const
                 const LayoutItem otherItem = getLayoutItemForPage(otherPageIndex);
                 if (otherItem.isValid() && otherItem.blockIndex == item.blockIndex && otherItem.pageRectMM.top() == item.pageRectMM.top())
                 {
-                    return item.pageRectMM.united(otherItem.pageRectMM).size();
+                    return item.pageRectMM.united(otherItem.pageRectMM);
                 }
             }
-            return QSizeF(2.0 * item.pageRectMM.width() + m_horizontalSpacingMM, item.pageRectMM.height());
+            // Mirror the unpaired page across the gutter to reserve its empty half.
+            const QRectF& page = item.pageRectMM;
+            return page.united(QRectF(-page.right(), page.top(), page.width(), page.height()));
         }
 
         case PageLayout::SinglePage:
@@ -201,7 +243,7 @@ QSizeF PDFDrawSpaceController::getFitSize(PDFInteger pageIndex) const
             break;
     }
 
-    return item.pageRectMM.size();
+    return item.pageRectMM;
 }
 
 void PDFDrawSpaceController::setPageRotation(PageRotation pageRotation)
@@ -243,15 +285,22 @@ void PDFDrawSpaceController::recalculate()
 
     static constexpr size_t INVALID_PAGE_INDEX = std::numeric_limits<size_t>::max();
 
+    const auto pageSizeMM = [this, catalog](size_t index)
+    {
+        const PDFPage* page = catalog->getPage(index);
+        const auto rotation = getPageRotationCombined(page->getPageRotation(), m_pageRotation);
+        return PDFPage::getRotatedSize(page->getRectMM(getPageViewBox(PDFInteger(index))).size(), rotation);
+    };
+
     // Places the pages on the left/right sides. Pages can be nullptr, but not both of them.
     // Updates bounding rectangle.
-    auto placePagesLeftRight = [this, catalog](PDFInteger blockIndex, size_t leftIndex, size_t rightIndex, PDFReal& yPos, QRectF& boundingRect)
+    auto placePagesLeftRight = [this, &pageSizeMM](PDFInteger blockIndex, size_t leftIndex, size_t rightIndex, PDFReal& yPos, QRectF& boundingRect)
     {
         PDFReal yPosAdvance = 0.0;
 
         if (leftIndex != INVALID_PAGE_INDEX)
         {
-            QSizeF pageSize = PDFPage::getRotatedBox(catalog->getPage(leftIndex)->getRotatedMediaBoxMM(), m_pageRotation).size();
+            QSizeF pageSize = pageSizeMM(leftIndex);
             PDFReal xPos = -pageSize.width() - m_horizontalSpacingMM * 0.5;
             QRectF rect(xPos, yPos, pageSize.width(), pageSize.height());
             m_layoutItems.emplace_back(blockIndex, leftIndex, -1, rect);
@@ -261,7 +310,7 @@ void PDFDrawSpaceController::recalculate()
 
         if (rightIndex != INVALID_PAGE_INDEX)
         {
-            QSizeF pageSize = PDFPage::getRotatedBox(catalog->getPage(rightIndex)->getRotatedMediaBoxMM(), m_pageRotation).size();
+            QSizeF pageSize = pageSizeMM(rightIndex);
             PDFReal xPos = m_horizontalSpacingMM * 0.5;
             QRectF rect(xPos, yPos, pageSize.width(), pageSize.height());
             m_layoutItems.emplace_back(blockIndex, rightIndex, -1, rect);
@@ -324,7 +373,7 @@ void PDFDrawSpaceController::recalculate()
 
             for (size_t i = 0; i < pageCount; ++i)
             {
-                QSizeF pageSize = PDFPage::getRotatedBox(catalog->getPage(i)->getRotatedMediaBoxMM(), m_pageRotation).size();
+                QSizeF pageSize = pageSizeMM(i);
                 QRectF rect(-pageSize.width() * 0.5, -pageSize.height() * 0.5, pageSize.width(), pageSize.height());
                 m_layoutItems.emplace_back(i, i, -1, rect);
                 m_blockItems.emplace_back(rect);
@@ -345,7 +394,7 @@ void PDFDrawSpaceController::recalculate()
             for (size_t i = 0; i < pageCount; ++i)
             {
                 // Top of current page is at yPos.
-                QSizeF pageSize = PDFPage::getRotatedBox(catalog->getPage(i)->getRotatedMediaBoxMM(), m_pageRotation).size();
+                QSizeF pageSize = pageSizeMM(i);
                 QRectF rect(-pageSize.width() * 0.5, yPos, pageSize.width(), pageSize.height());
                 m_layoutItems.emplace_back(0, i, -1, rect);
                 yPos += pageSize.height() + m_verticalSpacingMM;
@@ -608,7 +657,7 @@ void PDFDrawWidgetProxy::update()
     Q_EMIT drawSpaceChanged();
 }
 
-void PDFDrawWidgetProxy::updateLayout()
+void PDFDrawWidgetProxy::updateLayout(PDFInteger preferredPageIndex)
 {
     PDFBoolGuard guard(m_updateDisabled);
 
@@ -644,7 +693,7 @@ void PDFDrawWidgetProxy::updateLayout()
 
     if (m_zoomMode != ZoomMode::Custom)
     {
-        m_zoom = qBound(MIN_ZOOM, getZoomForMode(m_zoomMode), MAX_ZOOM);
+        m_zoom = qBound(MIN_ZOOM, getZoomForMode(m_zoomMode, preferredPageIndex), MAX_ZOOM);
     }
 
     Q_ASSERT(m_zoom > 0.0);
@@ -788,6 +837,31 @@ void PDFDrawWidgetProxy::updateLayout()
 
 QTransform PDFDrawWidgetProxy::createPagePointToDevicePointMatrix(const PDFPage* page, const QRectF& rectangle) const
 {
+    if (m_controller->hasPageViewBoxes() && page && getDocument())
+    {
+        const size_t index = getDocument()->getCatalog()->getPageIndexFromPageReference(page->getPageReference());
+        if (index != PDFCatalog::INVALID_PAGE_INDEX)
+        {
+            return pageViewMatrix(page, PDFInteger(index), rectangle);
+        }
+    }
+    return pageViewMatrix(page, -1, rectangle);
+}
+
+QTransform PDFDrawWidgetProxy::pageViewMatrix(const PDFPage* page, PDFInteger index, const QRectF& rectangle) const
+{
+    // Internal drawing and hit testing already know the index, including when a
+    // page reference is reused or missing. Map the crop directly, without first
+    // stretching the original media box to fit the displayed rectangle.
+    if (index >= 0 && m_controller->hasPageViewBoxes())
+    {
+        const auto rotation = getPageRotationCombined(page->getPageRotation(), getPageRotation());
+        // Rotate in a unit square before scaling to the rounded device bounds.
+        // At quarter turns, the PDF x axis spans the device height, not its width.
+        const auto normalized = PDFRenderer::createMediaBoxToDevicePointMatrix(
+            getPageViewBox(index), QRectF(0, 0, 1, 1), rotation);
+        return normalized * QTransform(rectangle.width(), 0, 0, rectangle.height(), rectangle.left(), rectangle.top());
+    }
     QTransform matrix;
 
     // We want to create transformation from unrotated rectangle
@@ -1165,7 +1239,15 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
                 QElapsedTimer timer;
                 timer.start();
 
-                QTransform matrix = QTransform(createPagePointToDevicePointMatrix(page, placedRect)) * baseMatrix;
+                // The PDF crop box is unchanged. Clip all paint passes, including
+                // previews and annotation overlays, to the smaller displayed page.
+                const bool clipped = m_controller->hasPageViewBoxes();
+                if (clipped)
+                {
+                    painter->save();
+                    painter->setClipRect(placedRect, Qt::IntersectClip);
+                }
+                QTransform matrix = QTransform(pageViewMatrix(page, item.pageIndex, placedRect)) * baseMatrix;
                 PDFTextLayoutGetter layoutGetter = m_textLayoutCompiler->getTextLayoutLazy(item.pageIndex);
 
                 if (isCompiledPageValid)
@@ -1242,6 +1324,10 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
                     }
                 }
 
+                if (clipped)
+                {
+                    painter->restore();
+                }
                 const qint64 drawTimeNS = timer.nsecsElapsed();
 
                 // Draw rendering times
@@ -1402,7 +1488,7 @@ PDFInteger PDFDrawWidgetProxy::getPageUnderPoint(QPointF point, QPointF* pagePoi
             if (pagePoint)
             {
                 const PDFPage* page = m_controller->getDocument()->getCatalog()->getPage(item.pageIndex);
-                QTransform matrix = createPagePointToDevicePointMatrix(page, placedRect).inverted();
+                QTransform matrix = pageViewMatrix(page, item.pageIndex, placedRect).inverted();
                 *pagePoint = matrix.map(point);
             }
 
@@ -1435,7 +1521,7 @@ PDFWidgetSnapshot PDFDrawWidgetProxy::getSnapshot() const
             snapshotItem.rect = placedRect;
             snapshotItem.pageIndex = item.pageIndex;
             snapshotItem.compiledPage = m_compiler->getCompiledPage(item.pageIndex, PDFAsynchronousPageCompiler::CompileMode::None);
-            snapshotItem.pageToDeviceMatrix = createPagePointToDevicePointMatrix(page, placedRect);
+            snapshotItem.pageToDeviceMatrix = pageViewMatrix(page, item.pageIndex, placedRect);
             snapshot.items.emplace_back(qMove(snapshotItem));
         }
     }
@@ -1604,7 +1690,7 @@ void PDFDrawWidgetProxy::zoom(PDFReal zoom, std::optional<QPointF> widgetPositio
     zoomImpl(zoom, widgetPosition);
 }
 
-void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPosition)
+void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPosition, PDFInteger preferredPageIndex)
 {
     const PDFReal clampedZoom = qBound(MIN_ZOOM, zoom, MAX_ZOOM);
     if (m_zoom != clampedZoom)
@@ -1633,7 +1719,13 @@ void PDFDrawWidgetProxy::zoomImpl(PDFReal zoom, std::optional<QPointF> widgetPos
 
             m_zoom = clampedZoom;
 
-            update();
+            // During navigation the old page is still on screen. Recompute the
+            // layout for the requested page, which may have different margins.
+            if (!m_updateDisabled)
+            {
+                updateLayout(preferredPageIndex);
+                Q_EMIT drawSpaceChanged();
+            }
 
             // Try to restore offsets, so we are in the same place
             setHorizontalOffset(oldHorizontalOffsetMM * m_deviceSpaceUnitToPixel);
@@ -1900,7 +1992,7 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
         QRectF placedRect = pageRect.translated(m_horizontalOffset - m_layout.blockRect.left(), m_verticalOffset - m_layout.blockRect.top());
 
         const PDFPage* page = m_controller->getDocument()->getCatalog()->getPage(layoutItem.pageIndex);
-        QTransform matrix = QTransform(createPagePointToDevicePointMatrix(page, placedRect));
+        QTransform matrix = QTransform(pageViewMatrix(page, layoutItem.pageIndex, placedRect));
 
         QRect wishedRect = matrix.mapRect(ensureVisibleRect).toRect();
         QRect displayedRect = getWidget()->getDrawWidget()->getWidget()->rect();
@@ -1923,6 +2015,51 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
             }
         }
     }
+}
+
+QRectF PDFDrawWidgetProxy::getPageViewBox(PDFInteger pageIndex) const
+{
+    return m_controller->getPageViewBox(pageIndex);
+}
+
+void PDFDrawWidgetProxy::setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes)
+{
+    const PDFInteger pageIndex = getPreferredPageForZoom();
+    const auto oldPage = m_controller->getLayoutItemForPage(pageIndex);
+    const QRect oldRect = oldPage.isValid() ? fromDeviceSpace(oldPage.pageRectMM).toRect() : QRect();
+    const int top = oldRect.top() + m_verticalOffset - m_layout.blockRect.top();
+    m_controller->setPageViewBoxes(boxes);
+    if (oldRect.isEmpty() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // As a page finishes analysis, keep the reader on the same row and
+    // preserve progress through it, including when earlier pages shrink.
+    const auto item = m_controller->getLayoutItemForPage(pageIndex);
+    if (item.isValid())
+    {
+        const QRect rect = fromDeviceSpace(item.pageRectMM).toRect();
+        const int newTop = top < 0 ? qRound(qreal(top) * rect.height() / oldRect.height()) : top;
+        setVerticalOffset(newTop - rect.top() + m_layout.blockRect.top());
+        centerFitRow(pageIndex);
+    }
+}
+
+void PDFDrawWidgetProxy::centerFitRow(PDFInteger pageIndex)
+{
+    if (m_zoomMode == ZoomMode::Custom || !m_widget || getPageLayout() == PageLayout::Custom)
+    {
+        return;
+    }
+    // A continuous block may be wider than the row that was fitted.
+    const QRectF row = m_controller->getFitRectMM(pageIndex);
+    if (!row.isValid())
+    {
+        return;
+    }
+    const int width = m_widget->getDrawWidget()->getWidget()->width();
+    setHorizontalOffset(qRound(width * 0.5 - fromDeviceSpace(row).center().x()) + m_layout.blockRect.left());
 }
 
 void PDFDrawWidgetProxy::setPageLayout(PageLayout pageLayout)
@@ -2031,7 +2168,9 @@ PDFReal PDFDrawWidgetProxy::getZoomForMode(ZoomMode mode, PDFInteger preferredPa
 void PDFDrawWidgetProxy::applyZoomMode(ZoomMode mode, PDFInteger preferredPageIndex)
 {
     m_zoomMode = mode;
-    zoomImpl(getZoomForMode(mode, preferredPageIndex));
+    const PDFInteger target = getPreferredPageForZoom(preferredPageIndex);
+    zoomImpl(getZoomForMode(mode, target), std::nullopt, target);
+    centerFitRow(target);
 }
 
 std::optional<PDFInteger> PDFDrawWidgetProxy::getDestinationPageIndex(const PDFDestination& destination) const
@@ -2073,18 +2212,18 @@ void PDFDrawWidgetProxy::alignViewToPagePoint(PDFInteger pageIndex, std::optiona
 
     QRectF pageRect = fromDeviceSpace(layoutItem.pageRectMM);
     QRectF placedRect = pageRect.translated(m_horizontalOffset - m_layout.blockRect.left(), m_verticalOffset - m_layout.blockRect.top());
-    QTransform matrix = QTransform(createPagePointToDevicePointMatrix(page, placedRect));
+    QTransform matrix = QTransform(pageViewMatrix(page, layoutItem.pageIndex, placedRect));
 
     QPoint delta;
     if (top.has_value())
     {
-        QPointF targetPoint = matrix.map(QPointF(left.value_or(page->getMediaBox().left()), top.value()));
+        QPointF targetPoint = matrix.map(QPointF(left.value_or(getPageViewBox(pageIndex).left()), top.value()));
         delta.ry() = qRound(-targetPoint.y());
     }
 
     if (left.has_value())
     {
-        QPointF targetPoint = matrix.map(QPointF(left.value(), top.value_or(page->getMediaBox().top())));
+        QPointF targetPoint = matrix.map(QPointF(left.value(), top.value_or(getPageViewBox(pageIndex).top())));
         delta.rx() = qRound(-targetPoint.x());
     }
 

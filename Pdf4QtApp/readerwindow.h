@@ -1,4 +1,4 @@
-// readerwindow.h | Pdf4QtApp/readerwindow.h | rev 1.7.2
+// readerwindow.h | Pdf4QtApp/readerwindow.h | rev 1.9.0
 #ifndef PDF4QT_READERWINDOW_H
 #define PDF4QT_READERWINDOW_H
 
@@ -56,6 +56,8 @@ private:
     QLabel* m_count;
     QSpinBox* m_zoom;
     QAction* m_select;
+    QAction* m_firstPageOnRightSide;
+    QAction* m_autoCropPages;
     QAction* m_fullScreen;
     QActionGroup* m_layout;
     QList<QAction*> m_documentActions;
