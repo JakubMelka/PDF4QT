@@ -264,6 +264,8 @@ private slots:
     void itemsWithoutSource();
     void partsWithoutSource();
     void overprintOfAllInks();
+    void overprintInNonseparableModes();
+    void wideLine();
     void thinShapes();
     void glyphsWithOneVisibleShape();
     void sourceOfColors_data();
@@ -1125,6 +1127,64 @@ void TileRendererTest::overprintOfAllInks()
         for (size_t i = 0; i < expected.size(); ++i)
         {
             QVERIFY(std::abs(double(image.getValue(100, 100, qsizetype(i))) - expected[i]) < 1e-6);
+        }
+    }
+}
+
+void TileRendererTest::overprintInNonseparableModes()
+{
+    // 11.3.5.3 in additive values, 11.7.4.3: a component that the overprint keeps has the color of the backdrop as its source color
+    const auto check = [](RasterTestPage& page, int x, int y, const std::array<double, 5>& expected)
+    {
+        const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, RasterTestDrawOptions());
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            const double value = image.errors.empty() ? double(image.getValue(x, y, qsizetype(i))) : -1.0;
+            if (std::abs(value - expected[i]) > 2e-6)
+            {
+                return QString("%1, %2, component %3: %4, expected %5").arg(x).arg(y).arg(i).arg(value).arg(expected[i]);
+            }
+        }
+        return QString();
+    };
+
+    // The fill replaces all inks, only the stroke has the overprint, so both are one object (11.7.4.4). Cb = (0.7, 0.9, 0.4), Lum(Cb) = 0.785.
+    // Fill: Cs = (0.2, 0.8, 1), Lum(Cs) = 0.642, so Cb - 0.143. Stroke: only yellow is painted, Cs = (0.7, 0.9, 0.5), Lum(Cs) = 0.796, so Cb + 0.011.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceCMYK");
+    page.add("0.3 0.1 0.6 0 k 0 0 200 200 re f " + page.addState("/OP true /op false /OPM 1 /BM /Luminosity") + " gs 0.8 0.2 0 0 k 0 0 0.5 0 K 60 w 60 60 80 80 re B");
+    QString failure = check(page, 100, 100, { 0.443, 0.243, 0.743, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    failure = check(page, 70, 70, { 0.289, 0.089, 0.589, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // A group that is not isolated. Left of x = 100, the backdrop of the second object is the first one, 0.5 0.5 0.1 0: its cyan is the painted
+    // one, the others are kept, so the source has the color of the backdrop and nothing changes. Right of it, Cb = (0.7, 0.9, 0.4) and
+    // Cs = (0.5, 0.9, 0.4), so Cs + 0.06. The result of the group has the alpha 0.8.
+    RasterTestPage groupPage;
+    groupPage.setGroup("/CS /DeviceCMYK");
+    const QByteArray content = groupPage.addState("/ca 1") + " gs 0.5 0.5 0.1 0 k 0 0 100 200 re f " + groupPage.addState("/OP true /op true /OPM 1 /BM /Color") + " gs 0.5 0 0 0 k 20 20 160 160 re f";
+    groupPage.add("0.3 0.1 0.6 0 k 0 0 200 200 re f " + groupPage.addState("/ca 0.8") + " gs " + groupPage.addGroup(content, false, false) + " Do");
+    failure = check(groupPage, 60, 100, { 0.46, 0.42, 0.2, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    failure = check(groupPage, 140, 100, { 0.8 * 0.44 + 0.06, 0.8 * 0.04 + 0.02, 0.8 * 0.54 + 0.12, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void TileRendererTest::wideLine()
+{
+    // A straight line that covers the whole page is a rectangle. Its alpha is that of the stroke, so the objects under it are visible (11.3.6).
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    page.add("1 0 0 rg 0 0 200 200 re f " + page.addState("/CA 0.5") + " gs 0 0 1 RG 300 w 0 100 m 200 100 l S");
+    const RasterTestImage image = getDrawer(int(RasterTestImage::Kind::PageGroup)).draw(page.build(), 0, RasterTestDrawOptions());
+    QVERIFY(image.errors.empty());
+    for (const QPoint& pixel : { QPoint(0, 0), QPoint(100, 100), QPoint(199, 199) })
+    {
+        const std::array<double, 4> expected = { 0.5, 0.0, 0.5, 1.0 };
+        for (size_t i = 0; i < expected.size(); ++i)
+        {
+            QVERIFY(std::abs(double(image.getValue(pixel.x(), pixel.y(), qsizetype(i))) - expected[i]) < 1e-6);
         }
     }
 }
