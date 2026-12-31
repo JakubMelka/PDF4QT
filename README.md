@@ -116,48 +116,50 @@ On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
 ### MSYS2 UCRT64
 
-Start an [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) and install the 64-bit Windows build tools and libraries.
+Open the [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) in the source directory.
+Install GNU Make once, then use [Makefile.msys2](Makefile.msys2) for all build and packaging steps.
 
 ```bash
-pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja,python} \
-  mingw-w64-ucrt-x86_64-qt6-{base,tools,svg,imageformats,speech,translations} \
-  mingw-w64-ucrt-x86_64-{openssl,zlib,freetype,openjpeg2,libjpeg-turbo,libpng,lcms2,clipper2,sqlite3}
+pacman -S --needed make
+make -f Makefile.msys2 list-packages
+make -f Makefile.msys2 deps
+make -f Makefile.msys2 JOBS=4
+make -f Makefile.msys2 test JOBS=4
+make -f Makefile.msys2 install
 ```
 
-Build [Blend2D](https://github.com/blend2d/blend2d) with the same compiler. For example, use the revision pinned in
-[`vcpkg/overlays/general/blend2d/portfile.cmake`](vcpkg/overlays/general/blend2d/portfile.cmake) and install it to a separate directory.
-The example disables the optional JIT to avoid a separate AsmJit build. Run the following from the PDF4QT source directory with Blend2D checked out alongside it.
+`packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC, Qt6,
+Clipper2, the image codecs and color management libraries, OpenSSL, SQLite, Tesseract and Leptonica.
+`deps` also builds static Blend2D with embedded AsmJit. The makefile reads the pinned revisions and
+SHA-512 checksums from [the project overlays](vcpkg/overlays/general), verifies the archives before
+extraction and keeps dependency sources and build products in `build/ucrt64/deps`.
+For offline builds with packages already installed, supply existing `BLEND2D_SOURCE` and `ASMJIT_SOURCE`
+directories on the make command line. Use `JIT=OFF` to omit AsmJit.
 
-```bash
-cmake -S ../blend2d -B build-blend2d -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DBLEND2D_NO_JIT=ON -DBLEND2D_STATIC=ON
-cmake --build build-blend2d
-cmake --install build-blend2d --prefix "$PWD/build-blend2d/install"
-cmake -S . -B build-ucrt64 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
-  -DCMAKE_PREFIX_PATH="$PWD/build-blend2d/install" -DCMAKE_BUILD_TYPE=Release \
-  -DPDF4QT_ENABLE_OCR=OFF
-cmake --build build-ucrt64
-ctest --test-dir build-ucrt64 --output-on-failure
-```
+The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
+the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including
+Blend2D. The repository pins Blend2D 0.21.2. The synchronous overlay rendering workaround applies
+only to builds using Blend2D 0.22.1.
 
-Use the UCRT64 build of CMake or pass `-DPDF4QT_UCRT64_ROOT=C:/msys64/ucrt64` for a custom installation.
-Run `build-ucrt64/bin/PDF4QT.exe` in this shell to load the matching runtime DLLs and Qt plugins.
-OCR requires a UCRT64 build of Tesseract and Leptonica. The scanner backend requires WIA 2.0 transfer interfaces
-and WRL. Set `PDF4QT_SCANNER_REQUIRED=ON` to reject a build without scanner support.
+`JOBS` defaults to 2. Set `BUILD_DIR` to change the build directory and `PREFIX` to change the
+install prefix, which defaults to `build/ucrt64/install`. Run `build/ucrt64/bin/PDF4QT.exe` in
+the UCRT64 shell, or start the installed copy in `build/ucrt64/install/bin`. OCR is enabled by
+default. Use `OCR=OFF` consistently for package selection and subsequent builds to omit it.
+The scanner backend needs WIA 2.0 transfer interfaces and WRL. Use `SCANNER=OFF` to omit it
+or `CMAKE_ARGS=-DPDF4QT_SCANNER_REQUIRED=ON` to require it.
 
 #### Packaging the Windows runtime
 
-Use Python 3.9 or newer. The packaging targets use the Qt6 installation selected by CMake.
-Run the following in the same UCRT64 shell after configuring a Release build.
+The deployment targets use Python 3.9 or newer and the same Qt6 installation as the build.
 
 ```bash
-cmake --build build-ucrt64 --target test-deploy
-cmake --build build-ucrt64 --target release-zip
-cmake --build build-ucrt64 --target verify-deploy
+make -f Makefile.msys2 test-deploy
+make -f Makefile.msys2 release-zip
+make -f Makefile.msys2 verify-deploy
 ```
 
 The `deploy` target stages `PDF4QT.exe`, `PdfTool.exe`, their libraries, translations, notices and enabled OCR
-data in `build-ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
+data in `build/ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
 adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
 and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
 It also includes the OpenSSL legacy provider needed to read older PKCS#12 files.
@@ -167,8 +169,7 @@ removed from the search path. The probe checks the Windows platform, TLS, JPEG a
 a network request. The deployment replaces a previously generated bundle only after validation.
 `verify-deploy` rechecks the file hashes and imports recorded in `deployment-manifest.json`.
 `release-zip` runs deployment and writes `PDF4QT-<version>-UCRT64.zip` in the build directory.
-Extract the whole ZIP together. To include the runtime in a normal CMake installation, set
-`-DPDF4QT_INSTALL_DEPENDENCIES=ON`, build the default target, then run `cmake --install`.
+Extract the whole ZIP together. The makefile's `install` target includes this runtime.
 
 #### Cross-compiling from Linux
 
@@ -178,7 +179,7 @@ host tools (including Linguist Tools) and the target libraries. Configure a fres
 to the target prefix and the host Qt installation.
 
 ```bash
-cmake -S . -B build-cross-ucrt64 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
+cmake -S . -B build-cross-ucrt64 -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
   -DPDF4QT_UCRT64_ROOT=/opt/msys64/ucrt64 -DQT_HOST_PATH=/opt/qt-host \
   -DCMAKE_BUILD_TYPE=Release -DPDF4QT_ENABLE_OCR=OFF
 cmake --build build-cross-ucrt64 --target Pdf4QtApp PdfTool
