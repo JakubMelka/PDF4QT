@@ -33,9 +33,13 @@
 #include <QMutex>
 #include <QMutexLocker>
 
-#include "pdfdbgheap.h"
-
+#include <array>
+#include <atomic>
+#include <cstring>
 #include <execution>
+#include <memory>
+
+#include "pdfdbgheap.h"
 
 namespace pdf
 {
@@ -171,6 +175,88 @@ private:
     QMutex m_mutex;
     std::set<QString> m_reported;
     std::vector<std::pair<PDFRenderError, bool>> m_errors;
+};
+
+// A photographic scan repeats many identical CMYK samples on neighboring
+// rows. Cache only exact 8-bit samples for this image, so neither the profile
+// nor the rendering intent can change during the lifetime of an entry.
+class PDFCMYKImageCache
+{
+public:
+    static constexpr unsigned int INDEX_BITS = 17;
+    static constexpr unsigned int CAPACITY = 1u << INDEX_BITS;
+
+    void convert(const unsigned char* row, unsigned int width, unsigned char* output,
+                 const PDFAbstractColorSpace* space, const PDFCMS* cms, RenderingIntent intent, PDFRenderErrorReporter* reporter)
+    {
+        // Misses still go through the same floating-point transform in batches.
+        constexpr unsigned int BATCH_SIZE = 128;
+        std::array<unsigned int, BATCH_SIZE> misses;
+        std::array<unsigned char, BATCH_SIZE * 3> rgb;
+        std::vector<float>& colors = s_rowInputColors;
+        colors.reserve(BATCH_SIZE * 4);
+
+        for (unsigned int first = 0; first < width; )
+        {
+            const unsigned int count = std::min(BATCH_SIZE, width - first);
+            unsigned int pending = 0;
+            colors.clear();
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                const unsigned char* pixel = row + i * 4;
+                const quint32 key = getKey(pixel);
+                const quint64 entry = slot(key).load(std::memory_order_relaxed);
+                const QRgb color = QRgb(entry);
+                if (quint32(entry >> 32) == key && color != 0)
+                {
+                    output[3 * i] = qRed(color);
+                    output[3 * i + 1] = qGreen(color);
+                    output[3 * i + 2] = qBlue(color);
+                }
+                else
+                {
+                    misses[pending++] = i;
+                    for (unsigned int c = 0; c < 4; ++c)
+                    {
+                        colors.push_back(float(pixel[c] * (1.0 / 255.0)));
+                    }
+                }
+            }
+            if (pending)
+            {
+                space->fillRGBBuffer(colors, rgb.data(), intent, cms, reporter);
+                for (unsigned int j = 0; j < pending; ++j)
+                {
+                    const unsigned int i = misses[j];
+                    const unsigned char* value = rgb.data() + 3 * j;
+                    std::memcpy(output + 3 * i, value, 3);
+                    const quint32 key = getKey(row + i * 4);
+                    const QRgb color = qRgb(value[0], value[1], value[2]);
+                    slot(key).store((quint64(key) << 32) | color, std::memory_order_relaxed);
+                }
+            }
+            row += 4 * count;
+            output += 3 * count;
+            first += count;
+        }
+    }
+
+private:
+    static quint32 getKey(const unsigned char* pixel)
+    {
+        quint32 key;
+        std::memcpy(&key, pixel, sizeof(key));
+        return key;
+    }
+
+    std::atomic<quint64>& slot(quint32 key)
+    {
+        return m_entries[(key * 2654435769u) >> (32 - INDEX_BITS)];
+    }
+
+    // The tag and opaque RGB value are published together. A collision or
+    // competing worker can only cause a miss. Zero denotes an unused entry.
+    std::array<std::atomic<quint64>, CAPACITY> m_entries = {};
 };
 
 class PDFDecodeTransform
@@ -423,6 +509,24 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                std::unique_ptr<PDFCMYKImageCache> cmykCache;
+                // Only large, byte-aligned DeviceCMYK images with a profile can
+                // amortize the 1 MiB table. Other images keep the row transform.
+                if (getColorSpace() == ColorSpace::DeviceCMYK && imageData.getBitsPerComponent() == 8 &&
+                    decode.empty() && imageData.getStride() >= quint64(imageWidth) * 4 &&
+                    quint64(imageWidth) * imageHeight >= 2 * PDFCMYKImageCache::CAPACITY &&
+                    cms && !cms->getDeviceProfileName(PDFCMS::ColorSpaceType::DeviceCMYK).isEmpty())
+                {
+                    try
+                    {
+                        cmykCache = std::make_unique<PDFCMYKImageCache>();
+                    }
+                    catch (const std::bad_alloc&)
+                    {
+                        // Conversion also works without the optional cache.
+                    }
+                }
+
                 // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
                 uchar* const pixels = image.bits();
                 const qsizetype stride = image.bytesPerLine();
@@ -439,12 +543,18 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
 
                     try
                     {
+                        unsigned char* outputLine = pixels + i * stride;
+                        if (cmykCache)
+                        {
+                            cmykCache->convert(imageData.getRow(i), imageWidth, outputLine, this, cms, intent, &rowReporter);
+                            return;
+                        }
+
                         PDFBitReader reader(&imageData.getData(), imageData.getBitsPerComponent());
                         reader.seek(i * imageData.getStride());
 
                         const double max = reader.max();
                         const double coefficient = 1.0 / max;
-                        unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
                         inputColors.resize(size_t(imageWidth) * componentCount);

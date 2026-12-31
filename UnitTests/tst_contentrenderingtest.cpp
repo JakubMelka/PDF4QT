@@ -116,6 +116,7 @@ private Q_SLOTS:
     void blendTargetStorage();
     void parallelImageErrors();
     void cmykImageWithoutProfile();
+    void cmykProfileCache();
     void placedImage_data();
     void placedImage();
     void imageOpacity_data();
@@ -367,6 +368,64 @@ void ContentRenderingTest::cmykImageWithoutProfile()
             const float ink = float(c / 255.0);
             QCOMPARE(image.pixel(c, k), QColor::fromCmykF(ink, ink, ink, float(k / 255.0)).rgb());
         }
+    }
+}
+
+void ContentRenderingTest::cmykProfileCache()
+{
+    // Model two different transforms without requiring an installed ICC profile.
+    class Profile final : public pdf::PDFCMSGeneric
+    {
+    public:
+        QString getDeviceProfileName(ColorSpaceType) const override { return QStringLiteral("CMYK"); }
+
+        bool fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors, pdf::RenderingIntent intent,
+                                         unsigned char* output, pdf::PDFRenderErrorReporter* reporter) const override
+        {
+            converted += colors.size() / 4;
+            if (!PDFCMSGeneric::fillRGBBufferFromDeviceCMYK(colors, intent, output, reporter))
+            {
+                return false;
+            }
+            if (intent == pdf::RenderingIntent::Saturation)
+            {
+                for (size_t i = 0; i < colors.size() / 4 * 3; ++i)
+                {
+                    output[i] = 255 - output[i];
+                }
+            }
+            return true;
+        }
+
+        mutable std::atomic<size_t> converted = 0;
+    };
+
+    // A partial last batch and unaligned rows. The first two samples collide
+    // in the table on little-endian systems. Include both white and black.
+    constexpr int WIDTH = 513;
+    constexpr int HEIGHT = 513;
+    const QByteArray pattern = QByteArray::fromHex("00000000 13ba0200 12345678 ffffffff 00ff0000 0020c09a 00ff0000 00ff0000");
+    const QByteArray row = pattern.repeated(64) + QByteArray::fromHex("0000ff00 7f");
+    const pdf::PDFImageData data(4, 8, WIDTH, HEIGHT, WIDTH * 4 + 1, pdf::PDFImageData::MaskingType::None,
+                                 row.repeated(HEIGHT), {}, {}, {});
+    const auto space = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+    const pdf::PDFCMSGeneric reference;
+    pdf::PDFRenderErrorReporterDummy reporter;
+    QImage expected = space->getImage(data, pdf::PDFImageData(), &reference, pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(expected.size(), QSize(WIDTH, HEIGHT));
+
+    using Strategy = pdf::PDFExecutionPolicy::Strategy;
+    const auto restore = qScopeGuard([]() { pdf::PDFExecutionPolicy::setStrategy(Strategy::PageMultithreaded); });
+    pdf::PDFExecutionPolicy::setStrategy(Strategy::AlwaysMultithreaded);
+    Profile profile;
+    for (const auto intent : { pdf::RenderingIntent::Perceptual, pdf::RenderingIntent::Saturation })
+    {
+        profile.converted = 0;
+        const QImage actual = space->getImage(data, pdf::PDFImageData(), &profile, intent, &reporter, nullptr);
+        QCOMPARE(actual, expected);
+        QVERIFY(profile.converted > 0);
+        QVERIFY(profile.converted < WIDTH * HEIGHT);
+        expected.invertPixels();
     }
 }
 
