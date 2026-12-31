@@ -659,7 +659,8 @@ public:
     virtual qint64 getWork(const QRect& bounds) const override { return getPixelWork(bounds) + DRAWING_WORK + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
     virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
     virtual void addObject(const QRect& bounds) const override;
-    virtual void finishObjects(PDFRasterPreparation& preparation) const override;
+    virtual void addDrawing(const PDFRasterDrawing& drawing) const override;
+    virtual void finishDrawings(PDFRasterPreparation& preparation) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
@@ -855,13 +856,21 @@ void PDFRasterImageSource::addObject(const QRect& bounds) const
     {
         m_paintSource->addObject(bounds);
     }
+}
+
+void PDFRasterImageSource::addDrawing(const PDFRasterDrawing& drawing) const
+{
+    if (m_paintSource)
+    {
+        m_paintSource->addDrawing(drawing);
+    }
     if (m_imageColors)
     {
-        m_imageColors->addPixels(qint64(bounds.width()) * bounds.height());
+        m_imageColors->addPixels(drawing.count * drawing.area.width() * drawing.area.height());
     }
 }
 
-void PDFRasterImageSource::finishObjects(PDFRasterPreparation& preparation) const
+void PDFRasterImageSource::finishDrawings(PDFRasterPreparation& preparation) const
 {
     if (m_imageColors)
     {
@@ -1163,7 +1172,8 @@ public:
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
     virtual bool isMovable() const override { return !m_paintSource || m_paintSource->isMovable(); }
     virtual void addObject(const QRect& bounds) const override;
-    virtual void finishObjects(PDFRasterPreparation& preparation) const override;
+    virtual void addDrawing(const PDFRasterDrawing& drawing) const override;
+    virtual void finishDrawings(PDFRasterPreparation& preparation) const override;
     virtual qint64 getWork(const QRect& bounds) const override;
     virtual qint64 getLimitedWork(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
@@ -1476,12 +1486,20 @@ void PDFRasterImageStripSource::addObject(const QRect& bounds) const
     {
         m_paintSource->addObject(bounds);
     }
-    visitStrips(getOriented(bounds), QPointF(), [](const Strip& strip, const QRect& pixels) { strip.source->addObject(pixels); });
 }
 
-void PDFRasterImageStripSource::finishObjects(PDFRasterPreparation& preparation) const
+void PDFRasterImageStripSource::addDrawing(const PDFRasterDrawing& drawing) const
 {
-    std::for_each(m_strips.cbegin(), m_strips.cend(), [&preparation](const Strip& strip) { strip.source->finishObjects(preparation); });
+    if (m_paintSource)
+    {
+        m_paintSource->addDrawing(drawing);
+    }
+    visitStrips(getOriented(drawing.area), QPointF(), [&drawing](const Strip& strip, const QRect& pixels) { strip.source->addDrawing(PDFRasterDrawing{ pixels, drawing.count, drawing.isMoved }); });
+}
+
+void PDFRasterImageStripSource::finishDrawings(PDFRasterPreparation& preparation) const
+{
+    std::for_each(m_strips.cbegin(), m_strips.cend(), [&preparation](const Strip& strip) { strip.source->finishDrawings(preparation); });
 }
 
 void PDFRasterImageStripSource::getRows(const Rows& rows, PDFTileRenderer& renderer) const

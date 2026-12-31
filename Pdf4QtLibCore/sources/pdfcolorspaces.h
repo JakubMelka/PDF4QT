@@ -86,11 +86,12 @@ static constexpr const char* CAL_WHITE_POINT = "WhitePoint";
 static constexpr const char* CAL_BLACK_POINT = "BlackPoint";
 static constexpr const char* CAL_GAMMA = "Gamma";
 static constexpr const char* CAL_MATRIX = "Matrix";
-static constexpr const char* CAL_RANGE = "Range";
+
+/// Ranges of the components of the spaces Lab and ICCBased
+static constexpr const char* COLOR_COMPONENT_RANGE = "Range";
 
 static constexpr const char* ICCBASED_ALTERNATE = "Alternate";
 static constexpr const char* ICCBASED_N = "N";
-static constexpr const char* ICCBASED_RANGE = "Range";
 
 enum class BlackPointCompensationMode
 {
@@ -692,6 +693,14 @@ protected:
                                                                  const QByteArray& name,
                                                                  int recursion,
                                                                  std::set<QByteArray>& usedNames);
+
+    /// Reads the ranges of the components (the entry Range). An array of another size, or with a minimum over the maximum, or with a number that is not
+    /// finite, is not valid, the ranges stay as they are then.
+    /// \param document Document
+    /// \param dictionary Dictionary with the entry
+    /// \param ranges The minimum and the maximum of each component
+    /// \param count Count of the numbers
+    static void readRanges(const PDFDocument* document, const PDFDictionary* dictionary, PDFColorComponent* ranges, size_t count);
 
     /// Converts XYZ value to the standard RGB value (linear). No gamma correction is applied.
     /// Default transformation matrix is applied.

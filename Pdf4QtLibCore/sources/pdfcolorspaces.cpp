@@ -1622,6 +1622,21 @@ static constexpr const PDFColorComponentMatrix<3, 3> matrixXYZtoRGB(
      0.0557f, -0.2040f,  1.0570f
 );
 
+void PDFAbstractColorSpace::readRanges(const PDFDocument* document, const PDFDictionary* dictionary, PDFColorComponent* ranges, size_t count)
+{
+    std::vector<PDFColorComponent> values(ranges, ranges + count);
+    PDFDocumentDataLoaderDecorator loader(document);
+    loader.readNumberArrayFromDictionary(dictionary, COLOR_COMPONENT_RANGE, values.begin(), values.end());
+    for (size_t i = 0; i + 1 < count; i += 2)
+    {
+        if (!std::isfinite(values[i]) || !std::isfinite(values[i + 1]) || values[i] > values[i + 1])
+        {
+            return;
+        }
+    }
+    std::copy(values.cbegin(), values.cend(), ranges);
+}
+
 PDFColor3 PDFAbstractColorSpace::convertXYZtoRGB(const PDFColor3& xyzColor)
 {
     return matrixXYZtoRGB * xyzColor;
@@ -1930,7 +1945,7 @@ PDFColorSpacePointer PDFLabColorSpace::createLabColorSpace(const PDFDocument* do
 
     PDFDocumentDataLoaderDecorator loader(document);
     loader.readNumberArrayFromDictionary(dictionary, CAL_BLACK_POINT, blackPoint.begin(), blackPoint.end());
-    loader.readNumberArrayFromDictionary(dictionary, CAL_RANGE, minMax.begin(), minMax.end());
+    readRanges(document, dictionary, minMax.data(), minMax.size());
 
     return PDFColorSpacePointer(new PDFLabColorSpace(whitePoint, blackPoint, minMax[0], minMax[1], minMax[2], minMax[3]));
 }
@@ -2185,9 +2200,7 @@ PDFColorSpacePointer PDFICCBasedColorSpace::createICCBasedColorSpace(const PDFDi
         throw PDFException(PDFTranslationContext::tr("Too much color components for ICC based profile."));
     }
 
-    auto itStart = ranges.begin();
-    auto itEnd = std::next(itStart, rangeSize);
-    loader.readNumberArrayFromDictionary(dictionary, ICCBASED_RANGE, itStart, itEnd);
+    readRanges(document, dictionary, ranges.data(), rangeSize);
 
     return PDFColorSpacePointer(new PDFICCBasedColorSpace(qMove(alternateColorSpace), ranges, qMove(profile.data), qMove(profile.checksum), loader.readReferenceFromDictionary(dictionary, "Metadata")));
 }

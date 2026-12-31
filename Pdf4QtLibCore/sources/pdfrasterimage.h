@@ -163,7 +163,7 @@ public:
     const PDFRasterObjectColorConversion& getConversion() const { return m_conversion; }
 
     /// Pixels to be drawn by the conversion
-    void addPixels(qint64 count) { m_pixelCount += count; }
+    void addPixels(double count) { m_pixelCount += count; }
 
     /// Creates the table for the tints, if it is useful for the pixels added until now and if there is memory for it
     void createTable(PDFRasterPreparation& preparation);
@@ -184,7 +184,7 @@ private:
     static constexpr int VALUE_COUNT = 65536;
 
     /// Fewer pixels are faster without the table, which has to be cleared. They are those of four tiles.
-    static constexpr qint64 MINIMUM_PIXEL_COUNT = 65536;
+    static constexpr double MINIMUM_PIXEL_COUNT = 65536.0;
 
     /// Can be the tints kept?
     bool isPossible() const { return m_conversion.getSourceCount() == 1 && m_conversion.isPainted() && !m_conversion.isDirect(); }
@@ -198,7 +198,7 @@ private:
     PDFRasterObjectColorConversion m_conversion;
     float m_offset = 0.0f;
     float m_factor = 1.0f;
-    qint64 m_pixelCount = 0;
+    double m_pixelCount = 0.0;
     std::vector<int> m_planes;                  ///< The painted planes
 
     /// The bits of the tints of each value for all the planes, increased by one; 0 = not computed yet. The first plane is written as the last one. More threads

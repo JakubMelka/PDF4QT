@@ -425,6 +425,8 @@ private slots:
     void geometryInvalid();
     void geometryRange();
 
+    void wrongRanges_data();
+    void wrongRanges();
     void labColors_data();
     void labColors();
     void labImages();
@@ -1072,6 +1074,89 @@ void ColorsAndShadingsTest::geometryRange()
     QVERIFY(!geometries[0].isTouched(QRectF(0, 0, 10, 10), { 0.0, 1.0 }));
     const PDFShadingGeometry large = PDFShadingGeometry::createRadial(QPointF(0, 0), 100, QPointF(0, 0), 200, false, false);
     QVERIFY(!large.isTouched(QRectF(0, 0, 10, 10), { 0.0, 1.0 }));
+}
+
+void ColorsAndShadingsTest::wrongRanges_data()
+{
+    // Tables 64 and 65: the minimum is before the maximum. An array with another order, with too large numbers or of another size is not valid, so it has
+    // no effect, also on the components with a right pair.
+    QTest::addColumn<QByteArray>("space");
+    QTest::addColumn<QByteArray>("range");
+    QTest::addColumn<QList<double>>("expected");
+    const QByteArray lab = "[/Lab << /WhitePoint [0.9505 1.0000 1.0890] $ >>]";
+    const QByteArray huge = QByteArray("9").repeated(60) + ".0";
+    const QList<double> labDefault = { 0, 100, -100, 100, -100, 100 };
+    QTest::newRow("Lab, none") << lab << QByteArray() << labDefault;
+    QTest::newRow("Lab, right") << lab << QByteArray("/Range [-20 30 5 5]") << QList<double>{ 0, 100, -20, 30, 5, 5 };
+    QTest::newRow("Lab, order") << lab << QByteArray("/Range [127 -128 127 -128]") << labDefault;
+    QTest::newRow("Lab, order of one pair") << lab << QByteArray("/Range [-20 20 20 -20]") << labDefault;
+    QTest::newRow("Lab, large number") << lab << "/Range [-20 20 0 " + huge + "]" << labDefault;
+    QTest::newRow("Lab, large negative number") << lab << "/Range [-" + huge + " 20 -20 20]" << labDefault;
+    QTest::newRow("Lab, size") << lab << QByteArray("/Range [-20 20]") << labDefault;
+    for (const int count : { 1, 3, 4 })
+    {
+        const QByteArray space = "ICCBased " + QByteArray::number(count);
+        QList<double> all;
+        QList<double> part;
+        QByteArray order = "/Range [";
+        QByteArray pair = "/Range [";
+        QByteArray large = "/Range [";
+        QByteArray right = "/Range [";
+        for (int i = 0; i < count; ++i)
+        {
+            all << 0.0 << 1.0;
+            part << 0.25 << 0.5;
+            order += "1 0 ";
+            pair += i + 1 < count ? "0.25 0.5 " : "0.5 0.25 ";
+            large += "0.25 " + (i + 1 < count ? QByteArray("0.5 ") : huge);
+            right += "0.25 0.5 ";
+        }
+        QTest::newRow((space + ", none").constData()) << space << QByteArray() << all;
+        QTest::newRow((space + ", right").constData()) << space << right + "]" << part;
+        QTest::newRow((space + ", order").constData()) << space << order + "]" << all;
+        QTest::newRow((space + ", order of one pair").constData()) << space << pair + "]" << all;
+        QTest::newRow((space + ", large number").constData()) << space << large + "]" << all;
+    }
+}
+
+void ColorsAndShadingsTest::wrongRanges()
+{
+    QFETCH(QByteArray, space);
+    QFETCH(QByteArray, range);
+    QFETCH(QList<double>, expected);
+    const auto create = [&space](const QByteArray& entry)
+    {
+        const bool isProfile = space.startsWith("ICCBased");
+        const QByteArray profile = Helper::createStream(isProfile ? "/N " + space.last(1) + " " + entry : QByteArray(), "no profile");
+        const QByteArray definition = isProfile ? QByteArray("[/ICCBased 5 0 R]") : QByteArray(space).replace("$", entry);
+        PDFDocument document = Helper::createDocument("/ColorSpace << /C " + definition + " >>", QByteArray(), { profile });
+        const PDFDictionary* resources = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getResources());
+        const PDFDictionary* colorSpaces = document.getDictionaryFromObject(resources->get("ColorSpace"));
+        return PDFAbstractColorSpace::createColorSpace(colorSpaces, &document, nullptr, document.getObject(colorSpaces->get("C")));
+    };
+    const PDFColorSpacePointer colorSpace = create(range);
+    QVERIFY(colorSpace);
+    QCOMPARE(qsizetype(2 * colorSpace->getColorComponentCount()), expected.size());
+    const bool isLab = colorSpace->getColorSpace() == PDFAbstractColorSpace::ColorSpace::Lab;
+    PDFColor color;
+    PDFColor limited;
+    for (size_t i = 0; i < colorSpace->getColorComponentCount(); ++i)
+    {
+        const auto [minimum, maximum] = colorSpace->getColorComponentRange(i);
+        QCOMPARE(double(minimum), expected[qsizetype(2 * i)]);
+        QCOMPARE(double(maximum), expected[qsizetype(2 * i + 1)]);
+
+        // Out of the narrow ranges
+        const float value = isLab ? (i == 0 ? 60.0f : 45.0f) : i % 2 == 0 ? 0.75f : 0.125f;
+        color.push_back(value);
+        limited.push_back(float(std::clamp(double(value), expected[qsizetype(2 * i)], expected[qsizetype(2 * i + 1)])));
+    }
+
+    // The color is that of the color cut to the ranges in the space without the entry
+    const PDFCMSGeneric cms;
+    PDFRenderErrorReporterDummy reporter;
+    const PDFColorSpacePointer plain = create(QByteArray());
+    QCOMPARE(colorSpace->getColor(color, &cms, RenderingIntent::Perceptual, &reporter), plain->getColor(limited, &cms, RenderingIntent::Perceptual, &reporter));
 }
 
 void ColorsAndShadingsTest::labColors_data()

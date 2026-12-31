@@ -1806,6 +1806,42 @@ PDFRasterDrawListBuilder::Mask PDFRasterDrawListBuilder::getPaintComponents(cons
     return painted;
 }
 
+void PDFRasterDrawList::addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const
+{
+    // Each nested list is visited once, however many objects need it
+    std::vector<QRect> maskAreas(m_masks.size());
+    for (const PDFRasterDrawElement& element : m_elements)
+    {
+        const QRect area = element.bounds.intersected(drawing.area);
+        if (area.isEmpty())
+        {
+            continue;
+        }
+        for (const PDFRasterDrawPaint* paint : { &element.fill, &element.stroke })
+        {
+            if (paint->source >= 0)
+            {
+                m_sources[size_t(paint->source)]->addDrawing(PDFRasterDrawing{ area, drawing.count, drawing.isMoved });
+            }
+        }
+        if (element.mask >= 0)
+        {
+            maskAreas[size_t(element.mask)] |= area;
+        }
+    }
+    for (const std::shared_ptr<const PDFRasterSource>& source : m_sources)
+    {
+        source->finishDrawings(preparation);
+    }
+    for (size_t i = 0; i < m_masks.size(); ++i)
+    {
+        if (!maskAreas[i].isEmpty())
+        {
+            m_masks[i]->addDrawing(PDFRasterDrawing{ maskAreas[i], drawing.count, drawing.isMoved }, preparation);
+        }
+    }
+}
+
 void PDFRasterDrawListBuilder::finishElements()
 {
     std::unordered_set<int> clips;
@@ -1831,6 +1867,11 @@ void PDFRasterDrawListBuilder::finishElements()
     for (const std::shared_ptr<const PDFRasterSource>& source : m_list.m_sources)
     {
         source->finishObjects(*m_preparation);
+    }
+    if (m_root.kind == PDFRasterDrawListRoot::Kind::Page)
+    {
+        // The others are drawn only with the objects of the page
+        m_list.addDrawing(PDFRasterDrawing{ QRect(QPoint(0, 0), m_settings.size) }, *m_preparation);
     }
     clips.erase(0);
     masks.erase(-1);

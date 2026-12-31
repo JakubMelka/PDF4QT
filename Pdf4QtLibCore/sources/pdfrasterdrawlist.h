@@ -58,6 +58,14 @@ struct PDFShadingMeshData;
 struct PDFRasterDrawListSettings;
 struct PDFRasterPreparation;
 
+/// How many times a rectangle of a list is painted on the page. Only the speed can depend on it, never a color.
+struct PDFRasterDrawing
+{
+    QRect area;             ///< Pixels of the list
+    double count = 1.0;     ///< In the cell of a pattern the mean of its pixels. It is estimated.
+    bool isMoved = false;   ///< Is the list drawn moved, by a vector that is not a whole number of pixels?
+};
+
 /// Colors of an object that is not painted by one color: an image, a shading, a tiling pattern. It is immutable, more threads
 /// use it at once; everything of one tile is in the memory of the renderer, which is passed to it.
 class PDF4QTLIBCORESHARED_EXPORT PDFRasterSource
@@ -139,6 +147,13 @@ public:
     /// All objects are known. The source can prepare data that make its drawing faster, the colors must not depend on the drawn part of the page.
     virtual void finishObjects(PDFRasterPreparation& preparation) const { Q_UNUSED(preparation); }
 
+    /// Tells the source the pixels that are really painted by it: those of one object, in the cell of a pattern with all its visible places. It is called only
+    /// when the whole list of the page is known, or before a cell is drawn in the preparation; then \p finishDrawings is called. Both can be repeated.
+    virtual void addDrawing(const PDFRasterDrawing& drawing) const { Q_UNUSED(drawing); }
+
+    /// The drawings of the list are known. The source can prepare data that make its drawing faster, but the bits of the colors must be the same without them.
+    virtual void finishDrawings(PDFRasterPreparation& preparation) const { Q_UNUSED(preparation); }
+
     /// Fills the rows. The values have to depend only on the pixel, not on the area.
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const = 0;
 };
@@ -166,6 +181,9 @@ public:
 
     /// Working memory of \p getValues in bytes, taken from PDFTileRenderer::getMemory
     virtual qint64 getMemorySize(int tileSize) const { Q_UNUSED(tileSize); return 0; }
+
+    /// The pixels of the mask that are really painted (PDFRasterDrawList::addDrawing)
+    virtual void addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const { Q_UNUSED(drawing); Q_UNUSED(preparation); }
 
     /// Computes the mask of the pixels of the plane. It is called once for a tile. The values have to depend only on the pixel.
     /// \param offset The mask is moved by it, it is zero if isMovable is false (PDFRasterSource::Rows::offset)
@@ -535,6 +553,10 @@ public:
 
     /// The part of it limited by PDFRasterDrawListSettings::maximumWork
     qint64 getLimitedWork() const { return m_limitedWork; }
+
+    /// Tells the sources of the list and of the lists nested in it what is really painted (PDFRasterSource::addDrawing). The list of a page does it itself. One
+    /// thread can call it, before the drawing.
+    void addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const;
 
     /// Memory of PDFTileRenderer for the drawing of the list inside of another one
     qint64 getNestedMemorySize() const;
