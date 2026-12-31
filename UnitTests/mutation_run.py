@@ -42,7 +42,7 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
     --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
-    --self-test      checks the script itself; with --tree also by the compiler of the tree (one minute)
+    --self-test      checks the script itself; with --tree also by the compiler of the tree (two minutes)
     --alone          a program for each mutation and all the tests, for a result that surprises
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
@@ -59,6 +59,9 @@ All mutations of a source are in one program, and a variable of the environment 
    both it and one, whose value is never another one, survive without any run.
 3. Each of the others runs alone in a process, only with the functions of the tests, in which its value was another one: first those
    that found the near mutations, the quick ones and those with the most differences.
+
+The rows of a function of the tests, which takes longer than 0.3 s, are divided into parts for 2 and 3. If a part does not pass alone
+(the rows need one another), the function stays whole.
 
 What cannot be a condition (a constexpr constant, the declaration in an if) gets a program of its own, a part of them as copies of their
 functions in common programs. If the end of a function is reached without its return, the program says nothing, and a program of its own
@@ -81,6 +84,7 @@ import ctypes
 import glob
 import hashlib
 import json
+import math
 import os
 import queue
 import random
@@ -153,6 +157,11 @@ MEMORY_LIMIT = 6 << 30
 
 LARGEST_USERS = 40              # Sources, which include a mutated header
 LARGEST_BUILD = 24              # Copies of functions in one program
+BUSY_MESSAGE = 'more processor time than usual'
+OTHER_PROGRAMS = 10.0           # So many times later comes a function of a program, which only uses the source
+PART_SECONDS = 0.3              # A function of the tests with a longer time is divided into parts of its rows
+LARGEST_PARTS = 40
+LARGEST_COMMAND = 30000         # Characters
 RECORD_FACTOR = 60.0            # The recording is so many times slower at most, else all is taken as different in the function
 
 # Which copies of the functions are used
@@ -1512,18 +1521,58 @@ class Tree:
 
 
 class TestProgram:
-    """A program of tests with the usual time of its functions"""
+    """A program of tests with the usual time of its functions. The rows of a long function are divided: 'function#3' is a part of them."""
 
     def __init__(self, name, left_out):
         self.name = name
         self.left_out = left_out
-        self.times = {}                 # function: seconds
+        self.times = {}                 # function or a part of it: seconds
+        self.rows = {}                  # function: names of its rows
+        self.parts = {}                 # part of a function: (its rows, seconds of the function)
 
     def set_times(self, output):
+        self.times = {}
+        self.rows = {}
+        self.parts = {}
         for match in re.finditer(r'<TestFunction name="(\w+)">(.*?)</TestFunction>', output, re.DOTALL):
             durations = re.findall(r'<Duration msecs="([\d.]+)"', match.group(2))
             if match.group(1) not in ('initTestCase', 'cleanupTestCase'):
                 self.times[match.group(1)] = float(durations[-1]) / 1000.0 if durations else 0.0
+                self.rows[match.group(1)] = list(dict.fromkeys(re.findall(r'<DataTag><!\[CDATA\[(.*?)\]\]></DataTag>', match.group(2))))
+
+    def divide(self, function):
+        """The rows of a long function are recorded and run in parts. Returns the parts, or the function."""
+        rows = self.rows.get(function, [])
+        seconds = self.times[function]
+        count = min(len(rows), LARGEST_PARTS, math.ceil(seconds / PART_SECONDS))
+        if count < 2 or not all(row.isascii() and row.isprintable() for row in rows):
+            return [function]
+        parts = ['{}#{}'.format(function, index) for index in range(count)]
+        del self.times[function]
+        for index, part in enumerate(parts):
+            self.parts[part] = (rows[len(rows) * index // count:len(rows) * (index + 1) // count], seconds)
+            self.times[part] = seconds / count
+        return parts
+
+    def unite(self, function):
+        for part in [part for part in self.parts if get_function(part) == function]:
+            self.times[function] = self.parts.pop(part)[1]
+            del self.times[part]
+
+    def get_arguments(self, functions):
+        """[(function or part, argument of the program)]"""
+        arguments = []
+        for function in functions:
+            arguments += [(function, get_function(function) + ':' + row) for row in self.parts[function][0]] if function in self.parts else [(function, function)]
+        return arguments
+
+    def get_longest(self, function):
+        """The seconds that the function or a part of it can take"""
+        return self.parts[function][1] if function in self.parts else self.times.get(function, 0.0)
+
+
+def get_function(part):
+    return part.partition('#')[0]
 
 
 class History:
@@ -1544,13 +1593,18 @@ class History:
             for mutation in mutations:
                 for line, program, function in self.kills[mutation.file]:
                     weights[(program, function)] += 1.0 / (1.0 + abs(line - mutation.line)) + 1e-3
-        return sorted((item for item in weights if item in times), key=lambda item: weights[item] / (0.05 + times[item]), reverse=True)[:6]
+        # An older result does not know the part of the function
+        for program, part in times:
+            weights[(program, part)] += weights.get((program, get_function(part)), 0.0) if part != get_function(part) else 0.0
+        return sorted((item for item in weights if item in times and weights[item] > 0.0), key=lambda item: weights[item] / (0.05 + times[item]), reverse=True)[:6]
 
     def get_order(self, mutation, programs, functions):
         """[(program, [functions])] in the order of the runs. The functions are {(program, function): how often was the value different}."""
         times = {(program.name, function): seconds for program in programs for function, seconds in program.times.items() if (program.name, function) in functions}
         best = self.get_best([mutation], times)
-        rest = sorted((item for item in times if item not in best), key=lambda item: (0.02 + times[item]) / (1.0 + functions[item]))
+        # The first program is the own test of the source, the others only use it
+        first = programs[0].name
+        rest = sorted((item for item in times if item not in best), key=lambda item: (0.02 + times[item]) / (1.0 + functions[item]) * (1.0 if item[0] == first else OTHER_PROGRAMS))
         order = []
         for program, function in best + rest:
             if order and order[-1][0] == program:
@@ -1671,8 +1725,20 @@ class Worker:
         return next((line.strip() for line in self.error.splitlines() if 'error' in line), self.error.strip())[-200:]
 
     def run_functions(self, name, functions, limit):
-        """Returns (result, function, message): passed, killed, timeout. The logger of plain texts does not write to a pipe on Windows."""
-        command = [os.path.join(self.binaries, name + '.exe'), '-nocrashhandler', '-o', '-,xml'] + functions
+        """Returns (result, function, message): passed, killed, timeout. The limits are the seconds for all of them and {function: seconds}. The logger
+        of plain texts does not write to a pipe on Windows."""
+        program = self.run.get_program(name)
+        arguments = program.get_arguments(functions)
+        size = 0
+        for index, (function, argument) in enumerate(arguments):
+            size += len(argument) + 3
+            if size > LARGEST_COMMAND:
+                following = [other for other in functions if other in {other for other, _ in arguments[index:]} and other not in {other for other, _ in arguments[:index]}] or [function]
+                first = [other for other in functions if other not in following]
+                if first:
+                    result = self.run_functions(name, first, limit)
+                    return result if result[0] != 'passed' else self.run_functions(name, following, limit)
+        command = [os.path.join(self.binaries, name + '.exe'), '-nocrashhandler', '-o', '-,xml'] + [argument for _, argument in arguments]
         process = subprocess.Popen(command, creationflags=NO_WINDOW, cwd=self.directory, env=self.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         lines = queue.Queue()
 
@@ -1683,7 +1749,9 @@ class Worker:
 
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        total, longest = limit
+        total, limits = limit
+        longest = max(limits.values())
+        count = 0                   # Of the functions begun
         begin = last = time.monotonic()
         last_time = 0.0             # Of the processor
         current = functions[0] if functions else ''
@@ -1700,7 +1768,7 @@ class Worker:
                     used = get_process_time(process)
                     is_starved = used < total and used - last_time < longest and now < min(begin + STARVED_FACTOR * total, last + STARVED_FACTOR * longest)
                     if not is_starved:
-                        result = ('timeout', current, '')
+                        result = ('timeout', current, BUSY_MESSAGE if used >= total or used - last_time >= longest else '')
                     else:
                         time.sleep(0.2)
                 continue
@@ -1718,7 +1786,10 @@ class Worker:
                 continue
             match = re.match(r'<TestFunction name="(\w+)">', text)
             if match:
-                current = match.group(1)
+                if match.group(1) not in ('initTestCase', 'cleanupTestCase') and count < len(arguments):
+                    current = arguments[count][0]
+                    longest = limits[current]
+                    count += 1
             elif re.match(r'<Incident type="(?:fail|xpass)"', text):
                 message = ''
         if process.poll() is None:
@@ -1755,11 +1826,11 @@ class Worker:
             while names:
                 limit = self.run.get_limit(name, names)
                 result, function, message = self.run_functions(name, names, limit)
-                if result != 'passed' and (result == 'timeout' or re.search(r'\d ms\b|timer|elapsed', message)):
+                if result != 'passed' and (result == 'timeout' and message != BUSY_MESSAGE or re.search(r'\d ms\b|timer|elapsed', message)):
                     # The machine can be busy: the same function alone again, then the next ones
                     position = names.index(function) if function in names else 0
                     repeated = [function] if function in names else names
-                    result, _, message = self.run_functions(name, repeated, tuple(2 * value for value in limit))
+                    result, _, message = self.run_functions(name, repeated, (2 * limit[0], {item: 2 * seconds for item, seconds in limit[1].items()}))
                     if result == 'passed':
                         names = names[position + 1:] if function in names else []
                         continue
@@ -1899,7 +1970,7 @@ class Worker:
             return False
         record = {'result': 'survived' if result == 'passed' else result}
         if name:
-            record['test'] = name + '.' + function
+            record['test'] = name + '.' + get_function(function)
             self.run.history.add(candidate.mutation, name, function)
         if message:
             record['message'] = message[:300]
@@ -2080,10 +2151,14 @@ class Run:
             return list(executor.map(function, items))
 
     def get_limit(self, name, functions):
-        """The limits of the time in seconds: of the functions together and of one of them"""
-        program = next(program for program in self.programs if program.name == name)
-        times = [program.times.get(function, 0.0) for function in functions]
-        return SLACK_SECONDS + TIME_FACTOR * sum(times), SLACK_SECONDS + TIME_FACTOR * max(times)
+        """The limits of the time in seconds: of the functions together and of each of them"""
+        program = self.get_program(name)
+        times = {function: program.get_longest(function) for function in functions}
+        together = {get_function(function): seconds for function, seconds in times.items()}
+        return SLACK_SECONDS + TIME_FACTOR * sum(together.values()), {function: SLACK_SECONDS + TIME_FACTOR * seconds for function, seconds in times.items()}
+
+    def get_program(self, name):
+        return next(program for program in self.programs if program.name == name)
 
     def get_source(self, mutation):
         return next(source for source in self.sources if source.name == mutation.file)
@@ -2189,40 +2264,55 @@ class Run:
         """Runs each function of the tests alone. Returns the numbers reached and {number: {(program, function): how often was the value different}}."""
         reached = set()
         different = collections.defaultdict(dict)
-        lock = threading.Lock()
         runners = queue.Queue()
         for index in range(self.arguments.jobs):
             runners.put(recorder.get_runner(index))
 
-        def run_function(item):
+        def run_part(item):
+            """Returns {number: (reached, different)}, None = nothing is known"""
             runner = runners.get()
             try:
                 path = os.path.join(runner.directory, 'record')
                 for old in glob.glob(glob.escape(path) + '.*'):
                     os.remove(old)
                 runner.environment['PDF4QT_MUTATION_RECORD'] = path
-                limit = SLACK_SECONDS + RECORD_FACTOR * self.times[item]
-                result, _, message = runner.run_functions(item[0], [item[1]], (limit, limit))
+                limit = SLACK_SECONDS + RECORD_FACTOR * self.get_program(item[0]).get_longest(item[1])
+                result, _, message = runner.run_functions(item[0], [item[1]], (limit, {item[1]: limit}))
                 files = glob.glob(glob.escape(path) + '.*')
-                with lock:
-                    if result != 'passed' or not files:
-                        # Nothing is known about it, so it is run for all of them
-                        print('{}.{} cannot be recorded: {} {}'.format(item[0], item[1], result, message[:200]), flush=True)
-                        for number in range(count):
-                            reached.add(number)
-                            different[number][item] = 1
-                        return
-                    for name in files:
-                        with open(name, encoding='ascii') as file:
-                            for line in file:
-                                number, _, differences = (int(value) for value in line.split())
-                                reached.add(number)
-                                if differences:
-                                    different[number][item] = max(differences, different[number].get(item, 0))
+                if result != 'passed' or not files:
+                    print('{}.{} cannot be recorded: {} {}'.format(item[0], item[1], result, message[:200]), flush=True)
+                    return None
+                values = {}
+                for name in files:
+                    with open(name, encoding='ascii') as file:
+                        for line in file:
+                            number, _, differences = (int(value) for value in line.split())
+                            values[number] = max(differences, values.get(number, 0))
+                return values
             finally:
                 runners.put(runner)
 
-        self.share(run_function, sorted(self.times, key=self.times.get, reverse=True), self.arguments.jobs)
+        def run_all(items):
+            for item, values in zip(items, self.share(run_part, items, self.arguments.jobs)):
+                if values is None and item[1] != get_function(item[1]):
+                    united.add((item[0], get_function(item[1])))
+                recorded[item] = values
+
+        recorded = {}
+        united = set()                  # The rows of these functions do not run alone
+        run_all(sorted(((program.name, part) for program in self.programs for function in list(program.times) for part in program.divide(function)),
+                       key=lambda item: self.get_program(item[0]).times[item[1]], reverse=True))
+        for name, function in united:
+            self.get_program(name).unite(function)
+            recorded = {item: values for item, values in recorded.items() if (item[0], get_function(item[1])) != (name, function)}
+        run_all(sorted(united))
+        self.times = {(program.name, function): seconds for program in self.programs for function, seconds in program.times.items()}
+        for item, values in recorded.items():
+            # Nothing is known about a function: it is run for all of them
+            for number, differences in (dict.fromkeys(range(count), 1) if values is None else values).items():
+                reached.add(number)
+                if differences:
+                    different[number][item] = differences
         return reached, different
 
     def execute_others(self, source, candidates):
@@ -2248,7 +2338,8 @@ class Run:
                 self.save_survivor(candidate)
         candidates = [candidate for candidate in candidates if not candidate.reason]
         switched = [candidate for candidate in candidates if source.get_switched(candidate.mutation)]
-        count = (len(switched) + LARGEST_BUILD - 1) // LARGEST_BUILD
+        # Each program is run by one worker
+        count = max((len(switched) + LARGEST_BUILD - 1) // LARGEST_BUILD, min(len(switched), self.arguments.jobs))
         work = collections.deque([switched[index::count] for index in range(count)])
         used = {id(candidate) for candidate in switched}
         work.extend([candidate] for candidate in candidates if id(candidate) not in used)
@@ -2768,6 +2859,18 @@ def self_test(tree):
         keys = {(other.get_unit(mutation.begin).name, mutation.key) for mutation in others}
         check('changed keys', {unit.name for unit, key in ((source.get_unit(mutation.begin), mutation.key) for mutation in mutations) if (unit.name, key) not in keys}, changed_keys)
     check('unique keys', len({mutation.key for mutation in mutations}), len(mutations))
+
+    # The rows of a long function are divided, each is in one part
+    program = TestProgram('Tests', [])
+    texts = ['<TestFunction name="{}">{}<Duration msecs="{}"/></TestFunction>'.format(name, ''.join('<Incident type="pass"><DataTag><![CDATA[{}]]></DataTag></Incident>'.format(row) for row in rows), time)
+             for name, rows, time in (('initTestCase', [], 9000), ('longOne', ['a', 'b:c', 'd e'], 3000), ('quickOne', ['a', 'b'], 10), ('longWithoutRows', [], 5000), ('sign', ['\u00e1', 'b'], 5000))]
+    program.set_times('\n'.join(texts))
+    check('functions', sorted(program.times), ['longOne', 'longWithoutRows', 'quickOne', 'sign'])
+    check('parts', [part for function in sorted(program.times) for part in program.divide(function)], ['longOne#0', 'longOne#1', 'longOne#2', 'longWithoutRows', 'quickOne', 'sign'])
+    check('arguments', [argument for _, argument in program.get_arguments(['quickOne', 'longOne#1', 'longWithoutRows', 'longOne#0'])], ['quickOne', 'longOne:b:c', 'longWithoutRows', 'longOne:a'])
+    check('time of a part', (program.times['longOne#1'], program.get_longest('longOne#1')), (1.0, 3.0))
+    program.unite('longOne')
+    check('united', (program.times['longOne'], sorted(program.times)), (3.0, ['longOne', 'longWithoutRows', 'quickOne', 'sign']))
     if tree:
         test_programs(tree, check)
     for error in errors:
