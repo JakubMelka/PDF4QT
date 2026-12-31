@@ -493,6 +493,9 @@ public:
 
     }
 
+    /// Legs of a control polygon that are not longer have no direction: the ends of the leg are one point
+    double getMinimumLegLength() const { return 0.01 * tolerance; }
+
     const double tolerance;
     const size_t maximumCount;
     const bool isLast;
@@ -641,11 +644,37 @@ void PDFRasterFillFlattener::addCurve(const std::array<QPointF, 4>& points, int 
     addCurve(secondHalf, depth + 1);
 }
 
+/// Curves of a flattened path, for the directions of their tangents
+struct PDFRasterFlattenedCurves
+{
+    using Curve = std::array<QPointF, 4>;
+
+    /// A line of a curve
+    struct Line
+    {
+        int element = 0;        ///< The line in the path, which ends by this element
+        int curve = 0;          ///< Index of the curve
+        int index = 0;          ///< The curve is divided evenly in its parameter, this is one of the parts
+        int count = 1;
+        bool isFirst = false;   ///< Does the curve of the document begin by this line?
+        bool isLast = false;
+    };
+
+    std::vector<Line> lines;    ///< Sorted by their elements
+    std::vector<Curve> curves;  ///< Whole curves, or the parts to which they were divided
+
+    /// Vector in the direction of the tangent; zero, if the curve has no direction there. At the ends it goes to the next control point that is another one.
+    /// \param minimumLength Control points that are not farther from the end in the device are the same point
+    static QPointF getDirection(const Curve& curve, double t, const QTransform& toDevice, double minimumLength);
+};
+
 /// Creates the outline of a line by polygons, whose union (nonzero rule) is the stroke: the area of each segment, the joins and the caps. No
 /// winding number of them has the opposite sign than the others.
 ///
 /// The line is flattened to segments so short, that both the center line and its sides are in the tolerance. The join of two segments
-/// of one curve then does not depend on the style of the joins, so the segments of a curve need no marks.
+/// of one curve then does not depend on the style of the joins, so the segments of a curve need no marks. But the direction of a segment is not that
+/// of the curve at its end: a wide pen would move the corner of a cap or of a join by much more than the tolerance. So the ends of a curve, and
+/// those of a dash inside of it, have the direction of the tangent.
 class PDFRasterStroker
 {
 public:
@@ -654,7 +683,11 @@ public:
     PDFRasterStroker(const QPen& pen, const QTransform& matrix, double maximumScale, const PDFRasterPointLimit& limit, PDFRasterPolygons* polygons);
 
     /// Adds the lines of a path without curves. A subpath is closed, if it ends at its first point.
-    void addPath(const QPainterPath& path);
+    /// \param path Center line
+    /// \param positions Where its elements are in the flattened path (PDFDeviceGeometry::Stroke::positions)
+    /// \param curves Curves of the flattened path
+    /// \param curvesToPen From the space of the flattened path to the space of the center line
+    void addPath(const QPainterPath& path, const std::vector<double>& positions, const PDFRasterFlattenedCurves& curves, const QTransform& curvesToPen);
 
     bool isOverflow() const { return !m_limit.isLast && m_polygons->points.size() > m_limit.maximumCount; }
 
@@ -666,18 +699,69 @@ private:
         QPointF end;
         QPointF direction;
         double length = 0.0;
+        int point = 0;          ///< Index of the end in the points of the subpath
+        int ends = -1;          ///< Index in m_ends, -1 = the ends have the direction of the segment
     };
+
+    /// Directions of a curve at the ends of a segment, most segments do not have them
+    struct Ends
+    {
+        QPointF start;
+        QPointF end;
+        bool hasStart = false;
+        bool hasEnd = false;
+    };
+
+    bool hasStart(const Segment& segment) const { return segment.ends >= 0 && m_ends[size_t(segment.ends)].hasStart; }
+    bool hasEnd(const Segment& segment) const { return segment.ends >= 0 && m_ends[size_t(segment.ends)].hasEnd; }
+    const QPointF& getStartDirection(const Segment& segment) const { return hasStart(segment) ? m_ends[size_t(segment.ends)].start : segment.direction; }
+    const QPointF& getEndDirection(const Segment& segment) const { return hasEnd(segment) ? m_ends[size_t(segment.ends)].end : segment.direction; }
 
     /// Vector on the left side of the direction, of the length of the radius of the pen
     QPointF getSide(const QPointF& direction) const { return QPointF(-direction.y() * m_radius, direction.x() * m_radius); }
 
     void addPoint(const QPointF& point) { m_polygons->points.push_back(m_matrix.map(point)); }
-    void addSubpath(const std::vector<QPointF>& points, bool isClosed);
+    void addSubpath(const std::vector<QPointF>& points, size_t firstElement, bool isClosed);
     void addSide(bool isClosed);
     void addJoin(const Segment& previous, const Segment& next);
+
+    /// A join with a direction of a curve
+    void addCurveJoin(const Segment& previous, const Segment& next);
+
+    /// Do the ends of the left side of the segment nearly meet, or cross, because their directions are not that of the segment? Then the outline goes along
+    /// the center line, and the area of this side is a polygon of its own.
+    bool isSideTight(const Segment& segment) const { return segment.ends >= 0 && isSideOfEndsTight(segment); }
+    bool isSideOfEndsTight(const Segment& segment) const;
+
+    /// Area between the center line and the left side of a tight segment
+    struct TightSide
+    {
+        QPointF start;
+        QPointF end;
+        QPointF startSide;
+        QPointF endSide;
+    };
+    void addTightSide(const TightSide& side);
+    void addTriangle(const QPointF& first, const QPointF& second, const QPointF& third);
+
     void addCap(const Segment& last);
     void addArc(const QPointF& center, const QPointF& start, double angle);
     void finishPolygon() { m_polygons->ends.push_back(m_polygons->points.size()); }
+
+    /// Sets the direction of the start or of the end of a segment to that of the curve
+    /// \param segment Segment
+    /// \param line The line of the curve with the segment
+    /// \param part Position between the ends of the line
+    /// \param isStart Start, or end
+    void setDirection(Segment& segment, const PDFRasterFlattenedCurves::Line& line, double part, bool isStart);
+
+    /// Sets the directions of the segments of a dash, whose ends can be anywhere in the curves
+    /// \param positions Those of the points of the dash
+    /// \param isClosed Is the dash a whole closed line?
+    void setDirectionsOfDash(const double* positions, bool isClosed);
+
+    /// The line of a curve with this element, nullptr = the element is not in a curve
+    const PDFRasterFlattenedCurves::Line* findLine(double element);
 
     /// Turns the center line to the opposite direction
     void reverse();
@@ -692,6 +776,12 @@ private:
     double m_arcStep = 0.0;         ///< Largest angle of a part of an arc
     double m_smoothCosine = 0.0;    ///< Joins with a smaller angle (a larger cosine of its half) are the same for all styles
     std::vector<Segment> m_segments;
+    std::vector<Ends> m_ends;
+    std::vector<TightSide> m_tightSides;
+    const std::vector<double>* m_positions = nullptr;
+    const PDFRasterFlattenedCurves* m_curves = nullptr;
+    size_t m_lineIndex = 0;         ///< The line found last, or the next one
+    QTransform m_curvesToPen;
 };
 
 PDFRasterStroker::PDFRasterStroker(const QPen& pen, const QTransform& matrix, double maximumScale, const PDFRasterPointLimit& limit, PDFRasterPolygons* polygons) :
@@ -711,8 +801,12 @@ PDFRasterStroker::PDFRasterStroker(const QPen& pen, const QTransform& matrix, do
     m_smoothCosine = std::max(0.9, 1.0 / (1.0 + ratio));
 }
 
-void PDFRasterStroker::addPath(const QPainterPath& path)
+void PDFRasterStroker::addPath(const QPainterPath& path, const std::vector<double>& positions, const PDFRasterFlattenedCurves& curves, const QTransform& curvesToPen)
 {
+    m_positions = &positions;
+    m_curves = &curves;
+    m_lineIndex = 0;
+    m_curvesToPen = curvesToPen;
     std::vector<QPointF> points;
     const int elementCount = path.elementCount();
     for (int i = 0; i <= elementCount; ++i)
@@ -720,7 +814,7 @@ void PDFRasterStroker::addPath(const QPainterPath& path)
         if (i == elementCount || path.elementAt(i).isMoveTo())
         {
             const bool isClosed = points.size() > 2 && points.front() == points.back();
-            addSubpath(points, isClosed);
+            addSubpath(points, size_t(i) - points.size(), isClosed);
             points.clear();
             if (isOverflow())
             {
@@ -734,9 +828,109 @@ void PDFRasterStroker::addPath(const QPainterPath& path)
     }
 }
 
-void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, bool isClosed)
+QPointF PDFRasterFlattenedCurves::getDirection(const Curve& curve, double t, const QTransform& toDevice, double minimumLength)
+{
+    if (t > 0.0 && t < 1.0)
+    {
+        const double s = 1.0 - t;
+        return (curve[1] - curve[0]) * (s * s) + (curve[2] - curve[1]) * (2.0 * s * t) + (curve[3] - curve[2]) * (t * t);
+    }
+    for (size_t i = 1; i < curve.size(); ++i)
+    {
+        const QPointF direction = t <= 0.0 ? curve[i] - curve[0] : curve[3] - curve[3 - i];
+        if (PDFRasterFillFlattener::getLength(PDFRasterFillFlattener::mapLinear(toDevice, direction)) > minimumLength)
+        {
+            return direction;
+        }
+    }
+    return QPointF();
+}
+
+const PDFRasterFlattenedCurves::Line* PDFRasterStroker::findLine(double element)
+{
+    const std::vector<PDFRasterFlattenedCurves::Line>& lines = m_curves->lines;
+    if (std::isnan(element))
+    {
+        return nullptr;
+    }
+    if (m_lineIndex > 0 && lines[m_lineIndex - 1].element >= element)
+    {
+        // A dash over the beginning of a closed line
+        const auto isBefore = [](const PDFRasterFlattenedCurves::Line& line, double value) { return line.element < value; };
+        m_lineIndex = size_t(std::distance(lines.cbegin(), std::lower_bound(lines.cbegin(), lines.cend(), element, isBefore)));
+    }
+    while (m_lineIndex < lines.size() && lines[m_lineIndex].element < element)
+    {
+        ++m_lineIndex;
+    }
+    return m_lineIndex < lines.size() && lines[m_lineIndex].element == element ? &lines[m_lineIndex] : nullptr;
+}
+
+void PDFRasterStroker::setDirection(Segment& segment, const PDFRasterFlattenedCurves::Line& line, double part, bool isStart)
+{
+    const double t = (line.index + part) / line.count;
+    const QPointF tangent = PDFRasterFlattenedCurves::getDirection(m_curves->curves[size_t(line.curve)], t, m_curvesToPen * m_matrix, m_limit.getMinimumLegLength());
+    const QPointF direction = PDFRasterFillFlattener::mapLinear(m_curvesToPen, tangent);
+    const double length = PDFRasterFillFlattener::getLength(direction);
+
+    // A larger angle is not in a divided curve, but in one that is outside of the page or over the limits
+    constexpr double MINIMUM_COSINE = 0.5;
+    if (!(length > 0.0) || !(QPointF::dotProduct(direction, segment.direction) >= MINIMUM_COSINE * length))
+    {
+        return;
+    }
+    if (segment.ends < 0)
+    {
+        segment.ends = int(m_ends.size());
+        m_ends.emplace_back();
+    }
+    Ends& ends = m_ends[size_t(segment.ends)];
+    (isStart ? ends.start : ends.end) = direction / length;
+    (isStart ? ends.hasStart : ends.hasEnd) = true;
+}
+
+void PDFRasterStroker::setDirectionsOfDash(const double* positions, bool isClosed)
+{
+    const size_t count = m_segments.size();
+    for (size_t i = 0; i < count; ++i)
+    {
+        // The segment is in the line that ends by this element, the position of a point inside of the dash is the element itself. The end is not after the
+        // start in a dash of zero length, and in the first segment after the beginning of a closed line, whose dash goes over it.
+        Segment& segment = m_segments[i];
+        const double start = positions[segment.point - 1];
+        const double end = positions[segment.point];
+        const bool isInside = i > 0 && i + 1 < count;
+        const double element = isInside ? end : start == end ? std::floor(end) + 1.0 : std::ceil(end);
+        const PDFRasterFlattenedCurves::Line* line = findLine(element);
+        if (!line)
+        {
+            continue;
+        }
+        const double startPart = start <= end ? start - (element - 1.0) : 0.0;
+        const double endPart = end - (element - 1.0);
+
+        // Inside of a curve nothing is needed. But a dash can end as near to a point of the divided curve as it likes: the end of the next line, perpendicular
+        // to that line, would go over the cap. So the first point and the last one have the direction of the curve too.
+        const bool isStartNeeded = !isClosed && (i <= 1 || i + 1 == count);
+        const bool isEndNeeded = !isClosed && (i == 0 || i + 2 >= count);
+        if ((i == 0 && !isClosed) || (startPart == 0.0 && (line->isFirst || isStartNeeded)))
+        {
+            setDirection(segment, *line, startPart, true);
+        }
+        if ((i + 1 == count && !isClosed) || (endPart == 1.0 && (line->isLast || isEndNeeded)))
+        {
+            setDirection(segment, *line, endPart, false);
+        }
+    }
+}
+
+void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, size_t firstElement, bool isClosed)
 {
     m_segments.clear();
+    m_ends.clear();
+    m_tightSides.clear();
+    const std::vector<PDFRasterFlattenedCurves::Line>& lines = m_curves->lines;
+    const bool isDash = !m_positions->empty();
     for (size_t i = 1; i < points.size(); ++i)
     {
         Segment segment;
@@ -747,12 +941,35 @@ void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, bool isClo
         if (segment.length > 0.0)
         {
             segment.direction = QPointF(difference.x() / segment.length, difference.y() / segment.length);
+            segment.point = int(i);
             m_segments.push_back(segment);
+
+            // Without dashes a line can end only at the ends of the curves
+            const int element = int(firstElement + i);
+            if (m_lineIndex < lines.size() && lines[m_lineIndex].element <= element && !isDash)
+            {
+                if (const PDFRasterFlattenedCurves::Line* line = findLine(element))
+                {
+                    if (line->isFirst)
+                    {
+                        setDirection(m_segments.back(), *line, 0.0, true);
+                    }
+                    if (line->isLast)
+                    {
+                        setDirection(m_segments.back(), *line, 1.0, false);
+                    }
+                    ++m_lineIndex;
+                }
+            }
         }
     }
     if (m_segments.empty())
     {
         return;
+    }
+    if (isDash && !lines.empty())
+    {
+        setDirectionsOfDash(m_positions->data() + firstElement, isClosed);
     }
 
     addSide(isClosed);
@@ -772,6 +989,7 @@ void PDFRasterStroker::addSubpath(const std::vector<QPointF>& points, bool isClo
         addCap(m_segments.back());
     }
     finishPolygon();
+    std::for_each(m_tightSides.cbegin(), m_tightSides.cend(), [this](const TightSide& side) { addTightSide(side); });
 }
 
 void PDFRasterStroker::reverse()
@@ -782,6 +1000,49 @@ void PDFRasterStroker::reverse()
         std::swap(segment.start, segment.end);
         segment.direction = -segment.direction;
     }
+    for (Ends& ends : m_ends)
+    {
+        ends = Ends{ -ends.end, -ends.start, ends.hasEnd, ends.hasStart };
+    }
+}
+
+bool PDFRasterStroker::isSideOfEndsTight(const Segment& segment) const
+{
+    // How far go the ends of the side along the segment to each other. More than a half of it could meet with the other end.
+    const Ends& ends = m_ends[size_t(segment.ends)];
+    const double half = 0.5 * segment.length;
+    return (ends.hasStart && QPointF::dotProduct(getSide(ends.start), segment.direction) > half) || (ends.hasEnd && -QPointF::dotProduct(getSide(ends.end), segment.direction) > half);
+}
+
+void PDFRasterStroker::addTightSide(const TightSide& side)
+{
+    // The curve is bent more than the pen, when the ends cross each other: two triangles then
+    const QPointF line = side.end - side.start;
+    auto getCross = [](const QPointF& first, const QPointF& second) { return first.x() * second.y() - first.y() * second.x(); };
+    const double cross = getCross(side.startSide, side.endSide);
+    const double startPart = getCross(line, side.endSide);
+    const double endPart = getCross(line, side.startSide);
+    if (cross != 0.0 && startPart / cross > 0.0 && startPart / cross < 1.0 && endPart / cross > 0.0 && endPart / cross < 1.0)
+    {
+        const QPointF crossing = side.start + side.startSide * (startPart / cross);
+        addTriangle(side.start, side.end, crossing);
+        addTriangle(side.start + side.startSide, side.end + side.endSide, crossing);
+        return;
+    }
+    addTriangle(side.start, side.end, side.end + side.endSide);
+    addTriangle(side.start, side.end + side.endSide, side.start + side.startSide);
+}
+
+void PDFRasterStroker::addTriangle(const QPointF& first, const QPointF& second, const QPointF& third)
+{
+    // The winding number has to be that of the outline
+    const QPointF firstSide = second - first;
+    const QPointF secondSide = third - first;
+    const bool isOpposite = firstSide.x() * secondSide.y() - firstSide.y() * secondSide.x() > 0.0;
+    addPoint(first);
+    addPoint(isOpposite ? third : second);
+    addPoint(isOpposite ? second : third);
+    finishPolygon();
 }
 
 void PDFRasterStroker::addSide(bool isClosed)
@@ -792,7 +1053,11 @@ void PDFRasterStroker::addSide(bool isClosed)
     }
     else
     {
-        addPoint(m_segments.front().start + getSide(m_segments.front().direction));
+        addPoint(m_segments.front().start + getSide(getStartDirection(m_segments.front())));
+        if (isSideTight(m_segments.front()))
+        {
+            addPoint(m_segments.front().start);
+        }
     }
     for (size_t i = 1; i < m_segments.size(); ++i)
     {
@@ -800,12 +1065,86 @@ void PDFRasterStroker::addSide(bool isClosed)
     }
     if (!isClosed)
     {
-        addPoint(m_segments.back().end + getSide(m_segments.back().direction));
+        if (isSideTight(m_segments.back()))
+        {
+            addPoint(m_segments.back().end);
+        }
+        addPoint(m_segments.back().end + getSide(getEndDirection(m_segments.back())));
+    }
+    if (!m_ends.empty())
+    {
+        for (const Segment& segment : m_segments)
+        {
+            if (isSideTight(segment))
+            {
+                m_tightSides.push_back(TightSide{ segment.start, segment.end, getSide(getStartDirection(segment)), getSide(getEndDirection(segment)) });
+            }
+        }
+    }
+}
+
+void PDFRasterStroker::addCurveJoin(const Segment& previous, const Segment& next)
+{
+    // As addJoin, but the outline has the points at the ends of both directions, because the sides of the segments do not go in them
+    const QPointF& center = next.start;
+    const QPointF& previousDirection = getEndDirection(previous);
+    const QPointF& nextDirection = getStartDirection(next);
+    const QPointF previousSide = getSide(previousDirection);
+    const QPointF nextSide = getSide(nextDirection);
+    const double cosine = QPointF::dotProduct(previousDirection, nextDirection);
+    const double sine = previousDirection.x() * nextDirection.y() - previousDirection.y() * nextDirection.x();
+    const double halfCosine = std::sqrt(std::max(0.0, 0.5 * (1.0 + cosine)));
+    const bool isPreviousTight = isSideTight(previous);
+    const bool isNextTight = isSideTight(next);
+    const bool isSmooth = halfCosine >= m_smoothCosine;
+    if (isSmooth && !isPreviousTight && !isNextTight)
+    {
+        addPoint(center + (previousSide + nextSide) / (1.0 + cosine));
+        return;
+    }
+
+    // The side of a tight segment is not in the outline, which goes along the center line
+    if (isPreviousTight)
+    {
+        addPoint(center);
+    }
+    if (sine > 0.0)
+    {
+        if (!isPreviousTight)
+        {
+            addPoint(center + previousSide);
+            addPoint(center);
+        }
+        if (!isNextTight)
+        {
+            addPoint(center + nextSide);
+        }
+        return;
+    }
+    addPoint(center + previousSide);
+    if (isSmooth || (m_join != Qt::RoundJoin && m_join != Qt::BevelJoin && halfCosine > 0.0 && 1.0 / halfCosine <= m_miterLimit))
+    {
+        addPoint(center + (previousSide + nextSide) / (1.0 + cosine));
+    }
+    else if (m_join == Qt::RoundJoin)
+    {
+        addArc(center, previousSide, std::atan2(sine, cosine) > 0.0 ? -std::acos(-1.0) : std::atan2(sine, cosine));
+    }
+    addPoint(center + nextSide);
+    if (isNextTight)
+    {
+        addPoint(center);
     }
 }
 
 void PDFRasterStroker::addJoin(const Segment& previous, const Segment& next)
 {
+    if ((previous.ends >= 0 || next.ends >= 0) && (hasEnd(previous) || hasStart(next) || isSideTight(previous) || isSideTight(next)))
+    {
+        addCurveJoin(previous, next);
+        return;
+    }
+
     const QPointF& center = next.start;
     const QPointF previousSide = getSide(previous.direction);
     const QPointF nextSide = getSide(next.direction);
@@ -852,10 +1191,10 @@ void PDFRasterStroker::addJoin(const Segment& previous, const Segment& next)
 void PDFRasterStroker::addCap(const Segment& last)
 {
     // The side was ended at the end of the segment, the other one begins there
-    const QPointF side = getSide(last.direction);
+    const QPointF side = getSide(getEndDirection(last));
     if (m_cap == Qt::SquareCap)
     {
-        const QPointF forward = last.direction * m_radius;
+        const QPointF forward = getEndDirection(last) * m_radius;
         addPoint(last.end + side + forward);
         addPoint(last.end - side + forward);
     }
@@ -887,12 +1226,16 @@ public:
     /// \param scale Factor from the user space to the space of the created path
     /// \param radius Radius of the pen in the device
     /// \param visibleArea Curves outside of it are not divided; nullptr = the lengths of the curves matter (dashes)
-    PDFRasterLineFlattener(const QTransform& matrix, double scale, double radius, const QRectF* visibleArea, const PDFRasterPointLimit& limit, QPainterPath* path) :
+    /// \param path The created path
+    /// \param curves The curves with their first and last lines; with dashes, which can end anywhere, all the lines
+    PDFRasterLineFlattener(const QTransform& matrix, double scale, double radius, const QRectF* visibleArea, const PDFRasterPointLimit& limit, QPainterPath* path,
+                           PDFRasterFlattenedCurves* curves) :
         m_matrix(matrix),
         m_scale(scale),
         m_visibleArea(visibleArea),
         m_limit(limit),
-        m_path(path)
+        m_path(path),
+        m_curves(curves)
     {
         // The angle, which moves the sides of the line by the tolerance: radius * (1 - cos(angle / 2)) with cos(x) = 1 - x * x / 2
         const double angle = std::min(std::sqrt(8.0 * limit.tolerance / radius), 0.5);
@@ -913,12 +1256,7 @@ public:
         m_hasSegment = true;
     }
 
-    void cubic(const QPointF& control1, const QPointF& control2, const QPointF& point)
-    {
-        addCurve({ m_current, control1 * m_scale, control2 * m_scale, point * m_scale }, 0);
-        m_current = point * m_scale;
-        m_hasSegment = true;
-    }
+    void cubic(const QPointF& control1, const QPointF& control2, const QPointF& point);
 
     void close()
     {
@@ -939,6 +1277,9 @@ private:
 
     void addCurve(const std::array<QPointF, 4>& points, int depth);
 
+    /// Adds the lines of a curve divided evenly in its parameter
+    void addCurveLines(const std::array<QPointF, 4>& points, int count);
+
     /// Number of parts, to which the curve can be divided evenly in its parameter; infinity, if it has to be halved first
     double getPartCount(const std::array<QPointF, 4>& points) const;
 
@@ -949,12 +1290,43 @@ private:
     const QRectF* m_visibleArea;
     const PDFRasterPointLimit& m_limit;
     QPainterPath* m_path;
+    PDFRasterFlattenedCurves* m_curves;
     double m_maximumTangent = 0.0;
     QPointF m_start;
     QPointF m_current;
     bool m_hasSegment = false;
     bool m_isClosed = false;
 };
+
+void PDFRasterLineFlattener::cubic(const QPointF& control1, const QPointF& control2, const QPointF& point)
+{
+    const std::array<QPointF, 4> points = { m_current, control1 * m_scale, control2 * m_scale, point * m_scale };
+    const int firstElement = m_path->elementCount();
+    std::vector<PDFRasterFlattenedCurves::Line>& lines = m_curves->lines;
+    const size_t firstLine = lines.size();
+    addCurve(points, 0);
+    m_current = points[3];
+    m_hasSegment = true;
+
+    // QPainterPath leaves out lines of zero length, so a curve can have none
+    const int lastElement = m_path->elementCount() - 1;
+    if (lastElement < firstElement)
+    {
+        return;
+    }
+    if (m_visibleArea)
+    {
+        const int curve = int(m_curves->curves.size());
+        m_curves->curves.push_back(points);
+        lines.push_back(PDFRasterFlattenedCurves::Line{ firstElement, curve });
+        if (lastElement > firstElement)
+        {
+            lines.push_back(PDFRasterFlattenedCurves::Line{ lastElement, curve });
+        }
+    }
+    lines[firstLine].isFirst = true;
+    lines.back().isLast = true;
+}
 
 void PDFRasterLineFlattener::finish()
 {
@@ -1001,8 +1373,8 @@ double PDFRasterLineFlattener::getPartCount(const std::array<QPointF, 4>& points
         return std::numeric_limits<double>::infinity();
     }
 
-    // Change of the direction. The legs of the control polygon under a small part of the tolerance have no direction (a cusp).
-    const double minimumLength = 0.01 * m_limit.tolerance;
+    // Change of the direction. The legs without a direction are left out (a cusp).
+    const double minimumLength = m_limit.getMinimumLegLength();
     QPointF previous;
     double tangent = 0.0;
     bool hasPrevious = false;
@@ -1036,23 +1408,36 @@ double PDFRasterLineFlattener::getPartCount(const std::array<QPointF, 4>& points
     return tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS ? std::max(partCount, turnCount) : std::numeric_limits<double>::infinity();
 }
 
+void PDFRasterLineFlattener::addCurveLines(const std::array<QPointF, 4>& points, int count)
+{
+    const int curve = int(m_curves->curves.size());
+    if (!m_visibleArea)
+    {
+        m_curves->curves.push_back(points);
+    }
+    for (int i = 1; i <= count; ++i)
+    {
+        const int element = m_path->elementCount();
+        m_path->lineTo(i < count ? PDFRasterFillFlattener::getCurvePoint(points, double(i) / count) : points[3]);
+        if (!m_visibleArea && m_path->elementCount() > element)
+        {
+            m_curves->lines.push_back(PDFRasterFlattenedCurves::Line{ element, curve, i - 1, count });
+        }
+    }
+}
+
 void PDFRasterLineFlattener::addCurve(const std::array<QPointF, 4>& points, int depth)
 {
     const int maximumDepth = m_visibleArea ? MAXIMUM_DEPTH : MAXIMUM_DASHED_DEPTH;
     const double partCount = m_limit.isLast ? 1.0 : getPartCount(points);
     if (partCount <= 1.0 || depth >= maximumDepth || isOverflow() || isOutside(points))
     {
-        m_path->lineTo(points[3]);
+        addCurveLines(points, 1);
         return;
     }
     if (partCount <= MAXIMUM_EVEN_PARTS)
     {
-        const int count = int(partCount);
-        for (int i = 1; i < count; ++i)
-        {
-            m_path->lineTo(PDFRasterFillFlattener::getCurvePoint(points, double(i) / count));
-        }
-        m_path->lineTo(points[3]);
+        addCurveLines(points, int(partCount));
         return;
     }
 
@@ -1672,14 +2057,15 @@ PDFRasterShape PDFRasterShapeBuilder::createStroke(const PDFRasterGeometry& geom
     {
         const PDFRasterPointLimit limit(geometry.elements.size(), attempt);
         QPainterPath path;
-        PDFRasterLineFlattener flattener(matrix, 1.0 / unit, radius, isDashed ? nullptr : &visibleArea, limit, &path);
+        PDFRasterFlattenedCurves curves;
+        PDFRasterLineFlattener flattener(matrix, 1.0 / unit, radius, isDashed ? nullptr : &visibleArea, limit, &path, &curves);
         PDFRasterGeometryReader::read(geometry, flattener);
         flattener.finish();
         if (flattener.isOverflow())
         {
             continue;
         }
-        const PDFDeviceGeometry::Stroke line = deviceGeometry.getStroke(path, pen);
+        const PDFDeviceGeometry::Stroke line = deviceGeometry.getStroke(path, pen, !curves.lines.empty());
         if (line.pen.style() == Qt::NoPen)
         {
             return PDFRasterShape();
@@ -1687,7 +2073,7 @@ PDFRasterShape PDFRasterShapeBuilder::createStroke(const PDFRasterGeometry& geom
 
         polygons = PDFRasterPolygons();
         PDFRasterStroker stroker(line.pen, line.matrix, line.isUserSpace ? maximumScale : 2.0 * radius / line.pen.widthF(), limit, &polygons);
-        stroker.addPath(line.path);
+        stroker.addPath(line.path, line.positions, curves, line.isUserSpace ? QTransform() : matrix * line.matrix.inverted());
         if (!stroker.isOverflow())
         {
             break;
