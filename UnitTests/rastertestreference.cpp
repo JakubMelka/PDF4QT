@@ -807,7 +807,7 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
             // Only an isolated group has a space of its own (11.6.6)
             Spaces elementSpaces = spaces;
             elementSpaces.push_back(element.isIsolated && element.colorSpace ? getEffectiveSpace(*element.colorSpace, spaces) : space);
-            source = element.isAreaSum ? compositeAreas(elementBackdrop, element.elements, elementSpaces) : compositeGroup(elementBackdrop, element.elements, element.isIsolated, element.isKnockout, elementSpaces);
+            source = element.isAreaSum ? compositeAreas(elementBackdrop, element, elementSpaces) : compositeGroup(elementBackdrop, element.elements, element.isIsolated, element.isKnockout, elementSpaces);
             source.process = convert(source.process, elementSpaces.back(), space);
         }
         else
@@ -915,14 +915,16 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeGroup(cons
     return result;
 }
 
-RasterReferenceCompositor::Result RasterReferenceCompositor::compositeAreas(const Result& backdrop, const std::vector<RasterReferenceElement>& areas, const Spaces& spaces) const
+RasterReferenceCompositor::Result RasterReferenceCompositor::compositeAreas(const Result& backdrop, const RasterReferenceElement& areaSum, const Spaces& spaces) const
 {
     // The means of the shape, of the alpha and of the color times alpha
     Result sum;
     sum.process.resize(size_t(spaces.back().getComponentCount()), 0.0);
     sum.spots.resize(m_settings.spotInks.size(), 0.0);
-    for (const RasterReferenceElement& area : areas)
+    double areaCount = 0.0;
+    for (const RasterReferenceElement& area : areaSum.elements)
     {
+        areaCount += area.clip;
         const Result result = compositeGroup(backdrop, area.elements, false, false, spaces);
         const double weight = area.clip * result.alpha;
         sum.shape += area.clip * result.shape;
@@ -939,7 +941,11 @@ RasterReferenceCompositor::Result RasterReferenceCompositor::compositeAreas(cons
         }
     }
 
-    // Areas with a narrow common strip can be more than the pixel
+    // Only areas with a narrow common strip can be more than the pixel
+    if (!areaSum.hasStrip && areaCount > 1.0 + 1e-9)
+    {
+        throw std::logic_error("the cells of a pattern cover a part of a pixel twice");
+    }
     const double divisor = std::max(sum.shape, 1.0);
     sum.shape /= divisor;
     sum.alpha /= divisor;

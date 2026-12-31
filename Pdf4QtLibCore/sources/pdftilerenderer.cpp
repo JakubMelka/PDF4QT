@@ -542,6 +542,11 @@ void PDFTileRenderer::limitPlanes(GroupPlanes& planes, const QRect& pixels) cons
             m_kernel.unpremultiplyBy(planes.colors[size_t(std::countr_zero(remaining))] + offset, divisor, region.count);
         }
         m_kernel.unpremultiplyBy(planes.alpha + offset, divisor, region.count);
+        if (planes.shape)
+        {
+            // A shape over 1 would take away more than there is under the group (paintPlanes)
+            m_kernel.unpremultiplyBy(planes.shape + offset, divisor, region.count);
+        }
     }
 }
 

@@ -117,8 +117,8 @@ public:
     /// \param pixels Result of drawNested
     void addPlanes(GroupPlanes& target, const GroupPlanes& source, const QRect& pixels) const;
 
-    /// Divides the colors and the alpha of a sum of groups by its shape, where it is over 1: the groups had a small common area. The shape stays, it
-    /// is limited at the end. The planes have to be initialized.
+    /// Divides the colors, the alpha and the shape of a sum of groups by its shape, where it is over 1: the groups had a small common area. The
+    /// planes have to be initialized.
     /// \param pixels Changed pixels, results of drawNested
     void limitPlanes(GroupPlanes& planes, const QRect& pixels) const;
 
