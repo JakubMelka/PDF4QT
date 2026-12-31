@@ -102,7 +102,7 @@ public:
             }
         }
 
-        for (size_t i = 0; i < widths->size(); ++i)
+        for (size_t i = 0; i < widths->size() && count > 0; ++i)
         {
             if (!isKept[i])
             {
