@@ -89,7 +89,11 @@ public:
     /// The one selected Image node; not valid otherwise
     static PDFContentNodeReference getSelectedImage(const PDFAppEditContentContext* context)
     {
-        const PDFContentContainerPointer container = context ? context->getContainer() : PDFContentContainerPointer();
+        if (!context || !context->getSelection())
+        {
+            return PDFContentNodeReference();
+        }
+        const PDFContentContainerPointer container = context->getContainer();
         const std::vector<PDFContentNodeReference>& nodes = context->getSelection()->getNodes();
         if (!container || nodes.size() != 1 || nodes.front().container != container->getKey())
         {
