@@ -91,6 +91,7 @@ private slots:
     void defaultSpaceIsSpaceOfGroup();
     void overprintModeWithDefaultCmyk();
     void equalProfiles();
+    void equalSpaces();
     void labProfile_data();
     void labProfile();
     void labProfileOfGroup();
@@ -1455,6 +1456,118 @@ void RasterColorTest::equalProfiles()
             QVERIFY2(spaces[i]->equals(spaces[j].data()) == isEqual, qPrintable(QString("%1 and %2").arg(i).arg(j)));
         }
     }
+}
+
+void RasterColorTest::equalSpaces()
+{
+    // Two objects with the same definition are equal. Everything that changes a color makes them different: the first space of each group is
+    // changed in one place in the others.
+    RasterTestPage page;
+    std::array<std::vector<std::pair<QByteArray, QByteArray>>, 2> texts;
+    for (auto& list : texts)
+    {
+        const auto add = [&list](const QByteArray& name, const QByteArray& text) { list.emplace_back(name, text); };
+        const auto separation = [](const QByteArray& function, const QByteArray& alternate = "/DeviceCMYK", const QByteArray& name = "/Orange") { return "[/Separation " + name + " " + alternate + " " + function + "]"; };
+        const auto exponential = [](const QByteArray& c0, const QByteArray& c1, const QByteArray& exponent, const QByteArray& domain, const QByteArray& entries = QByteArray())
+        {
+            return "<< /FunctionType 2 /Domain [" + domain + "] /C0 [" + c0 + "] /C1 [" + c1 + "] /N " + exponent + entries + " >>";
+        };
+        const QByteArray function = exponential("0 0 0 0", "0 0.5 1 0", "1", "0 1");
+        add("exponential", separation(function));
+        add("C0", separation(exponential("0 0 0.1 0", "0 0.5 1 0", "1", "0 1")));
+        add("C1", separation(exponential("0 0 0 0", "0 0.4 1 0", "1", "0 1")));
+        add("exponent", separation(exponential("0 0 0 0", "0 0.5 1 0", "1.5", "0 1")));
+        add("domain", separation(exponential("0 0 0 0", "0 0.5 1 0", "1", "0 0.5")));
+        add("range", separation(exponential("0 0 0 0", "0 0.5 1 0", "1", "0 1", " /Range [0 1 0 1 0 0.5 0 1]")));
+        add("colorant", separation(function, "/DeviceCMYK", "/Green"));
+        add("alternate space", separation(exponential("0 0 0", "0 0.5 1", "1", "0 1"), "/DeviceRGB"));
+        add("another alternate space", separation(exponential("0 0 0", "0 0.5 1", "1", "0 1"), "[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]"));
+
+        const auto sampled = [&page](const QByteArray& entries, const QByteArray& data) { return page.addStream("/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /BitsPerSample 8 " + entries, data); };
+        const QByteArray samples("\x00\x00\x00\x00\x00\x80\xFF\x00", 8);
+        add("sampled", separation(sampled("/Size [2]", samples)));
+        add("samples", separation(sampled("/Size [2]", QByteArray("\x00\x00\x00\x00\x00\x81\xFF\x00", 8))));
+        add("encode", separation(sampled("/Size [2] /Encode [1 0]", samples)));
+        add("decode", separation(sampled("/Size [2] /Decode [0 1 0 1 0 0.5 0 1]", samples)));
+        add("size", separation(sampled("/Size [1]", samples)));
+
+        const auto stitching = [](const QByteArray& first, const QByteArray& second, const QByteArray& bounds, const QByteArray& encode)
+        {
+            return "<< /FunctionType 3 /Domain [0 1] /Functions [" + first + " " + second + "] /Bounds [" + bounds + "] /Encode [" + encode + "] >>";
+        };
+        add("stitching", separation(stitching(function, function, "0.5", "0 1 1 0")));
+        add("partial function", separation(stitching(function, exponential("0 0 0 0", "0 0.5 1 0", "2", "0 1"), "0.5", "0 1 1 0")));
+        add("bounds", separation(stitching(function, function, "0.6", "0 1 1 0")));
+        add("first encode", separation(stitching(function, function, "0.5", "0.1 1 1 0")));
+        add("second encode", separation(stitching(function, function, "0.5", "0 1 1 0.1")));
+
+        const auto program = [&page](const QByteArray& text) { return page.addStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]", text); };
+        add("program", separation(program("{ dup 0.5 mul exch 0 exch 0 }")));
+        add("number of a program", separation(program("{ dup 0.6 mul exch 0 exch 0 }")));
+        add("integer of a program", separation(program("{ dup 0.5 mul exch 1 exch 0 }")));
+        add("type of a number of a program", separation(program("{ dup 0.5 mul exch 0.0 exch 0 }")));
+        add("operator of a program", separation(program("{ dup 0.5 add exch 0 exch 0 }")));
+        add("condition of a program", separation(program("{ dup 0.5 gt { 0.1 } { 0.2 } ifelse exch 0 exch 0 }")));
+        add("logical value of a program", separation(program("{ true { 0.1 } { 0.2 } ifelse exch 0 exch 0 }")));
+        add("another logical value of a program", separation(program("{ false { 0.1 } { 0.2 } ifelse exch 0 exch 0 }")));
+
+        add("DeviceN", page.createDeviceN({ "Orange", "Green" }, { { 0, 0.5, 1, 0 }, { 1, 0, 1, 0 } }));
+        add("function of DeviceN", page.createDeviceN({ "Orange", "Green" }, { { 0, 0.5, 1, 0 }, { 0.9, 0, 1, 0 } }));
+        add("colorant of DeviceN", page.createDeviceN({ "Orange", "Lime" }, { { 0, 0.5, 1, 0 }, { 1, 0, 1, 0 } }));
+
+        add("Indexed", "[/Indexed /DeviceRGB 1 <000000FF8000>]");
+        add("table", "[/Indexed /DeviceRGB 1 <000000FF8100>]");
+        add("last index", "[/Indexed /DeviceRGB 0 <000000FF8000>]");
+        add("base space", "[/Indexed [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] 1 <000000FF8000>]");
+        add("function of the base space", "[/Indexed " + separation(function) + " 1 <00FF>]");
+        add("another function of the base space", "[/Indexed " + separation(exponential("0 0 0 0", "0 0.4 1 0", "1", "0 1")) + " 1 <00FF>]");
+
+        add("CalRGB", "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2 2 2] >>]");
+        add("gamma of CalRGB", "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2 2 1.9] >>]");
+        add("matrix of CalRGB", "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2 2 2] /Matrix [0.4 0.2 0 0.4 0.7 0.1 0.2 0.1 0.9] >>]");
+        add("white point of CalRGB", "[/CalRGB << /WhitePoint [0.9642 1 0.8249] /Gamma [2 2 2] >>]");
+        add("CalGray", "[/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 2 >>]");
+        add("gamma of CalGray", "[/CalGray << /WhitePoint [0.9505 1 1.089] /Gamma 1.9 >>]");
+        add("Lab", "[/Lab << /WhitePoint [0.9505 1 1.089] >>]");
+        add("range of Lab", "[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 90] >>]");
+
+        // The alternate space of a text that is no profile, and of a profile with another number of components
+        for (const QByteArray& profile : { QByteArray("This is no profile, only a text. ").repeated(5), RasterTestProfiles::createGray(1.0) })
+        {
+            add("refused profile", "[/ICCBased " + page.addStream("/N 3 /Alternate /DeviceRGB", profile) + "]");
+            add("alternate space of a refused profile", "[/ICCBased " + page.addStream("/N 3 /Alternate [/CalRGB << /WhitePoint [0.9505 1 1.089] >>]", profile) + "]");
+        }
+    }
+
+    // The attributes have no effect on the colors (Table 71)
+    const QByteArray deviceN = page.createDeviceN({ "Orange", "Green" }, { { 0, 0.5, 1, 0 }, { 1, 0, 1, 0 } });
+    const QByteArray deviceNWithAttributes = deviceN.chopped(1) + " << /Subtype /DeviceN /MixingHints << /Solidities << /Orange 0.5 >> >> >>]";
+
+    const pdf::PDFDocument document = page.build();
+    std::array<std::vector<pdf::PDFColorSpacePointer>, 2> spaces;
+    for (size_t i = 0; i < texts.size(); ++i)
+    {
+        for (const auto& [name, text] : texts[i])
+        {
+            spaces[i].push_back(parseSpace(text, document));
+        }
+    }
+    for (size_t i = 0; i < spaces[0].size(); ++i)
+    {
+        QVERIFY(spaces[0][i]->equals(spaces[0][i].data()));
+        for (size_t j = 0; j < spaces[1].size(); ++j)
+        {
+            QVERIFY2(spaces[0][i]->equals(spaces[1][j].data()) == (i == j), qPrintable(texts[0][i].first + " and " + texts[1][j].first));
+        }
+    }
+    QVERIFY(parseSpace(deviceN, document)->equals(parseSpace(deviceNWithAttributes, document).data()));
+
+    // The functions alone
+    const pdf::PDFFunctionPtr identity = std::make_shared<pdf::PDFIdentityFunction>();
+    const pdf::PDFFunctionPtr tint = static_cast<const pdf::PDFSeparationColorSpace*>(spaces[0][0].data())->getTintTransform();
+    QVERIFY(pdf::PDFFunction::isEqual(identity, std::make_shared<pdf::PDFIdentityFunction>()));
+    QVERIFY(!pdf::PDFFunction::isEqual(identity, tint) && !pdf::PDFFunction::isEqual(tint, identity));
+    QVERIFY(!pdf::PDFFunction::isEqual(identity, nullptr) && !pdf::PDFFunction::isEqual(nullptr, identity) && pdf::PDFFunction::isEqual(nullptr, nullptr));
 }
 
 RasterColorTest::Values RasterColorTest::getSrgbFromLab(const Values& lab)

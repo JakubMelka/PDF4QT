@@ -539,28 +539,9 @@ std::shared_ptr<PDFRasterImageColors> PDFRasterImageColors::create(PDFRasterPrep
     return entry.colors;
 }
 
-bool PDFRasterImageColors::isSameSpace(const PDFAbstractColorSpace* first, const PDFAbstractColorSpace* second)
-{
-    if (first == second)
-    {
-        return true;
-    }
-    if (!first || !second || PDFRasterColorSpaceHelper::hasNextSpace(first) || !first->equals(second))
-    {
-        return false;
-    }
-    if (first->getColorSpace() != PDFAbstractColorSpace::ColorSpace::ICCBased)
-    {
-        return true;
-    }
-
-    // The alternate space is used for a profile that the color management refuses
-    return isSameSpace(static_cast<const PDFICCBasedColorSpace*>(first)->getAlternateColorSpace(), static_cast<const PDFICCBasedColorSpace*>(second)->getAlternateColorSpace());
-}
-
 bool PDFRasterImageColors::isEqual(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor) const
 {
-    return m_group == group && m_mode == mode && m_offset == offset && m_factor == factor && isSameSpace(m_space.data(), space.data());
+    return m_group == group && m_mode == mode && m_offset == offset && m_factor == factor && m_space->equals(space.data());
 }
 
 void PDFRasterImageColors::createTable(PDFRasterPreparation& preparation)
@@ -1103,6 +1084,7 @@ bool PDFRasterImageStrips::isThinSomewhere(const QRectF& area)
 
 bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterItem& second, const PDFRasterScene& scene, const PDFRasterDrawListSettings& settings)
 {
+    const auto isSameSpace = [](const PDFColorSpacePointer& space, const PDFColorSpacePointer& other) { return space == other || (space && other && space->equals(other.data())); };
     const bool isImage = first.type == PDFRasterItem::Type::Image;
     PDFRasterState state = second.state;
     state.clip = first.state.clip;
@@ -1123,7 +1105,7 @@ bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterIt
         // The opacity belongs to the pattern, not to the stencil
         const bool isAlphaEqual = first.fill.type == PDFRasterPaint::Type::Color || first.state.fillAlpha == second.state.fillAlpha;
         return isAlphaEqual && first.fill.type == second.fill.type && first.fill.pattern == second.fill.pattern && first.fill.color == second.fill.color &&
-               first.fill.isDefaultCmyk == second.fill.isDefaultCmyk && PDFRasterImageColors::isSameSpace(first.fill.colorSpace.data(), second.fill.colorSpace.data());
+               first.fill.isDefaultCmyk == second.fill.isDefaultCmyk && isSameSpace(first.fill.colorSpace, second.fill.colorSpace);
     }
 
     // With the overprint the components that are kept have to be the same
@@ -1131,7 +1113,7 @@ bool PDFRasterImageStrips::isEqual(const PDFRasterItem& first, const PDFRasterIt
     const PDFDecodedImagePointer image = getImage(first);
     const PDFDecodedImagePointer other = getImage(second);
     const bool isOverprinted = settings.isOverprintUsed && first.state.overprint.overprintFilling;
-    return image && other && (!isOverprinted || PDFRasterImageColors::isSameSpace(image->getSampleColorSpace().data(), other->getSampleColorSpace().data()));
+    return image && other && (!isOverprinted || isSameSpace(image->getSampleColorSpace(), other->getSampleColorSpace()));
 }
 
 PDFRasterImageArea PDFRasterImageStrips::createArea(const std::vector<PDFRasterSourceFactory::Strip>& strips)

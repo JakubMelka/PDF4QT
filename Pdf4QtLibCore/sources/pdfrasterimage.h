@@ -154,9 +154,6 @@ public:
     /// \param factor Factor
     explicit PDFRasterImageColors(const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
 
-    /// Are two spaces the same, with all their colors? PDFAbstractColorSpace::equals does not compare the functions of the tints.
-    static bool isSameSpace(const PDFAbstractColorSpace* first, const PDFAbstractColorSpace* second);
-
     /// The common object of the equal conversions
     static std::shared_ptr<PDFRasterImageColors> create(PDFRasterPreparation& preparation, const PDFColorSpacePointer& space, const PDFRasterGroupColorsPointer& group, PDFRasterConversionMode mode, float offset, float factor);
 

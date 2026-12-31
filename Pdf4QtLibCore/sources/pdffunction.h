@@ -106,6 +106,13 @@ public:
     ///          break points can be added even in this case.
     virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const;
 
+    /// Returns true, if the functions have the same definition, so they give the same results. A function without its own comparison is
+    /// equal only to itself. \sa isEqual
+    virtual bool equals(const PDFFunction& other) const { return this == &other; }
+
+    /// Returns true, if the functions are the same object, or if they have the same definition. Both can be nullptr.
+    static bool isEqual(const PDFFunctionPtr& first, const PDFFunctionPtr& second);
+
     /// Creates function from the object. If error occurs, exception is thrown.
     /// \param document Document, owning the pdf object
     /// \param object Object defining the function
@@ -144,6 +151,9 @@ protected:
     /// \returns False, if there are too many break points
     static bool addBreakPoint(BreakPoint breakPoint, PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints);
 
+    /// Returns true, if the numbers of the variables, the domains and the ranges are the same
+    bool hasSameVariables(const PDFFunction& other) const;
+
     /// Returns true, if function has defined range
     inline bool hasRange() const { return !m_range.empty(); }
 
@@ -169,6 +179,7 @@ public:
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
 
     virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
+    virtual bool equals(const PDFFunction& other) const override;
 };
 
 /// Sampled function (Type 0 function).
@@ -209,6 +220,7 @@ public:
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
 
     virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
+    virtual bool equals(const PDFFunction& other) const override;
 
     PDFInteger getOrder() const { return m_order; }
 
@@ -273,6 +285,7 @@ public:
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
 
     virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
+    virtual bool equals(const PDFFunction& other) const override;
 
     /// Returns the values of the function at x == 0.0 (/C0, ISO 32000-2, Table 40), n values
     inline const std::vector<PDFReal>& getC0() const { return m_c0; }
@@ -346,6 +359,7 @@ public:
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
 
     virtual bool addBreakPoints(PDFReal start, PDFReal end, size_t maximumCount, std::vector<BreakPoint>& breakPoints) const override;
+    virtual bool equals(const PDFFunction& other) const override;
 
     /// Returns the k partial functions (/Functions, ISO 32000-2, Table 41) in their order, each with
     /// the interval of the domain it covers and with its pair of /Encode
@@ -517,6 +531,8 @@ public:
     /// \param y_1 Iterator to the first output value
     /// \param y_n Iterator to the end of the output values (one item after last value)
     virtual FunctionResult apply(const_iterator x_1, const_iterator x_m, iterator y_1, iterator y_n) const override;
+
+    virtual bool equals(const PDFFunction& other) const override;
 
 private:
     Program m_program;
