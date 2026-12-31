@@ -2708,15 +2708,13 @@ PDFCalendarWidget::PDFCalendarWidget(QWidget* parent) :
         m_monthMenu = m_monthButton->menu();
         m_monthButton->setMenu(nullptr);
 #if QT_CONFIG(accessibility)
-        // An interface of Qt created during the construction of QCalendarWidget (an active
-        // assistive technology) would announce a push button: it is replaced by the own one
-        if (QAccessible::isActive())
+        // Qt can cache the default tool button interface during QCalendarWidget
+        // construction even when accessibility is inactive. Discard it so the next
+        // query uses the month menu factory after the button's menu is detached.
+        QAccessibleInterface* buttonInterface = QAccessible::queryAccessibleInterface(m_monthButton.data());
+        if (buttonInterface && !dynamic_cast<PDFCalendarMonthButtonAccessible*>(buttonInterface))
         {
-            QAccessibleInterface* buttonInterface = QAccessible::queryAccessibleInterface(m_monthButton.data());
-            if (buttonInterface && !dynamic_cast<PDFCalendarMonthButtonAccessible*>(buttonInterface))
-            {
-                QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(buttonInterface));
-            }
+            QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(buttonInterface));
         }
 #endif
         connect(m_monthButton.data(), &QAbstractButton::pressed, this, &PDFCalendarWidget::onMonthButtonPressed);
