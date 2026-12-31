@@ -1346,24 +1346,30 @@ std::vector<PDFInteger> PDFDrawWidgetProxy::getPagesIntersectingRect(QRect rect)
 
 std::vector<PDFInteger> PDFDrawWidgetProxy::getActivePages() const
 {
-    std::vector<PDFInteger> activePages = getPagesIntersectingRect(m_widget->rect());
+    return getActivePages(m_widget->getDrawWidget()->getCurrentPages());
+}
 
-    // Consider page prefetching - at least two pages after last current
-    // pages are treated as active.
-    if (!activePages.empty())
+std::vector<PDFInteger> PDFDrawWidgetProxy::getActivePages(const std::vector<PDFInteger>& visiblePages) const
+{
+    if (visiblePages.empty() || !getDocument() || getPageLayout() == PageLayout::Custom)
     {
-        if (const PDFDocument* document = getDocument())
-        {
-            const PDFInteger pageIndex = activePages.back();
-            const PDFInteger pageCount = document->getCatalog()->getPageCount();
-            const PDFInteger pageEnd = qMin(pageCount, pageIndex + 3);
-            for (PDFInteger i = pageIndex + 1; i < pageEnd; ++i)
-            {
-                activePages.push_back(i);
-            }
-        }
+        return visiblePages;
     }
 
+    // Keep both edges eligible so a small reversal of the scroll direction
+    // does not cancel an image that is about to be shown again.
+    const PDFInteger pageCount = getDocument()->getCatalog()->getPageCount();
+    std::vector<PDFInteger> activePages;
+    activePages.reserve(visiblePages.size() + 2 * PREFETCH_PAGE_COUNT);
+    for (PDFInteger i = qMax(PDFInteger(0), visiblePages.front() - PREFETCH_PAGE_COUNT); i < visiblePages.front(); ++i)
+    {
+        activePages.push_back(i);
+    }
+    activePages.insert(activePages.end(), visiblePages.begin(), visiblePages.end());
+    for (PDFInteger i = visiblePages.back() + 1; i < pageCount && i - visiblePages.back() <= PREFETCH_PAGE_COUNT; ++i)
+    {
+        activePages.push_back(i);
+    }
     return activePages;
 }
 
@@ -2236,7 +2242,8 @@ void PDFDrawWidgetProxy::updateCompilerActivePages()
 {
     if (m_widget)
     {
-        m_compiler->setActivePages(getActivePages());
+        const auto visiblePages = m_widget->getDrawWidget()->getCurrentPages();
+        m_compiler->setActivePages(getActivePages(visiblePages), visiblePages);
     }
 }
 
@@ -2276,40 +2283,45 @@ void PDFDrawWidgetProxy::updateRenderer(RendererEngine rendererEngine)
 
 void PDFDrawWidgetProxy::prefetchPages(PDFInteger pageIndex)
 {
-    // Determine number of pages, which should be prefetched. In case of two or more pages,
-    // we need to prefetch more pages (for example, two for two columns/two pages display mode).
-    int prefetchCount = 0;
-    switch (m_controller->getPageLayout())
+    prefetchAdjacentPages(pageIndex, false);
+}
+
+void PDFDrawWidgetProxy::prefetchPages(const std::vector<PDFInteger>& visiblePages, bool backwards)
+{
+    if (visiblePages.empty() || !getDocument() || visiblePages.front() < 0 ||
+        visiblePages.back() >= PDFInteger(getDocument()->getCatalog()->getPageCount()) ||
+        !std::is_sorted(visiblePages.begin(), visiblePages.end()))
     {
-        case PageLayout::OneColumn:
-        case PageLayout::SinglePage:
-            prefetchCount = 1;
-            break;
+        return;
+    }
+    m_compiler->setActivePages(getActivePages(visiblePages), visiblePages);
+    for (PDFInteger pageIndex : visiblePages)
+    {
+        m_compiler->getCompiledPage(pageIndex, PDFAsynchronousPageCompiler::CompileMode::Viewport);
+    }
+    prefetchAdjacentPages(backwards ? visiblePages.front() : visiblePages.back(), backwards);
+}
 
-        case PageLayout::TwoPagesLeft:
-        case PageLayout::TwoPagesRight:
-        case PageLayout::TwoColumnLeft:
-        case PageLayout::TwoColumnRight:
-            prefetchCount = 2;
-            break;
-
-        case PageLayout::Custom:
-            prefetchCount = 0;
-            break;
-
-        default:
-            Q_ASSERT(false);
-            break;
+void PDFDrawWidgetProxy::prefetchAdjacentPages(PDFInteger pageIndex, bool backwards)
+{
+    if (!getDocument() || getPageLayout() == PageLayout::Custom)
+    {
+        return;
     }
 
-    if (const PDFDocument* document = getDocument())
+    const PDFInteger pageCount = getDocument()->getCatalog()->getPageCount();
+    if (pageIndex < 0 || pageIndex >= pageCount)
     {
-        const PDFInteger pageCount = document->getCatalog()->getPageCount();
-        const PDFInteger pageEnd = qMin(pageCount, pageIndex + prefetchCount + 1);
-        for (PDFInteger i = pageIndex + 1; i < pageEnd; ++i)
+        return;
+    }
+    for (PDFInteger i = 0; i < PREFETCH_PAGE_COUNT; ++i)
+    {
+        pageIndex += backwards ? -1 : 1;
+        if (pageIndex < 0 || pageIndex >= pageCount)
         {
-            m_compiler->getCompiledPage(i, PDFAsynchronousPageCompiler::CompileMode::Viewport);
+            break;
         }
+        m_compiler->getCompiledPage(pageIndex, PDFAsynchronousPageCompiler::CompileMode::Viewport);
     }
 }
 

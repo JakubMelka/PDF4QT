@@ -465,6 +465,10 @@ public:
     /// for non-flickering scroll operation.
     void prefetchPages(PDFInteger pageIndex);
 
+    /// Queue the visible pages first, then prepare the next two pages
+    /// in the direction of travel.
+    void prefetchPages(const std::vector<PDFInteger>& visiblePages, bool backwards);
+
     static constexpr PDFReal ZOOM_STEP = 1.2;
 
     const PDFDocument* getDocument() const { return m_controller->getDocument(); }
@@ -674,6 +678,9 @@ private:
     /// Informs the page compiler, which pages are currently interesting for the
     /// user, so it can cancel compilation of pages, which are not displayed anymore.
     void updateCompilerActivePages();
+    std::vector<PDFInteger> getActivePages(const std::vector<PDFInteger>& visiblePages) const;
+    void prefetchAdjacentPages(PDFInteger pageIndex, bool backwards);
+    static constexpr PDFInteger PREFETCH_PAGE_COUNT = 2;
 
     void onTextLayoutChanged();
     void onOptionalContentGroupStateChanged();

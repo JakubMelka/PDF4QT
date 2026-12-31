@@ -55,6 +55,8 @@ private slots:
     void fitDoesNotOscillate();
     void compilerServesRequestsOfIdleWorker();
     void compilerBoundsPendingResults();
+    void prefetchFollowsScrollDirection();
+    void prefetchProtectsVisiblePages();
     void compilerStoppedDuringCompilation();
     void activityDiesBeforeItsHolders();
     void wheelUsesModifiersOfEvent();
@@ -486,6 +488,65 @@ void DrawSpaceTest::compilerBoundsPendingResults()
         QCOMPARE(announced[i - 1], i);
         QVERIFY(compiler->getCompiledPage(i, CompileMode::None));
     }
+}
+
+void DrawSpaceTest::prefetchFollowsScrollDirection()
+{
+    DrawSpaceFixture fixture(createDocument(10), pdf::PageLayout::SinglePage, QSize(800, 600));
+    auto* proxy = fixture.widget.getDrawWidgetProxy();
+    auto* compiler = proxy->getCompiler();
+    using CompileMode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+    const int timeout = 10000 * DrawSpaceFixture::getTimeoutFactor();
+
+    proxy->prefetchPages({ 3, 4 }, false);
+    for (int i : { 3, 4, 5, 6 })
+    {
+        QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(i, CompileMode::None), timeout);
+    }
+    QVERIFY(!compiler->getCompiledPage(2, CompileMode::None));
+    QVERIFY(!compiler->getCompiledPage(7, CompileMode::None));
+
+    // A large jump cancels the first request even if it finished before
+    // the GUI received its queued notification.
+    compiler->reset();
+    proxy->prefetchPages({ 0 }, false);
+    proxy->prefetchPages({ 9 }, true);
+    for (int i : { 9, 8, 7 })
+    {
+        QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(i, CompileMode::None), timeout);
+    }
+    QVERIFY(!compiler->getCompiledPage(6, CompileMode::None));
+    QVERIFY(!compiler->getCompiledPage(0, CompileMode::None));
+}
+
+void DrawSpaceTest::prefetchProtectsVisiblePages()
+{
+    DrawSpaceFixture fixture(createDocument(8), pdf::PageLayout::SinglePage, QSize(800, 600));
+    auto* proxy = fixture.widget.getDrawWidgetProxy();
+    auto* compiler = proxy->getCompiler();
+    using CompileMode = pdf::PDFAsynchronousPageCompiler::CompileMode;
+    const int timeout = 10000 * DrawSpaceFixture::getTimeoutFactor();
+
+    compiler->getCompiledPage(3, CompileMode::Viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(compiler->getCompiledPage(3, CompileMode::None), timeout);
+    const auto* visible = compiler->getCompiledPage(3, CompileMode::None);
+    compiler->setCacheLimit(2 * visible->getMemoryConsumptionEstimate());
+
+    std::vector<pdf::PDFInteger> announced;
+    QObject context;
+    QObject::connect(compiler, &pdf::PDFAsynchronousPageCompiler::pageImageChanged, &context, [&](bool, const std::vector<pdf::PDFInteger>& pages)
+    {
+        announced.insert(announced.end(), pages.begin(), pages.end());
+    });
+
+    // All three pages cost the same. Wait for both neighbors without
+    // touching the visible entry, which would change the LRU order.
+    proxy->prefetchPages({ 3 }, false);
+    QTRY_COMPARE_WITH_TIMEOUT(announced.size(), size_t(2), timeout);
+    QVERIFY(compiler->getCompiledPage(3, CompileMode::None));
+    const bool firstCached = compiler->getCompiledPage(4, CompileMode::None);
+    const bool secondCached = compiler->getCompiledPage(5, CompileMode::None);
+    QVERIFY(firstCached != secondCached);
 }
 
 void DrawSpaceTest::compilerStoppedDuringCompilation()

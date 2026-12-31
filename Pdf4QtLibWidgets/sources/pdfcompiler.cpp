@@ -216,7 +216,7 @@ void PDFAsynchronousPageCompiler::stop(bool clearCache)
             // It is safe to do not use mutex, because
             // we have ended the work thread.
             m_tasks.clear();
-            m_activePages.clear();
+            m_visiblePages.clear();
 
             if (clearCache)
             {
@@ -303,19 +303,19 @@ std::vector<PDFAsynchronousPageCompiler::CompileTask> PDFAsynchronousPageCompile
     // is busy with pages, which are far away.
     auto getPriority = [this](const CompileTask& task)
     {
-        if (m_activePages.empty())
+        if (m_visiblePages.empty())
         {
             return PDFInteger(0);
         }
 
-        auto it = std::lower_bound(m_activePages.cbegin(), m_activePages.cend(), task.pageIndex);
+        auto it = std::lower_bound(m_visiblePages.cbegin(), m_visiblePages.cend(), task.pageIndex);
         PDFInteger distance = std::numeric_limits<PDFInteger>::max();
 
-        if (it != m_activePages.cend())
+        if (it != m_visiblePages.cend())
         {
             distance = qAbs(*it - task.pageIndex);
         }
-        if (it != m_activePages.cbegin())
+        if (it != m_visiblePages.cbegin())
         {
             distance = qMin(distance, qAbs(*std::prev(it) - task.pageIndex));
         }
@@ -354,6 +354,11 @@ std::vector<PDFAsynchronousPageCompiler::CompileTask> PDFAsynchronousPageCompile
 
 void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& activePages)
 {
+    setActivePages(activePages, activePages);
+}
+
+void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& activePages, const std::vector<PDFInteger>& visiblePages)
+{
     if (m_state != State::Active)
     {
         return;
@@ -361,8 +366,11 @@ void PDFAsynchronousPageCompiler::setActivePages(const std::vector<PDFInteger>& 
 
     Q_ASSERT(std::is_sorted(activePages.cbegin(), activePages.cend()));
 
+    Q_ASSERT(std::is_sorted(visiblePages.cbegin(), visiblePages.cend()));
+    Q_ASSERT(std::includes(activePages.cbegin(), activePages.cend(), visiblePages.cbegin(), visiblePages.cend()));
+
     QMutexLocker locker(&m_mutex);
-    m_activePages = activePages;
+    m_visiblePages = visiblePages;
 
     // Cancel and erase all tasks of pages, which are not active anymore. Already
     // running compilation is stopped via the cancellation flag, the result of such
@@ -412,6 +420,27 @@ void PDFAsynchronousPageCompiler::smartClearCache(const int milisecondsLimit, co
     }
 }
 
+bool PDFAsynchronousPageCompiler::canCachePage(const CompileTask& task)
+{
+    if (!task.isCancellable || m_visiblePages.empty() ||
+        std::binary_search(m_visiblePages.begin(), m_visiblePages.end(), task.pageIndex))
+    {
+        return true;
+    }
+
+    // Reading the visible entries moves them to the front of the LRU list.
+    // Only admit a prefetched result if those entries will all fit beside it.
+    qint64 remaining = m_cache->maxCost();
+    for (PDFInteger index : m_visiblePages)
+    {
+        if (const auto* page = m_cache->object(index))
+        {
+            remaining -= page->getMemoryConsumptionEstimate();
+        }
+    }
+    return task.precompiledPage.getMemoryConsumptionEstimate() <= remaining;
+}
+
 static PDFRenderError compilationError(const std::exception_ptr& failure)
 {
     try
@@ -454,7 +483,7 @@ void PDFAsynchronousPageCompiler::onPageCompiled()
                 {
                     errors[it->first] = compilationError(task.failure);
                 }
-                else if (m_state == State::Active)
+                else if (m_state == State::Active && canCachePage(task))
                 {
                     // If we are in active state, try to store precompiled page
                     PDFPrecompiledPage* page = new PDFPrecompiledPage(std::move(task.precompiledPage));

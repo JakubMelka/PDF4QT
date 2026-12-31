@@ -1550,22 +1550,28 @@ void PDFAppDocumentView::onDrawSpaceChanged()
         }
     }
 
-    const PDFInteger pageIndex = getCurrentPageIndex();
+    // A page entering at the bottom needs its own lookahead even while the
+    // first page is still on screen. Use the moving edge for reverse scrolling.
+    const auto pages = getShownPages();
+    const PDFInteger pageIndex = pages.empty() ? -1 : pages.front();
+    const PDFInteger lastPageIndex = pages.empty() ? -1 : pages.back();
+    if (pageIndex != m_lastPageIndex || lastPageIndex != m_lastVisiblePageIndex)
+    {
+        if (m_isPrefetchEnabled && !pages.empty())
+        {
+            if (PDFDrawWidgetProxy* proxy = getProxy())
+            {
+                const bool backwards = m_lastPageIndex >= 0 && (pageIndex < m_lastPageIndex ||
+                    (pageIndex == m_lastPageIndex && lastPageIndex < m_lastVisiblePageIndex));
+                proxy->prefetchPages(pages, backwards);
+            }
+        }
+        m_lastVisiblePageIndex = lastPageIndex;
+    }
+
     if (pageIndex != m_lastPageIndex)
     {
         m_lastPageIndex = pageIndex;
-
-        // The next pages are prepared in advance (rendering.prefetchPages)
-        PDFDrawWidgetProxy* proxy = getProxy();
-        if (m_isPrefetchEnabled && proxy && m_pdfWidget && pageIndex >= 0)
-        {
-            const std::vector<PDFInteger> pages = m_pdfWidget->getDrawWidget()->getCurrentPages();
-            if (!pages.empty())
-            {
-                proxy->prefetchPages(pages.back());
-            }
-        }
-
         // A slot may close the view (the tab) from the signal
         Q_EMIT currentPageChanged(pageIndex);
         if (!guard || PDFDeferredDeletion::isRetired(this))

@@ -154,6 +154,10 @@ public:
     /// \param activePages Sorted vector of active pages
     void setActivePages(const std::vector<PDFInteger>& activePages);
 
+    /// Retain nearby tasks but prioritize the pages actually on screen.
+    /// Both sets are sorted, and visiblePages is a subset of activePages.
+    void setActivePages(const std::vector<PDFInteger>& activePages, const std::vector<PDFInteger>& visiblePages);
+
     /// Is operation being canceled? This is the "global" cancellation, i.e.
     /// the whole engine is being stopped. Cancellation of a single page
     /// is handled by \p PDFPageCompilerOperationControl.
@@ -205,6 +209,9 @@ private:
     /// function, tasks in the batch are returned as copies.
     std::vector<CompileTask> pickTasksForCompilation();
 
+    /// A speculative result must not evict the pages being displayed.
+    bool canCachePage(const CompileTask& task);
+
     /// Bound both concurrent decodes and completed pages waiting outside the
     /// cache for the GUI thread. A single photo can occupy many megabytes.
     static constexpr size_t MAXIMAL_TASK_BATCH_SIZE = 2;
@@ -223,8 +230,8 @@ private:
     /// variable must be done with locked mutex.
     std::map<PDFInteger, CompileTask> m_tasks;
 
-    /// Currently active (visible / prefetched) pages. Protected by mutex.
-    std::vector<PDFInteger> m_activePages;
+    /// Visible pages, excluding speculative requests. Protected by mutex.
+    std::vector<PDFInteger> m_visiblePages;
 };
 
 /// Operation control of a single page compilation. Compilation of a page is
