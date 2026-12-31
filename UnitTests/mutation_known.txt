@@ -63,16 +63,15 @@ da2cc578a7ea !m_image.isNull() -> true: an empty picture has no rows
 4678e81fbe51 < -> <=: an index out of a std::array, a check of the debug build
 192d420a0a33 < -> <=: zero bytes are copied after the last pixel
 ca8d05ea22e5 tile.isEmpty -> false: only the speed: an empty tile gives the pixels of the paper
-e6326a2c798b 3 -> 4: only the speed: the added component is computed and not used
+e6326a2c798b 3 -> 4: the added component reads the paper behind its std::array and takes a row and a plane over getMemorySize; its row is not used. A check of the memory finds it
 1777887a0319 < -> <=: an index out of a std::array, a check of the debug build
 7542324e53b1 1.0f -> 1.1f: the packing of the pixels limits the values to 1
-162764f70140 4 -> 5: the values under the pixels are read before the pixels are written
+162764f70140 4 -> 5: a half of a row more is taken than getMemorySize counts; the rest of the working memory of the tile is large enough for it, the picture is the same
 dbcd19757f7a 4 -> 3: the values under the pixels are read before the pixels are written
 7bde1dc583b2 converted[i] + offset, alpha -> alpha, converted[i] + offset: a product does not depend on the order of its operands
 
 # pdfrastersink.h
 a0505cdc872b 0 -> 1: written before it is read in all cases
-f6465ac56f8b 0 -> 1: written before it is read in all cases
 84d669861ca1 0 -> 1: written before it is read in all cases
 9e7409304086 0 -> 1: written before it is read in all cases
 
@@ -107,36 +106,6 @@ efc2519276a9 1.0 -> 1.1: the alpha is limited later
 6f35b0345c7b updateGraphicState() -> (nothing): the flags wait for the next change of the state
 
 # pdfrasterdrawlist.cpp
-6a9bf6a7998a > -> >=: 0 is limited to 0 both ways
-d2d960fc2a8e !m_isIdentity -> true: the same spaces convert everything, or are replaced by the same device spaces; only the speed
-9b576f5e736c 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-6c93d7551a1b 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-cbfe8c86f44b 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-426d6994dc26 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-8a98f7295f40 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-8b087e391a6a 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-84d67e59274d 0.5f -> 0.45f: any color shows, whether the spaces can be converted
-78aa66854148 0.5f -> 0.55f: any color shows, whether the spaces can be converted
-854ef25b6549 16 -> 15: the size is rounded up to the alignment, or more memory is taken
-a136e750b1c5 16 -> 15: the size is rounded up to the alignment, or more memory is taken
-a45eae85e474 0 -> 1: the first pixel of a row is a change always
-f208c6a56c2d < -> <=: one row more is written behind the used ones, it is written again before it is read
-14edd0ac2807 changes[x] != 0 -> true: only the speed, the result is the same
-c02a6b993597 0 -> 1: any beginning of the hash is right; only the speed
-a58bdd88e8d9 ^ -> |: another hash finds fewer equal colors; only the speed
-71d5867e8bf3 0x9E3779B1u -> 2654435762u: another hash finds fewer equal colors; only the speed
-ce92c80227a4 0x9E3779B1u -> 2654435760u: another hash finds fewer equal colors; only the speed
-417a6b7b1e2d 32 -> 33: a half of the table is used; only the speed
-00f434b717d8 0.0f -> 1.0f: the first color is set to 0 later, the others are written
-f4f800a52d62 < -> <=: an index out of a std::array for one place more, a check of the debug build
-62f8546e82e0 1.0f -> 1.1f: the color management gives values from 0 to 1
-6bf86541572e std::fill_n(changes, count, 0) -> (nothing): a change more is only one more search in the table
-2a2a42061259 count, 0 -> 0, count: a change more is only one more search in the table
-45c2f7a5a3dc 0 -> 1: a change more is only one more search in the table
-3b57d0ebf41b 1 -> 2: the plane of the alpha is read twice
-13a946a41345 1 -> 0: the first pixel of a row is a change always
-e0b24a799499 ^ -> |: a change more is only one more search in the table
-a3d472a98f52 1 -> 2: every number other than 0 is a change
 8831e4951e5c 1 -> 2: every number under 0 means none
 0c257124671f false -> true: without an alpha and a mask of the group its AIS has no effect
 77f8e9f26e81 0 -> 1: written before it is read in all cases
@@ -145,19 +114,8 @@ a3d472a98f52 1 -> 2: every number other than 0 is a change
 a212994e4b7f false -> true: written before it is read in all cases
 4d4803449a40 16 -> 15: the size is rounded up to the alignment, or more memory is taken
 e5f00715ab7f 16 -> 17: the size is rounded up to the alignment, or more memory is taken
-c08cc87f9ffa + -> -: a sum or a difference with an infinite number is not finite
-ebf28106479f 1e-6 -> 5e-07: a limit or a constant chosen for the speed or the memory, any near value is right
-e7df5b8740ca 1e-6 -> 2e-06: a limit or a constant chosen for the speed or the memory, any near value is right
 f71db01cba89 * -> /: the size is rounded up to the alignment, or more memory is taken
 4797d671bd7f 1 -> 2: every number under 0 means none
-7415165d99ea !PDFRasterColorSpaceHelper::isDevice(groupSpace.data()) -> true: a device space of a group is this space itself
-45c6b998771a 0.0f -> 1.0f: written by the conversion
-f3651b97a288 separationSpace->isAll() -> false: /All is no process colorant, so it goes the same way
-933bfe94da07 return Colorants::Alternate -> (nothing): /All is no process colorant, so it goes the same way
-43d51e6011d2 separationSpace->isNone() -> false: the name of /None is None
-cf12cd962a47 color.reserve(paint.color.size()) -> (nothing): both working rows are only changed for each other
-68803de1147d false -> true: written before it is read in all cases
-2415adb7acda result.color.reserve(converted.size()) -> (nothing): both working rows are only changed for each other
 e49f15f6b626 index >= 0 -> true: a negative index is too large as an unsigned one
 d6fec4dd8723 item.state.clip > 0 -> true: the clip 0 is no clip; a negative one is too large as an unsigned one
 04fa0667e3d1 > -> >=: the clip 0 is no clip; a negative one is too large as an unsigned one
@@ -173,16 +131,9 @@ d6555b44cd7f < -> <=: the first shape of the list is a stroke only when no fill 
 bc071f8cd83a 0 -> 1: a limit or a constant chosen for the speed or the memory, any near value is right
 b2fefd8e9017 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
 5f6a05553577 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
-03fd49aab2ae return -> (nothing): the preparation is canceled a moment later
 3ab5f6e43a7e 1 -> 2: every number under 0 means none
 7e0d9c679193 1 -> 2: every number under 0 means none
 b4fdee331f10 outline.bounds = glyph.matrix.mapRect(outline.bounds) -> (nothing): the stroke is made from the points, nobody reads the box
-d3c35557d6a5 1 -> 2: a margin around the visible box, it is cut later
-e55ce2ff8b05 1 -> 2: a margin around the visible box, it is cut later
-4db4962ee270 1 -> 2: a margin around the visible box, it is cut later
-09c511d6e618 1 -> 2: a margin around the visible box, it is cut later
-45fc958ba95b return -> (nothing): nothing is left of the moved object, so the group has no elements
-9de2dc9baaa0 isOverprintGroup -> true: nested knockout groups of the glyphs are the same picture; only without a shortcut
 605ead065f28 1 -> 2: every number under 0 means none
 a59282b9f7f9 shape < 0 -> false: a part without a shape has empty bounds and is left out
 0b3c650ce51d continue -> (nothing): a part without a shape has empty bounds and is left out
@@ -190,74 +141,52 @@ e4fdb89030bc 1 -> 2: every number under 0 means none
 cef091d2d51f 1 -> 2: every number under 0 means none
 4eecf9a9f550 node.clips[0] != 0 -> true: the clip 0 has the bounds of the picture
 ba39f335552d return -> (nothing): the list is refused a moment later
-23a394ce6b89 node.fill.isPainted -> true: a stroke is never a rectangle
-e01cc2a518a9 item.group < 0 -> false: the page group is visited, a negative index is too large as an unsigned one
-21d63ff12243 < -> <=: the page group is visited, a negative index is too large as an unsigned one
-2f0f9981661e 0 -> 1: the page group is visited, a negative index is too large as an unsigned one
-5e38087d7587 m_isCanceled -> false: the caller asks for the cancellation again
 37261cbced5e clip == 0 -> false: the clip 0 is full by its geometry too; only the speed
 648b59d7fb98 return true -> (nothing): the clip 0 is full by its geometry too; only the speed
 512d0542cd7b !m_list.m_clips->getBounds(clip).contains(rect) -> false: the test of the geometry gives the same; only the speed
 154d1929e356 return false -> (nothing): the test of the geometry gives the same; only the speed
-891dadbbfec7 false -> true: only the speed, the result is the same
+891dadbbfec7 false -> true: an area of whole pixels is never widened, so both ways give the same box
 18e213b13fa9 plane.rowLength = CLIP_ROW -> (nothing): the plane has one row
 7c85eb8b0ad5 front -> back: there is one child
 f07ea800c84c front -> back: there is one child
 bc49cf229eae child.clips = { 0, 0 } -> (nothing): the clips of the child are written in the same order
 48e5c9568380 clip != 0 -> true: the clip 0 has the bounds of the picture
-e237f845e443 1 -> 2: every number under 0 means none
 861b9e245bae >= -> >: the group 0 is the page, it is never an element
 5ce7c97cb312 0 -> 1: the group 0 is the page, it is never an element
 3d1c737afdcc 3 -> 2: there are spaces with 1, 3 and 4 components only
 34d38a57d15f >= -> >: the group 0 is the page, it is never an element
 a71a235d8c5d 0 -> 1: the group 0 is the page, it is never an element
 b24af6a9ebae 0 -> 1: the size is rounded up to the alignment, or more memory is taken
-60ffe9597ee5 & -> |: the size is rounded up to the alignment, or more memory is taken
 285059b1a0d7 >= -> >: the group 0 is the page, it is never an element
 77afe244c30c 0 -> 1: the group 0 is the page, it is never an element
 eb7ca30e826a element.fill.isPainted -> true: the size is rounded up to the alignment, or more memory is taken
-6bb8e5f5ed4e width -> height: a limit or a constant chosen for the speed or the memory, any near value is right
-468f7051a7ef * -> /: a limit or a constant chosen for the speed or the memory, any near value is right
-9caa13b6565a height -> width: a limit or a constant chosen for the speed or the memory, any near value is right
 5e5869d7da29 > -> >=: a limit or a constant chosen for the speed or the memory, any near value is right
-db398c39eab9 > -> <=: a limit or a constant chosen for the speed or the memory, any near value is right
-8808fadb0d03 !isFilling -> true: the offsets written twice are not used; only the memory
 b8c29c120f03 group.firstBin < 0 -> true: the elements are searched instead of the bins; only the speed
 218095e90fb3 < -> <=: the elements are searched instead of the bins; only the speed
 2d409df80bda 0 -> 1: the elements are searched instead of the bins; only the speed
 58a7761f3645 < -> <=: an element is only in one of the lists
 
 # pdftilerenderer.cpp
-7b77ae9cdc39 visibleRect.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-8b8d10fac1dc return region -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
+7b77ae9cdc39 visibleRect.isEmpty() -> false: every empty rectangle here is QRect(), whose sides give the same empty area; true only as long as no other empty rectangle comes here
+8b8d10fac1dc return region -> (nothing): every empty rectangle here is QRect(), whose sides give the same empty area; true only as long as no other empty rectangle comes here
 ae121b2aa304 !m_drawList.isValid() -> false: a list that is not valid has no tile
-4376770605d7 1 -> 2: every number under 0 is no plane
 89f0d3d54bce visibleArea.width() < m_tileRect.width() -> true: only the speed, the result is the same
 127d8cb94c52 < -> <=: only the speed, the result is the same
-ae4a0671428a < -> <=: one row more is written behind the used ones, it is written again before it is read
-dadafeae8b2c < -> <=: an index out of a std::array for one place more, a check of the debug build
-81a57bea2155 < -> <=: an index out of a std::array for one place more, a check of the debug build
-47624622c571 >= -> >: the group 0 is the page, it is never an element
-a46b8141b6f1 0 -> 1: the group 0 is the page, it is never an element
-bc6f82a0ab55 !element.bounds.contains(visibleArea) -> false: a coverage full in the whole region is not possible for an element that does not contain it; only the speed
-107b14774601 < -> <=: an index out of a std::array for one place more, a check of the debug build
+ae4a0671428a < -> <=: zeros are written to the sides of the row after the area: the row 0 of the next plane, which is cleared before its first use, or free memory
+dadafeae8b2c < -> <=: an index out of a std::array, found by a check of the memory; no value of the result depends on it
+81a57bea2155 < -> <=: an index out of a std::array, found by a check of the memory; no value of the result depends on it
+107b14774601 < -> <=: an index out of a std::array, found by a check of the memory; no value of the result depends on it
 0bdaffdb381c < -> <=: one row more is written behind the used ones, it is written again before it is read
 6179551b6a16 parent.backdropAlpha + offset, parent.alpha + offset -> parent.alpha + offset, p: the operation does not depend on the order of the operands
 1725ab9ed9cd < -> <=: one row more is written behind the used ones, it is written again before it is read
 37ad6f8a0ab1 color != backdropColor + offset -> true: the row is copied to itself
 6f7108255e0d + -> -: the row is copied to itself
-23f5f1289e17 buffers.region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
-b6e0a9407832 return -> (nothing): an empty region or an empty part has no rows, so nothing is painted by the rest too
-18334057566b < -> <=: an index out of a std::array for one place more, a check of the debug build
-edebdf7c0aa7 < -> <=: an index out of a std::array for one place more, a check of the debug build
-83405484e567 layer.planes = { } -> (nothing): the parent has none of the components that stay there
-0e9409310530 < -> <=: an index out of a std::array for one place more, a check of the debug build
-7f7f6498a995 < -> <=: an index out of a std::array for one place more, a check of the debug build
+b6e0a9407832 return -> (nothing): a group without a visible pixel has the weights 0 or getMasks returns false, so nothing is composited; only the speed
+18334057566b < -> <=: an index out of a std::array, found by a check of the memory; no value of the result depends on it
+edebdf7c0aa7 < -> <=: an index out of a std::array for the source CMYK only, found by a check of the memory; the conversion does not read the place
 06f6a128da5b buffers.alpha + offset, weight -> weight, buffers.alpha + offset: the operation does not depend on the order of the operands
 99b620a58924 buffers.shape + offset, element.isAlphaShape ? weight : clip -> element.isAlphaS: the operation does not depend on the order of the operands
 744ef72c9701 < -> <=: one of two planes that were never used
-499646d29f2c isClip -> false: a clip is zero out of its bounds; only the speed
-00ec6b7cd254 it->fill == PDFRasterFill::Partial -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
 add704684384 0 -> 1: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
 38f41b017860 y < region.rows -> false: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
 489e91b88993 < -> <=: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
@@ -266,9 +195,7 @@ add704684384 0 -> 1: only pixels behind the right edge of the picture, nobody re
 37ebfaa9ad48 std::fill(row + region.area.width(), row + region.count, 0.0f) -> (nothing): only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
 10f239ad47cf 0.0f -> 1.0f: only pixels behind the right edge of the picture, nobody reads them (valgrind finds them not initialized)
 623e435c5c7d !isClip -> true: an object under an empty clip is left out already
-9a307d432e59 element.clips[i] != 0 -> true: the clip 0 is full; only the speed
-c57fdbe2662c < -> <=: an index out of a std::array for one place more, a check of the debug build
-49ce2b95e54f region.isEmpty() -> false: an empty region or an empty part has no rows, so nothing is painted by the rest too
+c57fdbe2662c < -> <=: the mask of the component 36 is never set, so the condition is false for it and nothing is indexed
 b092b36158eb source.paint->alpha == 1.0f && !factors && !masks.mask && !source.opacity -> fal: a multiplication by 1; only the speed
 18e67af3ed6a 1.0f -> 1.1f: a multiplication by 1; only the speed
 d196f980f1b2 return coverage -> (nothing): a multiplication by 1; only the speed
@@ -282,38 +209,33 @@ fbc9e581d221 glyphRegion.isEmpty() -> false: an empty region or an empty part ha
 4f1f7b5dcd40 getRow(RowShape), getRow(RowAlpha) -> getRow(RowAlpha), getRow(RowShape): both working rows are only changed for each other
 e9831c5f1d83 getRow(RowShape2), getRow(RowAlpha2) -> getRow(RowAlpha2), getRow(RowShape2): both working rows are only changed for each other
 f6597ee7b2b1 fill.shape, stroke.shape -> stroke.shape, fill.shape: the operation does not depend on the order of the operands
-155eea4d3f87 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
 3ca713362f68 layers[0].weight, rows[0] -> rows[0], layers[0].weight: the operation does not depend on the order of the operands
 663baa464fee layers[1].weight, rows[1] -> rows[1], layers[1].weight: the operation does not depend on the order of the operands
 05ed75a8f3bf isZero && !(buffers.painted & PDFRasterComponents::getMask(i)) -> false: zero painted over zero is zero; only the speed
 c2cce12b08d2 & -> |: zero painted over zero is zero; only the speed
-7ca0d352af09 continue -> (nothing): zero painted over zero is zero; only the speed
 f88a33904237 layerCount == 1 && (isZero || layers[0].constants) -> false: the kernel for a constant gives the same as the one for a row; only the speed
 b8633c45dd10 1 -> 0: the kernel for a constant gives the same as the one for a row; only the speed
 a1a9de61523c isZero -> false: the kernel for a constant gives the same as the one for a row; only the speed
 34beb564a7e8 || -> &&: the kernel for a constant gives the same as the one for a row; only the speed
 6429efbb4c98 layers[0].constants -> false: the kernel for a constant gives the same as the one for a row; only the speed
-56af559e7135 + -> -: the other working row is free there
 e39ee5cda632 buffers.backdropAlpha + offset, buffers.alpha + offset -> buffers.alpha + offset: the operation does not depend on the order of the operands
 2f8b586d3c03 3 -> 2: there are spaces with 1, 3 and 4 components only
 d0ca936f3db3 + -> -: the other working row is free there
 
 # pdftilerenderer.h
-0840b907fa37 0 -> 1: written before it is read in all cases
-1c5982dc3444 0 -> 1: written before it is read in all cases
-395891562811 0 -> 1: written before it is read in all cases
+0840b907fa37 0 -> 1: the default of an empty region, which has no rows; no pixel is read with it
+1c5982dc3444 0 -> 1: the default of an empty region, which has no rows; no pixel is read with it
+395891562811 0 -> 1: Region::rows is read for an empty region too, but its count and area are empty, so no pixel is written
 93d96470236a rows <= 0 -> false: a region has rows, or its rows are 0 and all loops end at once
 5f83034265cb <= -> <: a region has rows, or its rows are 0 and all loops end at once
 c65b7d00ea82 - -> (nothing): every number under 0 is no plane, and the index is written for each tile
 f59f49c25ba2 1 -> 2: every number under 0 is no plane, and the index is written for each tile
 287a1e77767e 1 -> 0: every number under 0 is no plane, and the index is written for each tile
-4195cd1651d6 3 -> 2: the working rows of the backdrop and of the source are not used together
-635c96f936fc 3 -> 4: the working rows of the backdrop and of the source are not used together
-bc13b95a6b64 3 -> 2: the third row of the source is never written
+635c96f936fc 3 -> 4: one row of memory more between the rows; every row is still a different one
 6c9b34227c12 3 -> 4: the third row of the source is never written
 86738fdaf9d3 6 -> 7: only more memory
 d6d934632f02 0 -> 1: written before it is read in all cases
-ec95384fcd10 0 -> 1: written before it is read in all cases
+ec95384fcd10 0 -> 1: the counter is read by its first increment; only the order of the values matters, not the first one
 038c2a2ce3e2 0 -> 1: written before it is read in all cases
 
 # pdfrasterscene.h
@@ -611,13 +533,6 @@ b7774ac4bf71 false -> true: written before it is read in all cases
 d4dd80e9c536 false -> true: written before it is read in all cases
 
 # pdfrasterdrawlist.h
-890a20ffbb42 32 -> 31: the planes of the inks are not used yet
-bcafd90b0dd2 12 -> 13: a limit or a constant chosen for the speed or the memory, any near value is right
-1493be66e023 12 -> 11: a limit or a constant chosen for the speed or the memory, any near value is right
-d81ffcfc61f9 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
-132dcc308ebd 0 -> 1: written before it is read in all cases
-959b8d7bb08e 0 -> 1: written before it is read in all cases
-324c2423dce6 false -> true: written before it is read in all cases
 b79488b2a87c 0 -> 1: written before it is read in all cases
 d10d15df64cd 0 -> 1: more memory than what is needed
 8b7e1dd8894b false -> true: written before it is read in all cases
@@ -627,12 +542,6 @@ bb9586e62c87 - -> (nothing): written before it is read in all cases
 14d473c7a004 false -> true: written before it is read in all cases
 58b45ce08cdb 1.0f -> 1.1f: written before it is read in all cases
 b35508ef623a 1.0f -> 0.9f: written before it is read in all cases
-2b511954fbef - -> (nothing): written before it is read in all cases
-cb422bf771de 1 -> 0: written before it is read in all cases
-45236fd58548 1 -> 2: written before it is read in all cases
-678c03f4656f - -> (nothing): written before it is read in all cases
-bdc6d16caf64 1 -> 0: written before it is read in all cases
-4ddb37dcfc43 1 -> 2: written before it is read in all cases
 adc954836824 - -> (nothing): written before it is read in all cases
 7aecd935dda7 1 -> 0: written before it is read in all cases
 4a2762f3be67 1 -> 2: written before it is read in all cases
@@ -655,8 +564,6 @@ bc11be5d0f56 false -> true: written before it is read in all cases
 a0baa2f4f363 64 -> 63: a limit or a constant chosen for the speed or the memory, any near value is right
 5c1c64ddd0af 256 -> 257: a limit or a constant chosen for the speed or the memory, any near value is right
 2805d302aad8 256 -> 255: a limit or a constant chosen for the speed or the memory, any near value is right
-58d2f78aaedf 5000000 -> 5000001: a limit or a constant chosen for the speed or the memory, any near value is right
-408cc0e18073 5000000 -> 4999999: a limit or a constant chosen for the speed or the memory, any near value is right
 8c8446174484 512 -> 511: a limit or a constant chosen for the speed or the memory, any near value is right
 1bff514e8fbf 512 -> 513: a limit or a constant chosen for the speed or the memory, any near value is right
 3934b60733ff 1024 -> 1023: a limit or a constant chosen for the speed or the memory, any near value is right
@@ -665,10 +572,10 @@ a0baa2f4f363 64 -> 63: a limit or a constant chosen for the speed or the memory,
 2b47766119bd 1024 -> 1025: a limit or a constant chosen for the speed or the memory, any near value is right
 82d9c22b9d65 16 -> 17: a limit or a constant chosen for the speed or the memory, any near value is right
 903735f02488 16 -> 15: a limit or a constant chosen for the speed or the memory, any near value is right
-e8916ce58770 0 -> 1: written before it is read in all cases
-d383ce477de9 0 -> 1: written before it is read in all cases
-5b4677cc9f3a 0 -> 1: written before it is read in all cases
-0cfb0b9ee818 0 -> 1: written before it is read in all cases
+e8916ce58770 0 -> 1: read also for an invalid list, where the other factor of the product is 0
+d383ce477de9 0 -> 1: read also for an invalid list, where the other factor of the product is 0
+5b4677cc9f3a 0 -> 1: read also for an invalid list, where the other factor of the product is 0
+0cfb0b9ee818 0 -> 1: read also for an invalid list, where the other factor of the product is 0
 
 # pdfrasterdrawlist.cpp
 8232665886fc return -> (nothing): a group without bins has an empty area of them
@@ -996,8 +903,6 @@ c8b58a8e30cc bottom < tile.top() -> false: only the speed: more parts are visite
 f36d5831bacb - -> (nothing): the value 1 is computed again each time, only the speed
 4c68ca112768 1.0f -> 0.9f: any number below 0 is no value of the function
 70d02430eb60 break -> (nothing): the last break of the switch
-b7344fb4eb8d < -> <=: one row more than the area, in the working memory after it; nobody reads it
-925abe9d374b < -> <=: the pixel after the row, the next row writes it again; nobody reads the one after the last row
 fb454100b3a9 memory.release(mark) -> (nothing): the caller releases the memory
 c9dab1394b7b + -> -: only a working row; the plane before it (the ones) is not read any more
 7b95e074a034 memory.release(mark) -> (nothing): the caller releases the memory
@@ -1005,26 +910,26 @@ c9dab1394b7b + -> -: only a working row; the plane before it (the ones) is not r
 2b9a0825ec97 0 -> 1: all pixels of the row have the same color
 0f3958c14016 0.0 -> 1.0: the function writes it
 38a700465769 0.0 -> 1.0: the function writes it
-714775c83935 < -> <=: the working memory after the used part, a page of gray or RGB has a free place there; for CMYK only a check of memory sees it
+714775c83935 < -> <=: an index out of a std::array for a CMYK group, found by a check of the memory; no value of the result depends on it
 ec83feb730dc !nestedRenderer.isInside(plane.area, offset) -> true: the planes are cleared also when it is not needed, only the speed
-6b4b88f8f69c m_drawList->getGroup(0).isBackdropUsed -> true: the group reads the initial backdrop only when isBackdropUsed is set
-e5c7504be6e4 < -> <=: the plane of the first spot ink, a soft mask has no inks
+6b4b88f8f69c m_drawList->getGroup(0).isBackdropUsed -> true: only the estimate of the memory: the constant plane of an alpha mask is not counted, the rest of the working memory of the tile is large enough for it
+e5c7504be6e4 < -> <=: m_backdrop[4] is read behind the array too (a check of the memory finds it); the plane is not used
 78d78430c733 m_backdrop[i] != 0.0f -> true: a plane of zeros is the same as none, only the speed
 655ff8f345ed 1.0f -> 1.1f: the alpha is over 1 at most by the rounding
 07dc9b4142d5 m_transferFunction -> true: getTransferred returns the value itself without a function
 78f342f66d47 < -> <=: the group 0 is that of the page, no recorded mask has it
 0cbf0ef8112d softMask.group < 0 -> false: a negative number is over the count of the groups as size_t
 c2cf3eba5f00 0 -> 1: the group 0 is that of the page, no recorded mask has it
-81ca16bc5252 isLuminosity -> true: the alpha of a group does not depend on its backdrop
+81ca16bc5252 isLuminosity -> true: only the estimate of the memory: the constant plane of an alpha mask is not counted, the rest of the working memory of the tile is large enough for it
 
 # pdfrastercolors.cpp
-5fb56667e329 return true -> (nothing): the next case reads a member behind the object; a check of the memory (ASan) finds it
-426bc1a31f1c !static_cast<const PDFSeparationColorSpace*>(space)->isAll() -> true: /All has been handled by its planes before, the condition is only a safeguard
+5fb56667e329 return true -> (nothing): an undefined cast: a member of another class is read as the flag of /All. It lies inside of the object, so the result depends on the layout; a check of the memory needs not find it
+426bc1a31f1c !static_cast<const PDFSeparationColorSpace*>(space)->isAll() -> true: /All as the space of a color has its planes before; it comes here only as an alternate space, which 8.6.6.4 does not allow
 9835e094600d 16 -> 15: more or enough memory for the buffers, the planes are the same
 1ad006a8aa54 16 -> 15: more or enough memory for the buffers, the planes are the same
-b721bbce5aec 16 -> 15: more or enough memory for the buffers, the planes are the same
+b721bbce5aec 16 -> 15: the estimate is less by 4 bytes for each plane, that is at most 52 for a group and less than the alignment of 64, so the size is the same; for the color of an object with more planes the rest of the memory of the tile covers it
 ad6d6c66f205 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
-6851d6b27958 0 -> 1: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+6851d6b27958 0 -> 1: the hash without the first component: colors that differ only in it share a place of the table and are converted again; only the time
 cbbff0235421 0x9E3779B1u -> 2654435760u: another hash finds less or more equal colors, only the time is another one
 1207c0f481ec 0x9E3779B1u -> 2654435762u: another hash finds less or more equal colors, only the time is another one
 04385aeb9ca6 32 -> 33: another hash finds less or more equal colors, only the time is another one
@@ -1043,26 +948,23 @@ e6c1c4ab4b63 < -> <=: one turn more, it reads or writes behind an array; no valu
 2172c5818ecb 0 -> 1: an initial value that is always replaced before it is read
 d3ef364371c5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
 2cf9f4100b13 changes[x] != 0 -> true: the color is searched again; only the time is another one
-cd73148c51e9 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+cd73148c51e9 < -> <=: planes[4] of a CMYK target is written behind the std::array and a plane more is taken; a check of the memory finds it
 e7e2135737a0 count, 0 -> 0, count: a change too much, the same color is found again; only the time is another one
 5543694807cb std::fill_n(changes, count, 0) -> (nothing): a change too much, the same color is found again; only the time is another one
 608806009942 0 -> 1: a change too much, the same color is found again; only the time is another one
-df4f59420a40 1 -> 2: a change too much, the same color is found again; only the time is another one
-da7254d34ebe < -> <=: a change too much, the same color is found again; only the time is another one
-81f8753f7164 1 -> 0: a change too much, the same color is found again; only the time is another one
+df4f59420a40 1 -> 2: the changes of the alpha are looked for twice; the result is the same
+da7254d34ebe < -> <=: the values behind the row are read and a change behind it is written; nobody reads it. A check of the memory finds it
+81f8753f7164 1 -> 0: the value before the row is read (before the plane for the first one); the first pixel is always a change. A check of the memory finds it
 b6c5abb54779 ^ -> |: a change too much, the same color is found again; only the time is another one
 979ae16b86ad 1 -> 2: a change too much, the same color is found again; only the time is another one
 e19f4290e485 break -> (nothing): without components the next case adds no plane
-884bb5bcb818 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
-c14a207e4fad < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+884bb5bcb818 < -> <=: the mask of the component 36 is never set, so nothing is added; no array is read
+c14a207e4fad < -> <=: the mask of the component 36 is never set, so nothing is read behind the array
 29272e2b6011 components != 0 -> true: without components nothing is painted in both cases
-fc2e0d10ac06 1.0f -> 0.9f: the slower way with the same result
 093377d7f3c7 first -> second: the slower way with the same result
-427d44290f39 == -> !=: the slower way with the same result
 b3789370482c 0.0f -> 1.0f: the slower way with the same result
 79b2c3ab82ce 1.0f -> 1.1f: the slower way with the same result
 9623f459a3a9 second -> first: the slower way with the same result
-fd1300fa88ca == -> !=: the slower way with the same result
 645cc503380f m_sources = m_targets -> (nothing): the slower way with the same result, or any negative number means zero
 eb331128d7cc return -> (nothing): the slower way with the same result, or any negative number means zero
 54fcf0842304 m_space->getColorSpace() == PDFAbstractColorSpace::ColorSpace::DeviceGray && targetCoun...: the slower way with the same result, or any negative number means zero
@@ -1071,10 +973,10 @@ b8271b1b1733 1 -> 2: the slower way with the same result, or any negative number
 2635c0786ca0 1 -> 2: the slower way with the same result, or any negative number means zero
 2024e4d8dec1 return -> (nothing): the next lines only ask, whether the color management knows the space; the planes are chosen already
 faf2410370b4 0.5f -> 0.45f: a color for the question, whether the spaces can be converted; any color is right
-94de122707f7 input.fill(0.5f) -> (nothing): a color for the question, whether the spaces can be converted; any color is right
+94de122707f7 input.fill(0.5f) -> (nothing): the question is asked with a color that is not initialized; the answer does not depend on it, valgrind finds it
 580126a857af 0.5f -> 0.55f: a color for the question, whether the spaces can be converted; any color is right
-ab1e85ac82fc color[i] > minimum -> true: only for a number that is not a number, whose result is not defined
-1a5a5b60e449 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+ab1e85ac82fc color[i] > minimum -> true: the two ways differ only for a value that is not a number: the first gives the minimum, the second leaves it to the color management. No function of the parser that gives one was found; a test may ask limitColors through getTints with a function of its own
+1a5a5b60e449 < -> <=: the value behind the color can add the first spot ink to the components that are kept; DeviceCMYK never paints a spot ink, so the kept ones are the same. A check of the memory finds it
 07c04515b1bd < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
 790828c233b5 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
 e3145e927714 3 -> 2: only the reserved memory
@@ -1082,18 +984,17 @@ e3145e927714 3 -> 2: only the reserved memory
 072761525ae4 rgb.reserve(3 * count) -> (nothing): only the reserved memory
 fe79258be16c * -> /: only the reserved memory
 2638b2a602a1 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
-0470af9f9be5 m_steps.empty() && !m_sources.empty() && m_isUnitRange -> false: the slower way with the same result
 f8b95bd16b49 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
 dc36aef27d86 return -> (nothing): the slower way with the same result
 e12db4227598 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
 0a1c8b5e4ccd 0 -> 1: the color is searched again; only the time is another one
 6f96e68337c3 isSame -> false: the color is searched again; only the time is another one
 16c1dd07f4b6 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
-6a1b1a644b7d count, m_sourceCount -> m_sourceCount, count: more or enough memory for the buffers, the planes are the same
+6a1b1a644b7d count, m_sourceCount -> m_sourceCount, count: more memory for a target with at most 4 components; for 8 and more it is less, but such a target is direct, or it comes from the at most 256 colors of an Indexed space
 
 # pdfrasterdrawlist.cpp
 3c19643ab3ef it == m_objectConversions.end() -> true: the conversion is created again; only the time is another one
-fef84b13d41a paint.type == PDFRasterPaint::Type::Shading -> true: without a paint nothing is painted, hidden or not
+fef84b13d41a paint.type == PDFRasterPaint::Type::Shading -> true: an image without a paint is a painted object here, but its source is set right after it
 5dc054ac1eb5 paint.pattern >= 0 -> true: a negative number is a large one in the next condition
 7e196add2378 !m_root.isAlphaOnly -> true: no component is composited in a list of the alpha alone, the parts have the same alpha
 91fa24d60e37 size_t(getColorSize(context.space)), 0.0f -> 0.0f, size_t(getColorSize(context.space)): no component is composited in a list of the alpha alone, the color is not read
@@ -1113,7 +1014,7 @@ e085bec4552f isSourceBackdrop(item, isStroke, context) -> true: the source asks 
 # pdfrastersink.cpp
 779d6267a460 drawList.isValid() -> true: an invalid list has no inks, and nothing is drawn from it
 a4f0d2a480c2 m_conversion.isIdentity() -> false: more or enough memory for the buffers, the planes are the same
-d63ecc88d7e9 2 -> 3: more or enough memory for the buffers, the planes are the same
+d63ecc88d7e9 2 -> 3: only more memory: a third set of planes nobody takes
 4e32fe3e641a 0 -> 1: more or enough memory for the buffers, the planes are the same
 2e54872acebb tints[size_t(i)], tile.alpha -> tile.alpha, tints[size_t(i)]: the factors of a product
 326eac91f27b memory.release(mark) -> (nothing): the caller releases the memory, and the rest is large enough
@@ -1123,8 +1024,7 @@ c3b694cb381f return -> (nothing): all planes of an empty tile are zero, only the
 615580f99312 top -> bottom: every pixel of the tile gives the same tile
 0b434f99f816 values.empty() -> true: rows of zeros are written, or are zero already
 46ff5e50bb15 values.empty() -> false: the data of an empty vector are nullptr
-b90c4473e7de m_tiles.empty() -> false: the size of a list without tiles contains no pixel
-be1bf8a09764 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+be1bf8a09764 < -> <=: names[n] is read behind the vector, if there is any ink in the settings; a check of the memory finds it
 bc69caab98f7 it->component < 0 -> false: a negative number is a large one in the next condition
 bb69176b5da3 !m_image.isNull() -> true: an image without pixels has no tiles
 d42023d8b1c7 0 -> 1: pixels beside the picture, they are not copied
@@ -1134,24 +1034,22 @@ d42023d8b1c7 0 -> 1: pixels beside the picture, they are not copied
 3874b7b3f36b 6 -> 7: more or enough memory for the buffers, the planes are the same
 635d6df75e4e 4 -> 5: more or enough memory for the buffers, the planes are the same
 af6f9923e0df 2 -> 3: more or enough memory for the buffers, the planes are the same
-c8f77c797941 * -> /: the planes are written after the colors were read
-8c92158310c0 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
-92dc15cf1555 < -> <=: one turn more, it reads or writes behind an array; no value of the result depends on it, a check of the memory (ASan) finds it
+8c92158310c0 < -> <=: a plane more is taken for the ink; the memory of the planes taken later is free yet, the plane is not used
+92dc15cf1555 < -> <=: the conversion of an ink has no component behind the process ones, so the condition is false and nothing is indexed
 4c88e44d641e 1.0f -> 1.1f: the conversion limits its tints too
-de3110132035 < -> <=: a tile behind the last one is empty
+de3110132035 < -> <=: the rectangle of the tile behind the last one is empty, nothing is painted; but its planes are asked behind the vector of the tiles, a check of the memory finds it
 23f44546402b floor -> ceil: the tolerance of the rounding, less than a step of 16 bits for each ink
 ec955e827d16 settings.coverageLimit, 0.0 -> 0.0, settings.coverageLimit: a limit in the range is the same, one out of it is the nearest or never reached
 485c9ad47f7a 0.5 -> 0.55: the tolerance of the rounding, less than a step of 16 bits for each ink
-679732f6580f 0.5 -> 0.45: the tolerance of the rounding, less than a step of 16 bits for each ink
 0505226fe608 1 -> 0: more cells, which stay zero
 2ae613ad7098 - -> +: more cells, which stay zero
 dbf26ae856ab 1 -> 2: more cells, which stay zero
 7c5d724840d0 1 -> 2: more cells, which stay zero
 d8b4b171555e - -> +: more cells, which stay zero
 8783e440caec 1 -> 0: more cells, which stay zero
-323406ee9697 0 -> 1: an initial value that is always replaced before it is read
-6ac21add4772 - -> +: the values behind the row are not over 1, a check of the memory (ASan) finds it
-c2f9cc5daae7 ! -> (nothing): the exchange of the same value, or one turn more
+323406ee9697 0 -> 1: the maximum is not used with the cells, and without them it is replaced
+6ac21add4772 - -> +: left + right values are read, so far behind the rows of the tile for a box at the right side; they are what stayed in the memory. The result of the tests does not depend on them only by chance, a check of the memory needs not find it
+c2f9cc5daae7 ! -> (nothing): the maximum is stored by the first exchange too; only an exchange that fails, because another thread has written meanwhile, is not repeated and its maximum is lost. No test with one result can show it
 10af05b27446 < -> <=: the exchange of the same value, or one turn more
 2e77069ae60f tile.isEmpty -> false: all planes of an empty tile are zero, only the time is saved
 6dd910333607 return -> (nothing): all planes of an empty tile are zero, only the time is saved
@@ -1169,7 +1067,7 @@ d9294a072cd6 0 -> 1: an initial value that is always replaced before it is read
 3e1cba575e50 0 -> 1: an initial value that is always replaced before it is read
 2d50216bf533 0 -> 1: an initial value that is always replaced before it is read
 6d215e808d30 1 -> 2: the numbers of the planes only have to differ
-5e747ae568b8 1 -> 2: the numbers of the planes only have to differ
+5e747ae568b8 1 -> 2: a plane more, which is always empty; only getSizeInBytes is greater by an empty vector for each tile
 58f2010551ed 0 -> 1: an initial value that is always replaced before it is read
 792bed6eafe0 0 -> 1: an initial value that is always replaced before it is read
 2ff570e2d00d 0 -> 1: an initial value that is always replaced before it is read
@@ -1205,7 +1103,6 @@ b20663f45762 isKept -> true: a row that is not read; only the time is another on
 f6596534367a + -> -: another row of the buffers, which is free here
 23ac1f69e7fd & -> |: the slower way with the same result
 aca628b7a0f6 constants && (layers[layer].kept & Mask(7)) == 0 -> false: the slower way with the same result
-32c71e83057c 2 -> 3: another row of the buffers, which is free here
 1a43304dff44 + -> -: another row of the buffers, which is free here
 a488a108bcbf layers[layer].constants && !layers[layer].isKept(component) -> false: the slower way with the same result
 975e7bc8c71b 6.0 -> 6.6000000000000005: only the speed: the same is decided in a simpler way
@@ -1242,7 +1139,6 @@ c950187f700c m_pendingRowCount == 0 -> false: only the speed: a finished row or 
 3395e9e2766e 0 -> 1: only how often the exact v is computed
 054ca7d17125 <= -> >: only the speed: a finished row or an item out of the tile is drawn again without an effect
 357a39ff01f2 lowerArea * m_orientation < 0.0 -> true: the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
-96894fa4bd46 std::abs(crossing - nearest) < SLACK -> true: only the speed: the same is decided in a simpler way
 ec57ef023b88 & -> |: only more pixels are tested by the samples, with the same result
 9c1d9ef704ca - -> +: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
 50d3731aba90 markEdge(c.point, b.point) -> (nothing): the cells at a fold are far smaller than a pixel, so the next edges mark the same pixels
@@ -1342,7 +1238,6 @@ eeccb86764c5 0 -> 1: a part that only touches the pixel is drawn after those wit
 ad8495d74f33 < -> <=: a point exactly on an edge, a tie or equal numbers: both ways are right
 06bc6bc0259a continue -> (nothing): only the speed: the same is decided in a simpler way
 4672557691cf > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
-d326393d788f < -> <=: only the speed: the same is decided in a simpler way
 97c1fe3ab9cc y -> x: an estimate of the memory and of the time
 be7952e186b7 0 -> 1: an estimate of the memory and of the time
 48ddfac1f7a7 row == 0 -> false: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
@@ -1563,7 +1458,6 @@ fd29c2e1f26c m_pixels.items[offset] < 0 -> true: a part that only touches the pi
 cdc9cd0b679b 3 -> 2: one more value is read or written, but not used
 8219dd592d46 1 -> 0: only the speed: a finished row or an item out of the tile is drawn again without an effect
 8bffec174aec > -> >=: a point exactly on an edge, a tie or equal numbers: both ways are right
-5cb32a70416b 1.0 -> 0.9: only the speed: the same is decided in a simpler way
 0cdfbbba09bc 15 -> 16: only more pixels are tested by the samples, with the same result
 b784ece4621c 2.0 -> 1.8: a bound of the error larger or smaller by a tenth
 5546e422065e 1 -> 0: the edges cut the triangle, so a vertex by 1/32 of a pixel beside the line of the side changes nothing
@@ -2029,27 +1923,16 @@ d78abb399afa memory.release(mark) -> (nothing): the caller releases the memory t
 # pdfrasterdrawlist.cpp
 e8653b8b1ad2 isNew -> true: the clip is only computed again
 d7576ad4d0e6 m_page.left(), m_page.top() -> m_page.top(), m_page.left(): the page begins at 0
-b568f70e0d1f shape.isEmpty() -> false: strips hidden by their clip are painted alone or joined, nothing is visible
-eb128eee814f shape.isEmpty() -> false: strips hidden by their clip are painted alone or joined, nothing is visible
+eb128eee814f shape.isEmpty() -> false: the box of an empty shape is empty too, so both ways give the same rectangle
 ef3c8d732d6a 0 -> 1: written before it is read
 10fd301d077f size_t(index) < m_scene.items.size() -> true: the recorder gives only valid numbers of items
-1b851fadb667 && -> ||: the recorder gives only valid numbers of items
-8e324193be59 index >= 0 -> true: the recorder gives only valid numbers of items
+1b851fadb667 && -> ||: the index -1 is asked at the end of the items; with || it is refused by the size, and the recorder gives no other wrong number
+8e324193be59 index >= 0 -> true: the index -1 is asked at the end of the items; as an unsigned number it is over the size, so the second condition refuses it
 956c75bcb3f6 < -> <=: the recorder gives only valid numbers of items
-6c3b6a03e719 !isHidden(*item, item->fill) -> true: a hidden image has the opacity 0, the mean with it is right too
-45b477293dfb begin < checkedEnd -> false: the search ends at the first step or is done again: only the speed
-5c261029ea52 || -> &&: the search ends at the first step or is done again: only the speed
 81805d2d7332 !getImage(begin) -> false: the search ends at the first step or is done again: only the speed
 eddc766622e9 front -> back: all the strips are equal, so any of them can be compared
-33bde87966fd clip != 0 -> true: the whole page as a clip changes nothing
-a3fbff866186 2 -> 1: one strip has its exact area and one object in both ways
-c2807205e7b2 strips.size() < 2 -> false: one strip has its exact area and one object in both ways
 61ba44472e90 front -> back: whether all are equal does not depend on the compared one
-0fbee75763b1 clip = clip != 0 && m_list.m_clips->intersect(&shape, clip) ? 0 : clip -> (nothing): a clip kept beside the shape multiplies it by the same coverage
-e8009d103a06 != -> ==: a clip kept beside the shape multiplies it by the same coverage
 e83f31ecf400 clip != 0 -> true: the intersection with no clip changes nothing
-ebabd3bf940a 0 -> 1: a clip kept beside the shape multiplies it by the same coverage
-ebdab1bdb968 clip != 0 && m_list.m_clips->intersect(&shape, clip) -> false: a clip kept beside the shape multiplies it by the same coverage
 9d2879d54384 1.0 -> 1.1: the opacity is limited to 1
 
 # pdfimage.cpp
@@ -2098,20 +1981,16 @@ e90e16121e52 0 -> 1: it is set for each cell that is not moved
 35fefa911e51 false -> true: summarizeCells sets it before the first use
 102146c950ba m_isCellBackdropUsed = false -> (nothing): the cells prepared again have the same objects
 b0dd39780b75 m_isBackdrop -> true: a backdrop that is not there is given as empty, only the period is not used
-0b7ca33428dd m_isBackdropUsed -> true: planes that nobody uses
-181a984b2f87 false -> true: a plane that nobody uses
-fc32e26dc48f overlap == Overlap::Rows -> true: planes that nobody uses
+0b7ca33428dd m_isBackdropUsed -> true: one plane more is taken than getMemorySize counts; the rest of the working memory of the tile is large enough for it, the picture is the same
+181a984b2f87 false -> true: one plane more is taken than getMemorySize counts; the rest of the working memory of the tile is large enough for it, the picture is the same
+fc32e26dc48f overlap == Overlap::Rows -> true: one plane more is taken than getMemorySize counts; the rest of the working memory of the tile is large enough for it, the picture is the same
 5ab7d0b4efd7 0 -> 1: the first row ends the row before it, which has no pixels
 6cfeee1ff113 !rowPixels.isEmpty() -> true: no pixels are painted
 bad2ab784642 rowPixels = QRect() -> (nothing): the pixels of the rows before are zeros, only the speed
 3c921078d79f m_isCellBackdropUsed -> true: the backdrop is computed also when no element reads it, only the speed
 b1e5240903d9 !buffers.isEmpty -> true: planes that nobody reads
-eb497250a567 < -> <=: one row more behind the painted ones, nobody reads it
 3e712c7f6131 parent.backdropAlpha + offset, parent.alpha + offset -> parent.alpha + offset, parent.backdropAlpha + offset: the same union, only another rounding
 741e10b0ffe9 intersection->m_outline -> true: a shape without an outline has the size 0
-73f7c577603f m_boxClip == 0 -> false: the clip 0 without a box has no shape
-3724e517ae7e return std::nullopt -> (nothing): the clip 0 without a box has no shape
-82634c708685 node.hasShape -> true: a box without a shape is out of the picture, nothing is painted
 6ab630cab922 true -> false: the outline normalized at once, the same area
 bf3bdb3b0422 false -> true: an outline that does not depend on its place has the same area
 db5ddd83b718 result, getNode(m_boxClip).shape -> getNode(m_boxClip).shape, result: the intersection does not depend on the order
@@ -2125,12 +2004,7 @@ b99b143ee509 front -> back: there is only one shape
 4b3222c60b05 !intersection -> true: a shape that has been cut is not beside the box
 b8b1bf0a531f clip == m_boxClip -> true: what is beside the clip is empty for any clip, the condition limits only the work
 d214d065cc98 && -> ||: what is beside the clip is empty for any clip and any shape
-48dc1842df28 1e-6 -> 2e-06: a tolerance of the rounding of numbers
-fce5d8a94d8f 1e-6 -> 5e-07: a tolerance of the rounding of numbers
 8e2e6b87f6c9 + -> -: a side nearer to a whole pixel than the tolerance is rounded to it from both sides
 133c88caa517 >= -> >: exactly at the tolerance of the numbers
-bd95b4307dd6 !area.isEmpty() -> true: an empty area joined to the others adds nothing
 0aa5c1c651bf m_boxClip != 0 -> true: without a box the clip 0 cuts nothing
-9a96c96abc58 2 -> 1: one image as an object of joined ones has the same area and colors
-e5c392041863 strips.size() < 2 -> false: one image as an object of joined ones has the same area and colors
 b89717129410 false -> true: finishElements sets it
