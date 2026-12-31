@@ -27,7 +27,7 @@
 #include <string>
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
+#include <windows.h>
 #include <wincrypt.h>
 #endif
 

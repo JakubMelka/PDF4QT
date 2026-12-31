@@ -82,7 +82,7 @@
 #include <vector>
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
+#include <windows.h>
 #undef interface
 #endif
 

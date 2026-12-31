@@ -52,7 +52,7 @@
 #include "pdfdbgheap.h"
 
 #if defined(Q_OS_WIN)
-#include "Windows.h"
+#include <windows.h>
 #include <dwrite.h>
 #elif defined(Q_OS_UNIX)
 #include <fontconfig/fontconfig.h>

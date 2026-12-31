@@ -37,7 +37,7 @@
 #include <QtTest>
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
+#include <windows.h>
 #endif
 
 /// The tool Extract Text of the core (convert.extract-text) and its exporter: the expected

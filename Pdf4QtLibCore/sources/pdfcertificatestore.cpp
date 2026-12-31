@@ -754,7 +754,7 @@ void PDFPersonalCertificateStore::setStore(std::shared_ptr<const PDFPersonalCert
 }   // namespace pdf
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
+#include <windows.h>
 #include <wincrypt.h>
 #if defined(PDF4QT_USE_PRAGMA_LIB)
 #pragma comment(lib, "crypt32.lib")

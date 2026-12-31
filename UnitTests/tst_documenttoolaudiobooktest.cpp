@@ -44,8 +44,8 @@
 #include <atomic>
 
 #ifdef Q_OS_WIN
-#include <Windows.h>
-#include <Psapi.h>
+#include <windows.h>
+#include <psapi.h>
 #endif
 
 class DocumentToolAudioBookTest : public QObject

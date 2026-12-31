@@ -581,7 +581,7 @@ if(LINUX_GCC)
 endif()
 
 if(MINGW)
-    target_link_libraries(Pdf4QtLibCore PRIVATE Secur32 Mscms Gdi32 User32 crypt32 ncrypt)
+    target_link_libraries(Pdf4QtLibCore PRIVATE secur32 mscms gdi32 user32 crypt32 ncrypt)
 endif()
 
 target_include_directories(Pdf4QtLibCore INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sources)
