@@ -670,7 +670,7 @@ void PDFOCRImageCompressor::ImageCompressionJob::processImage(const PDFImage& im
 
     // Only for the exceptional path - otherwise the image is stored and removed
     // from the images in progress in one critical section below
-    auto inProgressGuard = qScopeGuard([&]()
+    auto inProgressGuard = qScopeGuard([this, reference]()
     {
         QMutexLocker lock(&m_mutex);
         m_inProgress.erase(reference);

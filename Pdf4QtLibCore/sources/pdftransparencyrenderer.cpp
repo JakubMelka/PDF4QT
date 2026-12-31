@@ -982,9 +982,8 @@ void PDFFloatBitmapWithColorSpace::convertToColorSpace(const PDFCMS* cms,
             Q_ASSERT(std::distance(targetIt, targetBuffer.end()) == temporary.getPixelFormat().getSpotColorChannelCount() + temporary.getPixelFormat().getAuxiliaryChannelCount());
 
             const PDFColorComponent* sourceIt = std::next(sourceSpotColorAndOpacityBuffer.cbegin(), getPixelFormat().getProcessColorChannelCount());
-            targetIt = std::copy(sourceIt, sourceSpotColorAndOpacityBuffer.cend(), targetIt);
-
-            Q_ASSERT(targetIt == targetBuffer.cend());
+            Q_ASSERT(std::distance(sourceIt, sourceSpotColorAndOpacityBuffer.cend()) == std::distance(targetIt, targetBuffer.end()));
+            std::copy(sourceIt, sourceSpotColorAndOpacityBuffer.cend(), targetIt);
         }
     }
 
