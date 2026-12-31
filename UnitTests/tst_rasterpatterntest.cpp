@@ -41,6 +41,7 @@
 #include "rastertesttree.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -177,6 +178,7 @@ private slots:
     void groupInTouchingCells();
     void groupOutOfBox();
     void backdropOfCells();
+    void backdropOfOverlappingCells();
     void isolatedKnockoutGroup();
     void movedCells_data();
     void movedCells();
@@ -1360,6 +1362,58 @@ void RasterPatternTest::backdropOfCells()
     // Overlapping cells are one group too, so the second one sees the first one: three quarters of the pixels have two cells
     const RasterTestTree tree = createTree(size, createTiling(QRectF(0, 0, 8, 8), 4, 8, { Node::fill(QRectF(0, 0, 8, 8), RasterSourceColor::gray(0.5), Mode::Multiply) }));
     QVERIFY(std::abs(getValue(tree.draw(tree.createSettings()), 40, 13, 3, 0) - 0.25) < 1e-6);
+}
+
+void RasterPatternTest::backdropOfOverlappingCells()
+{
+    // 8.7.3, 11.4.8: the cells are larger than their step, they multiply the group under them and in the overlap each other. The group is not
+    // isolated, and the objects of the page under it are opaque. The cell is multiplied once for each cell over the pixel.
+    using Color = std::array<double, 3>;
+    const Color cellColor = { 0.5, 0.7, 0.9 };
+    const Color stripeColor = { 0.8, 0.8, 0.3 };
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    page.add("0.2 0.4 0.6 rg 0 0 200 200 re f 0.9 0.8 0.1 rg 0 50 200 37 re f 0.1 0.9 0.3 rg 0 125 200 20 re f ");
+    const QByteArray pattern = page.addTilingPattern(page.addState("/BM /Multiply") + " gs 0.5 0.7 0.9 rg -5 -5 200 200 re f 0.8 0.8 0.3 rg 20 0 30 90 re f", QRectF(0, 0, 90, 90), 80, 80);
+    page.add(page.addGroup("0.9 0.5 0.2 rg 10 10 170 90 re f 0.3 0.5 1 rg 10 100 170 90 re f /Pattern cs " + pattern + " scn 0 0 200 200 re f", false, false) + " Do");
+    const pdf::PDFDocument document = page.build();
+    for (const int tileSize : { 64, 128, 256 })
+    {
+        RasterTestTileDrawer drawer(RasterTestImage::Kind::PageGroup);
+        drawer.setSettingsFunction([tileSize](Settings& settings) { settings.tileSize = tileSize; });
+        const RasterTestImage image = drawer.draw(document, 0, RasterTestDrawOptions());
+        QVERIFY2(image.isValid() && image.errors.empty(), qPrintable(image.errors.join("; ")));
+        for (int row = 0; row < 200; ++row)
+        {
+            for (int x = 0; x < 200; ++x)
+            {
+                // The coordinates of the page
+                const int y = 199 - row;
+                Color color = y >= 125 && y < 145 ? Color{ 0.1, 0.9, 0.3 } : y >= 50 && y < 87 ? Color{ 0.9, 0.8, 0.1 } : Color{ 0.2, 0.4, 0.6 };
+                if (x >= 10 && x < 180 && y >= 10 && y < 190)
+                {
+                    color = y < 100 ? Color{ 0.9, 0.5, 0.2 } : Color{ 0.3, 0.5, 1.0 };
+                }
+                for (int cellY = -80; cellY <= y; cellY += 80)
+                {
+                    for (int cellX = -80; cellX <= x; cellX += 80)
+                    {
+                        const bool isCell = x - cellX < 90 && y - cellY < 90;
+                        const bool isStripe = isCell && x - cellX >= 20 && x - cellX < 50;
+                        for (size_t i = 0; i < color.size(); ++i)
+                        {
+                            color[i] *= (isCell ? cellColor[i] : 1.0) * (isStripe ? stripeColor[i] : 1.0);
+                        }
+                    }
+                }
+                for (size_t i = 0; i < color.size(); ++i)
+                {
+                    const double value = image.getValue(x, row, qsizetype(i));
+                    QVERIFY2(std::abs(value - color[i]) < 1e-5, qPrintable(QString("Tile %1, pixel %2, %3, component %4: %5, expected %6").arg(tileSize).arg(x).arg(row).arg(i).arg(value).arg(color[i])));
+                }
+            }
+        }
+    }
 }
 
 void RasterPatternTest::isolatedKnockoutGroup()

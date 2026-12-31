@@ -113,6 +113,23 @@ public:
     mutable std::vector<int> maskIndices;
 };
 
+/// Creates sources with a work that is limited
+class RasterDrawListTestWorkFactory : public pdf::PDFRasterSourceFactory
+{
+public:
+    static constexpr qint64 WORK = 1000;
+
+    class Source : public RasterDrawListTestSource
+    {
+    public:
+        explicit Source() : RasterDrawListTestSource(7) { }
+        virtual qint64 getLimitedWork(const QRect& bounds) const override { Q_UNUSED(bounds); return WORK; }
+    };
+
+    virtual std::shared_ptr<const pdf::PDFRasterSource> createSource(const Request& request) const override { Q_UNUSED(request); return std::make_shared<Source>(); }
+    virtual std::shared_ptr<const pdf::PDFRasterMask> createMask(const MaskRequest& request) const override { Q_UNUSED(request); return nullptr; }
+};
+
 /// Creates sources of the given bounds for the patterns of the paints (none for the others) and remembers what is asked for. It reports an error for
 /// each source and mask.
 class RasterDrawListTestPatternFactory : public pdf::PDFRasterSourceFactory
@@ -172,6 +189,8 @@ private slots:
     void invisibleItems();
     void invalidItems();
     void canceledOnce();
+    void canceledGlyphs();
+    void refusedFillAndStroke();
     void preparedClips();
     void simplifiedClips();
 
@@ -193,6 +212,7 @@ private slots:
     void tileCounts();
     void elementsOfTile();
     void limitsOfBins();
+    void sizeOfBins();
     void elementsOfMoreGroups();
     void flagsAreSingleBits();
 
@@ -830,6 +850,43 @@ void RasterDrawListTest::canceledOnce()
         QCOMPARE(drawList.isValid(), question == 7);
         QVERIFY(drawList.getErrors().empty());
     }
+}
+
+void RasterDrawListTest::canceledGlyphs()
+{
+    // A canceled run of glyphs is left at once, its other shapes are not computed. The control is asked after each 256 glyphs.
+    RasterTestTree tree;
+    tree.children = { Node::text(std::vector<QRectF>(10000, QRectF(1, 0, 3, 3)), red()) };
+    const RasterDrawListTestControl control(2);
+    Settings settings = tree.createSettings();
+    settings.operationControl = &control;
+    const DrawList drawList(tree.createScene(), settings);
+    QVERIFY(!drawList.isValid());
+    QVERIFY2(drawList.getShapeCount() <= 512, qPrintable(QString::number(drawList.getShapeCount())));
+}
+
+void RasterDrawListTest::refusedFillAndStroke()
+{
+    // The pattern of the stroke needs too much work, so the object is left out. Its fill alone would be another object than that of the page.
+    RasterTestTree tree;
+    tree.children = { Node::fill(QRectF(1, 1, 6, 4), red()) };
+    Scene scene = tree.createScene();
+    Item& item = getItem(scene, 0);
+    item.strokePaint.type = pdf::PDFRasterPaint::Type::Shading;
+    item.strokePaint.pattern = 0;
+    item.stroke.width = 1.0;
+    RasterDrawListTestWorkFactory factory;
+    Settings settings = tree.createSettings();
+    settings.sourceFactory = &factory;
+    settings.maximumWork = RasterDrawListTestWorkFactory::WORK;
+    const DrawList allowed(scene, settings);
+    QVERIFY(allowed.isValid() && allowed.getErrors().empty());
+    QCOMPARE(allowed.getElementCount(), 1);
+    settings.maximumWork = RasterDrawListTestWorkFactory::WORK - 1;
+    const DrawList refused(scene, settings);
+    QVERIFY(refused.isValid());
+    QCOMPARE(refused.getErrors().size(), 1);
+    QCOMPARE(refused.getElementCount(), 0);
 }
 
 void RasterDrawListTest::preparedClips()
@@ -1558,6 +1615,31 @@ void RasterDrawListTest::limitsOfBins()
             const DrawList drawList(tree.createScene(), settings);
             QCOMPARE(drawList.getGroup(0).firstBin >= 0, width == 1024);
         }
+    }
+}
+
+void RasterDrawListTest::sizeOfBins()
+{
+    // An element in at most 16 tiles is in the bin of each of them, a larger one only once: else a page of large objects needs their number times
+    // that of the tiles, and small objects among the large ones would be read for every tile. The picture has 32 x 32 tiles.
+    struct Case
+    {
+        QRectF rect;
+        size_t entries;
+    };
+    const std::vector<Case> cases = { { QRectF(0, 0, 2048, 2048), 1 }, { QRectF(0, 70, 2048, 10), 1 }, { QRectF(70, 0, 10, 2048), 1 },
+                                      { QRectF(60, 60, 10, 10), 4 }, { QRectF(0, 0, 256, 256), 16 }, { QRectF(0, 0, 1024, 10), 16 }, { QRectF(0, 0, 10, 1024), 16 }, { QRectF(5, 5, 8, 8), 1 } };
+    constexpr size_t COUNT = 200;
+    for (const Case& testCase : cases)
+    {
+        RasterTestTree tree;
+        tree.size = QSize(2048, 2048);
+        tree.children.assign(COUNT, Node::fill(testCase.rect, red(), Mode::Normal, 0.5));
+        Settings settings = tree.createSettings();
+        settings.tileSize = 64;
+        const DrawList drawList(tree.createScene(), settings);
+        QCOMPARE(size_t(drawList.getElementCount()), COUNT);
+        QCOMPARE(drawList.getBinItemCount(), COUNT * testCase.entries);
     }
 }
 

@@ -92,6 +92,8 @@ private slots:
     void overprintModeWithDefaultCmyk();
     void equalProfiles();
     void equalSpaces();
+    void rangeOfGroupSpace_data();
+    void rangeOfGroupSpace();
     void labProfile_data();
     void labProfile();
     void labProfileOfGroup();
@@ -1570,6 +1572,36 @@ void RasterColorTest::equalSpaces()
     QVERIFY(pdf::PDFFunction::isEqual(identity, std::make_shared<pdf::PDFIdentityFunction>()));
     QVERIFY(!pdf::PDFFunction::isEqual(identity, tint) && !pdf::PDFFunction::isEqual(tint, identity));
     QVERIFY(!pdf::PDFFunction::isEqual(identity, nullptr) && !pdf::PDFFunction::isEqual(nullptr, identity) && pdf::PDFFunction::isEqual(nullptr, nullptr));
+}
+
+void RasterColorTest::rangeOfGroupSpace_data()
+{
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    QTest::newRow("from 0.2") << 0.2 << 1.0;
+    QTest::newRow("to 0.8") << 0.0 << 0.8;
+    QTest::newRow("to 0.9") << 0.0 << 0.9;
+}
+
+void RasterColorTest::rangeOfGroupSpace()
+{
+    // 8.6.5.5: a color out of /Range is replaced by the nearest valid one, also when the group has the same space and nothing is converted
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    RasterTestPage page;
+    const QByteArray range = RasterTestPage::numbers({ minimum, maximum });
+    const QByteArray space = "[/ICCBased " + page.addStream("/N 3 /Range [" + range + " " + range + " " + range + "]", RasterTestProfiles::createRgb(1.0)) + "]";
+    page.setGroup("/CS " + space);
+    page.add(page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0, 0, 0 }, { 1, 1, 1 })) + " sh");
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    const RasterTestImage image = draw(page, options);
+    for (const int x : { 0, 30, 100, 170, 199 })
+    {
+        const double value = std::clamp((x + 0.5) / 200.0, minimum, maximum);
+        const QString failure = compare(image, x, 100, { value, value, value, 1.0 }, 1.0e-4);
+        QVERIFY2(failure.isEmpty(), qPrintable(QString("Pixel %1: %2").arg(x).arg(failure)));
+    }
 }
 
 RasterColorTest::Values RasterColorTest::getSrgbFromLab(const Values& lab)

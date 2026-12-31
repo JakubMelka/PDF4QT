@@ -255,6 +255,7 @@ private slots:
     void outsideOfGroup();
     void maskInMask();
     void sharedMask();
+    void alternatingCalibratedMasks();
 
     void exactZeroAndOne();
     void constantTiles();
@@ -776,6 +777,59 @@ void RasterSoftMaskTest::sharedMask()
     QVERIFY2(std::abs(getAlpha(image, 16, 3, 3) - (1.0 - std::pow(0.7, 20.0))) < 1e-5, qPrintable(QString::number(getAlpha(image, 16, 3, 3))));
     // Twice in the preparation for the outside, then for 0.3 and the outside
     QCOMPARE(function->inputs.size(), size_t(4));
+}
+
+void RasterSoftMaskTest::alternatingCalibratedMasks()
+{
+    // Masks used alternately in one tile do not change each other. The luminosity of a color of CalRGB is its Y (11.5.3, 8.6.5.3): with the gamma 1
+    // it is the sum of the components times the Y of the matrix.
+    struct Mask
+    {
+        std::array<double, 3> outside;
+        std::array<double, 3> inside;
+        QRect area;                     ///< In pixels
+    };
+    const std::array<Mask, 3> masks = { { { { 0.3, 0.3, 0.6 }, { 0.9, 0.7, 0.2 }, QRect(0, 10, 200, 180) },
+                                          { { 1.0, 1.0, 1.0 }, { 0.2, 0.5, 0.8 }, QRect(0, 30, 200, 90) },
+                                          { { 0.1, 0.8, 0.4 }, { 0.6, 0.1, 0.1 }, QRect(50, 0, 100, 128) } } };
+    const auto getY = [](const std::array<double, 3>& color) { return 0.2126 * color[0] + 0.7151 * color[1] + 0.0722 * color[2]; };
+    const std::array<int, 4> order = { 0, 1, 0, 2 };
+
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceRGB");
+    std::vector<QByteArray> states;
+    for (const Mask& mask : masks)
+    {
+        const auto getColor = [](const std::array<double, 3>& color) { return RasterTestPage::numbers({ color[0], color[1], color[2] }) + " rg "; };
+        const QRectF area(mask.area.left(), 200 - mask.area.top() - mask.area.height(), mask.area.width(), mask.area.height());
+        const QByteArray content = getColor(mask.outside) + "0 0 200 200 re f " + getColor(mask.inside) + RasterTestPage::rect(area) + "f";
+        const QByteArray space = "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Matrix [0.4124 0.2126 0.0193 0.3576 0.7151 0.1192 0.1805 0.0722 0.9505] >>]";
+        states.push_back(page.addMaskState(page.createSoftMask("Luminosity", page.addGroup(content, true, false, space))));
+    }
+
+    // Four objects, each in white, so the alpha is the union of the masks
+    for (const int index : order)
+    {
+        page.add("q " + states[size_t(index)] + " gs 1 1 1 rg 0 0 200 200 re f Q ");
+    }
+    RasterTestTileDrawer drawer(RasterTestImage::Kind::PageGroup);
+    drawer.setSettingsFunction([](pdf::PDFRasterDrawListSettings& settings) { settings.tileSize = 64; });
+    const RasterTestImage image = drawer.draw(page.build(), 0, RasterTestDrawOptions());
+    QVERIFY2(image.isValid() && image.errors.empty(), qPrintable(image.errors.join("; ")));
+    for (int y = 0; y < 200; ++y)
+    {
+        for (int x = 0; x < 200; ++x)
+        {
+            double transparency = 1.0;
+            for (const int index : order)
+            {
+                const Mask& mask = masks[size_t(index)];
+                transparency *= 1.0 - getY(mask.area.contains(x, y) ? mask.inside : mask.outside);
+            }
+            const double alpha = image.getValue(x, y, 3);
+            QVERIFY2(std::abs(alpha - (1.0 - transparency)) < 1e-5, qPrintable(QString("Pixel %1, %2: %3, expected %4").arg(x).arg(y).arg(alpha).arg(1.0 - transparency)));
+        }
+    }
 }
 
 void RasterSoftMaskTest::exactZeroAndOne()

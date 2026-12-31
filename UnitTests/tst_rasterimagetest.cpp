@@ -198,6 +198,9 @@ private slots:
     void stripsWithOthers_data();
     void stripsWithOthers();
     void stripsWithTwoClips();
+    void hiddenStrips();
+    void stripsWithClippedImages();
+    void stripsAtSideOfClip();
     void stripsOnHighPage();
     void thinTiles_data();
     void thinTiles();
@@ -2246,6 +2249,69 @@ void RasterImageTest::stripsWithTwoClips()
         QCOMPARE(result.getValue(150, 100, 1), 0.0f);
         QCOMPARE(result.getValue(185, 90, 1), 0.0f);
     }
+}
+
+void RasterImageTest::hiddenStrips()
+{
+    // The filter of the content hides all images: also the strips, which are searched before they are painted
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    for (int i = 0; i < 40; ++i)
+    {
+        page.add(drawImage(image, createMatrix(QRectF(20.0, 30.0 + 0.25 * i, 100.0, 0.25), 0, false)));
+    }
+    const PDFDocument document = page.build();
+    for (const bool isHidden : { false, true })
+    {
+        PDFRasterContentFilter filter;
+        filter.hiddenContents = isHidden ? PDFRasterContentFilter::Images : PDFRasterContentFilter::Contents();
+        const RasterTestTileDrawer drawer(Kind::PageGroup, Settings::AllShortcuts, RenderingIntent::RelativeColorimetric, filter);
+        QCOMPARE(drawer.createPage(document, 0, RasterTestDrawOptions()).drawList->getElementCount(), isHidden ? 0 : 1);
+        QCOMPARE(drawer.draw(document, 0, RasterTestDrawOptions()).getValue(50, 35, 1), isHidden ? 0.0f : 1.0f);
+    }
+}
+
+void RasterImageTest::stripsWithClippedImages()
+{
+    // An image that its clip hides is before every strip. It paints nothing, and the strips are one object still: in a pixel of four strips, each
+    // of a quarter, the alpha is 0.5, not the union of four objects.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    page.add(page.addState("/ca 0.5") + " gs ");
+    for (int i = 0; i < 40; ++i)
+    {
+        const QRectF strip(20.0, 30.25 + 0.25 * i, 100.0, 0.25);
+        page.add("q 500 500 5 5 re W n " + drawImage(image, createMatrix(QRectF(20.0, 90.0, 100.0, 0.25), 0, false)) + " Q " + drawImage(image, createMatrix(strip, 0, false)));
+    }
+    const RasterTestImage result = draw(page);
+    QVERIFY(result.isValid() && result.errors.isEmpty());
+    for (int y = 31; y < 40; ++y)
+    {
+        QVERIFY2(std::abs(result.getValue(50, y, 1) - 0.5f) < 1e-5f && std::abs(result.getValue(50, y, 0) - 0.2f) < 1e-5f, qPrintable(QString("Row %1: %2").arg(y).arg(result.getValue(50, y, 1))));
+    }
+    QCOMPARE(result.getValue(50, 90, 1), 0.0f);
+}
+
+void RasterImageTest::stripsAtSideOfClip()
+{
+    // The upper side of the strips is also that of their clip, a pentagon, and 0.4 of the pixel is under it. It is one side, so the alpha is
+    // 0.4 * 0.5; with the coverages of the strips and of the clip multiplied it would be 0.4 * 0.4 * 0.5.
+    RasterTestPage page;
+    page.setGroup("/CS /DeviceGray");
+    const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
+    page.add(page.addState("/ca 0.5") + " gs ");
+    for (int i = 0; i < 40; ++i)
+    {
+        page.add("q 20 20 m 180 20 l 180 189.4 l 60 189.4 l 20 100 l h W n 150 0 0 0.25 30 " + RasterTestPage::number(189.4 - 0.25 * (i + 1)) + " cm " + image + " Do Q ");
+    }
+    const RasterTestImage result = draw(page);
+    QVERIFY(result.isValid() && result.errors.isEmpty());
+    QVERIFY2(std::abs(result.getValue(100, 10, 1) - 0.2f) < 1e-4f, qPrintable(QString::number(result.getValue(100, 10, 1))));
+    QCOMPARE(result.getValue(100, 9, 1), 0.0f);
+    QCOMPARE(result.getValue(100, 11, 1), 0.5f);
+    QCOMPARE(result.getValue(100, 18, 1), 0.5f);
 }
 
 void RasterImageTest::stripsOnHighPage()
