@@ -725,9 +725,10 @@ public:
         {
             addImageCells(page, addImage(page, 4, 4, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(4, 4, 3)), QByteArray());
         });
-        add("100000 small cells of a photograph", 1, [addImage, createPhotograph, addImageCells](RasterTestPage& page)
+        add("100000 small cells of a photograph", 1, [addImage, createPhotograph, addImageCells, imageDivisor](RasterTestPage& page)
         {
-            addImageCells(page, addImage(page, 600, 600, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(600, 600, 3)), QByteArray());
+            const int size = 600 / imageDivisor;
+            addImageCells(page, addImage(page, size, size, "/ColorSpace /DeviceRGB /BitsPerComponent 8", createPhotograph(size, size, 3)), QByteArray());
         });
         add("100000 small cells of a stencil", 1, [addImage, addImageCells](RasterTestPage& page)
         {
