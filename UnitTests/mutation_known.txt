@@ -1570,7 +1570,6 @@ c65f9dbeebac y -> x: only a reserve: the area has to reach far behind the page
 744ba83b695f x -> y: only a reserve: the area has to reach far behind the page
 ffae2572b8c1 y -> x: only a reserve: the area has to reach far behind the page
 65e62a98cee7 - -> +: only a reserve: the area has to reach far behind the page
-a6b881c2209d isTangent -> false: circles touching each other or equal numbers: both ways give the same area
 922cdf51aaec region.elements.push_back(PDFRasterGeometry::Element::Close) -> (nothing): an area is closed without this element too
 feb9a72c4b0f (m_functions.size() <= 1 || m_functions.size() == m_componentCount) -> true: only the speed: the same is decided in a simpler way
 b877937f4e04 m_componentCount <= PDFColor::MAXIMUM_SIZE -> true: only the speed: the same is decided in a simpler way
