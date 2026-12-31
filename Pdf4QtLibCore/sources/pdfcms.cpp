@@ -1365,6 +1365,10 @@ cmsUInt32Number PDFLittleCMS::getProfileDataFormat(cmsHPROFILE profile)
         case cmsSigXYZData:
             return TYPE_XYZ_FLT;
 
+        case cmsSigLabData:
+            // L* from 0 to 100, a* and b* from -128 to 127, as in PDF
+            return TYPE_Lab_FLT;
+
         default:
             break;
     }

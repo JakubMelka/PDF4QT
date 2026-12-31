@@ -440,7 +440,7 @@ public:
 
             case Family::ICCBased:
             {
-                // ISO 32000-2, 8.6.5.5: /N components, each by /Range (default 0 ... 1); the alternate space, else by /N
+                // ISO 32000-2, 8.6.5.5: /N components, each by /Range, else by the space of the profile; the alternate space, else by /N
                 const PDFICCBasedColorSpace* icc = dynamic_cast<const PDFICCBasedColorSpace*>(oldSpace);
                 if (!icc)
                 {
@@ -449,15 +449,8 @@ public:
 
                 const size_t count = icc->getColorComponentCount();
                 space->baseFamily = getFamily(icc->getAlternateColorSpace());
-                std::vector<PDFReal> range;
-                const std::optional<std::vector<PDFReal>> readRange = getRange(document, parameters, 2 * count);
-                for (size_t i = 0; i < count; ++i)
-                {
-                    range.push_back(readRange ? (*readRange)[2 * i] : 0.0);
-                    range.push_back(readRange ? (*readRange)[2 * i + 1] : 1.0);
-                }
-
-                const std::vector<QString> names = getComponentNames(space->baseFamily, count);
+                const std::vector<PDFReal> range(icc->getRange().cbegin(), icc->getRange().cbegin() + 2 * count);
+                const std::vector<QString> names = icc->isLab() ? std::vector<QString>{ PDFContentColorSpaces::tr("L*"), PDFContentColorSpaces::tr("a*"), PDFContentColorSpaces::tr("b*") } : getComponentNames(space->baseFamily, count);
                 for (size_t i = 0; i < count; ++i)
                 {
                     if (range[2 * i] > range[2 * i + 1])
@@ -465,6 +458,7 @@ public:
                         return false;
                     }
                     space->components.push_back(createComponent(names[i], 0.0, range[2 * i], range[2 * i + 1]));
+                    space->components.back().isPercent = space->components.back().isPercent && !icc->isLab();
                 }
 
                 // The data color space of the profile: the bytes 16 - 19 of its header (isBlendSpace)

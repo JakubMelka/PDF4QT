@@ -805,6 +805,10 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
     const Component first = m_components.empty() ? Component() : m_components.front();
     m_imageColors = PDFRasterImageColors::create(*request.nesting.preparation, colorSpace, request.groupColors, PDFRasterConversionMode(state.renderingIntent, state.blackPointCompensation),
                                                  m_hasMatte ? first.minimum : first.offset, m_hasMatte ? first.length : first.factor);
+    for (const QString& error : m_imageColors->getConversion().getErrors())
+    {
+        request.reportError(RenderErrorType::Error, error);
+    }
 }
 
 PDFRasterComponents::Mask PDFRasterImageSource::getComponents() const
