@@ -2573,6 +2573,11 @@ size_t PDFRasterShape::getDataSize() const
     return m_outline ? m_outline->getDataSize() : 0;
 }
 
+PDFRasterShape PDFRasterShape::createRectangle(const QRectF& box, const QRect& page)
+{
+    return PDFRasterShapeBuilder::createRectangle(box.left(), box.top(), box.right(), box.bottom(), page);
+}
+
 PDFRasterFill PDFRasterShape::getCoverage(const PDFRasterPlane& plane, Workspace& workspace) const
 {
     const QRect area = plane.area & m_bounds;
@@ -3375,14 +3380,10 @@ const PDFRasterClips::Node& PDFRasterClips::getNode(int clip) const
     return m_nodes[size_t(m_indices[size_t(clip)])];
 }
 
-std::optional<QRectF> PDFRasterClips::getBox() const
+std::optional<QRectF> PDFRasterClips::getRectangle(int clip) const
 {
-    if (m_boxClip == 0)
-    {
-        return std::nullopt;
-    }
-    const Node& node = getNode(m_boxClip);
-    return node.hasShape && node.shape.isRectangle() ? std::optional<QRectF>(node.shape.getBox()) : std::nullopt;
+    const Node& node = getNode(clip);
+    return node.mask < 0 && node.hasShape && node.shape.isRectangle() ? std::optional<QRectF>(node.shape.getBox()) : std::nullopt;
 }
 
 QRect PDFRasterClips::getBounds(int clip) const
