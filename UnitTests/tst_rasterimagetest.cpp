@@ -1681,7 +1681,21 @@ void RasterImageTest::stripsOverBackdrop()
     {
         page.add(drawImage(stencil, createMatrix(QRectF(20.0, 30.0 + 0.5 * i, 100.0, 0.5), 0, false)));
     }
-    const QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ QRect(20, 30, 100, 100).contains(x, y) ? 0.2 : 0.5, 1.0 }; });
+    QString failure = compare(draw(page), [](int x, int y) { return std::vector<double>{ QRect(20, 30, 100, 100).contains(x, y) ? 0.2 : 0.5, 1.0 }; });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+
+    // Painted by a shading with the overprint: DeviceCMYK specifies all the colorants of the page, so none of them is kept (11.7.4.3)
+    RasterTestPage inkPage;
+    inkPage.setGroup("/CS /DeviceCMYK");
+    const QByteArray inkStencil = inkPage.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
+    const std::vector<double> color = { 0.1, 0.2, 0.3, 0.4 };
+    inkPage.add("0.5 0.6 0 0.1 k 0 0 200 200 re f " + inkPage.addState("/op true") + " gs /Pattern cs " +
+                inkPage.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction(color, color)) + " scn ");
+    for (int i = 0; i < 200; ++i)
+    {
+        inkPage.add(drawImage(inkStencil, createMatrix(QRectF(20.0, 30.0 + 0.5 * i, 100.0, 0.5), 0, false)));
+    }
+    failure = compare(draw(inkPage), [](int x, int y) { return QRect(20, 30, 100, 100).contains(x, y) ? std::vector<double>{ 0.1, 0.2, 0.3, 0.4, 1.0 } : std::vector<double>{ 0.5, 0.6, 0.0, 0.1, 1.0 }; });
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
 }
 
@@ -3408,7 +3422,8 @@ void RasterImageTest::tableOfPicture()
     }
     else if (type == "one new pixel")
     {
-        // The value of a single pixel is not in the table, when the second image is painted
+        // The value of a single pixel is not in the table, when the second image is painted. The first one is seen through it.
+        page.add(page.addState("/ca 0.5") + " gs ");
         for (const unsigned int value : { 200u, 90u })
         {
             RasterTestImageData data{ SIZE, SIZE, 8, space, std::vector<unsigned int>(size_t(SIZE) * SIZE, 200u), QByteArray() };

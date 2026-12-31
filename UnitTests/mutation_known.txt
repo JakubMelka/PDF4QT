@@ -260,7 +260,6 @@ a675d07bd041 1 -> 0: written before it is read in all cases
 e34873c54dcb 1 -> 2: written before it is read in all cases
 84b0968d6412 0.0 -> 1.0: written before it is read in all cases
 27bb21adbc85 0.0 -> 1.0: written before it is read in all cases
-9df01fc7b04f false -> true: written before it is read in all cases
 
 # pdfrasterscenerecorder.cpp
 81bc9d834cbf | -> &: the state of the run is compared then; only the speed
@@ -285,7 +284,6 @@ be9dc82ea09d append(key, reference.generation) -> (nothing): a document has one 
 83f79d8e1faf isFinite(matrix) -> true: the check of the box refuses such a matrix too
 22aafadef442 > -> >=: 0 is limited to 0 both ways
 e403b97820d6 renderingIntent == RenderingIntent::Auto -> false: no operator sets it
-6de06ffb046c result[i], MAXIMUM_COLOR_COMPONENT -> MAXIMUM_COLOR_COMPONENT, result[i]: the result of qBound is the same
 3010e0620b2f left.fill, right.fill -> right.fill, left.fill: the operation does not depend on the order of the operands
 d043145de8b7 left.strokePaint, right.strokePaint -> right.strokePaint, left.strokePaint: the operation does not depend on the order of the operands
 c6b5b500ccc7 left.stroke, right.stroke -> right.stroke, left.stroke: the operation does not depend on the order of the operands
@@ -382,7 +380,6 @@ f88cb94b296f isInlineStencilMask -> true: the hash only divides the entries, the
 60396362461f 0 -> 1: the hash only divides the entries, they are compared then
 d7193ee78c67 isInlineStencilMask -> true: an image, which is no stencil mask, is not in the table
 2b0eac2ab14b true -> false: nothing is added to the scene after the stop, or to a level that is left out; only the speed
-db44977e4619 imageData.getMaskingType() == PDFImageData::MaskingType::SoftMask -> true: only an image with a soft mask has its data
 20f15381d88a isInlineStencilMask -> true: only stencil masks are searched there
 073e558a6b76 reference.isValid() -> true: an image without a reference is never searched there
 91eb3a3ed787 0.0 -> 1.0: the box is only for the range of the numbers
@@ -581,11 +578,7 @@ d383ce477de9 0 -> 1: read also for an invalid list, where the other factor of th
 8232665886fc return -> (nothing): a group without bins has an empty area of them
 
 # pdfrastercoverage.cpp
-9fa50b03a47f 0 -> 1: an index 0 is prepared already, so prepare does nothing
-3b0e57bbb205 < -> <=: an index 0 is prepared already, so prepare does nothing
-25a950448dcb m_indices.front() < 0 -> true: prepare does nothing with a prepared clip
 01f789bdc360 memory.release(mark) -> (nothing): the memory of the plane is allocated again before the next use; the call ends here
-c1b44b5f4fcb 2 -> 3: only more memory
 
 # pdfrastercoverage.h
 80ef15339789 192 -> 191: an estimate of the memory, a static_assert keeps it over the size of the data; the tests count with the constant
@@ -630,17 +623,11 @@ fa8b8d50cf7b * -> /: a limit or a constant chosen for the speed or the memory, a
 d92c993640e5 1 -> 2: a limit or a constant chosen for the speed or the memory, any near value is right
 
 # pdfrastercoverage.cpp
-35f42ec07f8b turnCount <= MAXIMUM_EVEN_PARTS -> true: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-d81e9cb3bbb9 <= -> >: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-927cce0701fd <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-b7def2956a56 <= -> <: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
-f0f246c210c5 tangent <= MAXIMUM_EVEN_TANGENT && turnCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved first or not, both are in the tolerance for an even turn; only the number of the points
 389d34665a9f 1.0 -> 1.1: one part too
 e064ada110a1 < -> <=: the resolver leaves out an edge without a height too
 fcf9d09c9e1b edge.y1 < edge.y2 -> true: the resolver leaves out an edge without a height too
 
 # pdfrastercoverage.cpp
-c61da21db82c tangent <= m_maximumTangent -> false: the next lines give the same number of parts or more
 
 # pdfrastershadingmesh.cpp
 5f0658221b63 m_isReversed = first.x() != last.x() ? last.x() < first.x() : last.y() < first.y() -> (nothing): the points of a curve in both directions differ only in the last bit, which no picture shows (the order keeps it on every compiler)
@@ -2121,10 +2108,6 @@ f88dd59cc2a9 1 -> 0: the first segment has no length and is left out
 cd33b33b8be1 0.5 -> 0.55: the sides of both segments go around the same area in both ways
 fa4c0403ea9c 0.5 -> 0.45: the sides of both segments go around the same area in both ways
 c2a98a2f098e >= -> >: exactly at the limit both ways are right
-3633260ffae6 isSmooth -> false: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
-49fe94dfcf8f halfCosine > 0.0 -> true: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
-f57d7d018e8a > -> >=: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
-eb1bf23d1061 <= -> <: 1 / 0 is over each limit; exactly at the limit only the rounding decides; a smooth join by its style differs less than the tolerance
 37ba890da572 > -> >=: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
 f04700aa0081 0.0 -> 1.0: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
 83ec265c89d9 1.0 -> 0.9: the sine is not positive here, so the angle is negative or pi; the angle 0 is a smooth join
@@ -2138,7 +2121,6 @@ eb3df796a930 1.0 -> 0.9: the end point is added twice or the number is at least 
 1bc32ef298b8 8.0 -> 7.2: a tenth more or less of the parts
 b2e0c5b569d3 0.5 -> 0.55: a tenth more or less of the parts
 bd75895f117d 0.5 -> 0.45: a tenth more or less of the parts
-7c57486424c2 0 -> 1: the depth only ends the division of extreme curves
 e714a9bb5ea8 !m_limit.isLast -> true: in the last attempt each curve is one line, which is always under the limit
 0d6346fb790a > -> >=: exactly at the limit
 da9429a0f950 40 -> 41: the depth only ends the division of extreme curves
@@ -2175,23 +2157,11 @@ bb245745ce42 0.75 -> 0.8250000000000001: a tenth more or less of the distance fr
 6f64d4304eae 0.75 -> 0.675: a tenth more or less of the distance from the curve
 e75a19c8e4f3 !(partCount <= MAXIMUM_EVEN_PARTS) -> false: the caller halves a curve with more parts than the limit too
 ad4498b7f8c4 <= -> <: exactly at the limit both ways are right
-eded822b53ef 0.01 -> 0.011000000000000001: a tenth of the length, under which a leg has no direction
-7704e1f55303 0.01 -> 0.009000000000000001: a tenth of the length, under which a leg has no direction
 26ad5dd0be80 1 -> 0: a read or write out of an array, which these tests do not see: for AddressSanitizer
 62744af9a79c < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
-ca83f3d0db56 - -> +: a read or write out of an array, which these tests do not see: for AddressSanitizer
-4a560a0c7523 1 -> 2: a read or write out of an array, which these tests do not see: for AddressSanitizer
-2945f89e0280 PDFRasterFillFlattener::getLength(leg) <= minimumLength -> false: a leg without a length gives an infinite tangent, the curve is halved
-3bf3c73af579 <= -> <: a leg without a length gives an infinite tangent, the curve is halved
-1037440be1a0 previous, leg -> leg, previous: the product does not depend on the order
 b571b77612a1 > -> >=: the tangent of a right angle is infinite, the result is the same
-c0430ba7a8f7 <= -> <: exactly at the limit both ways are right
 52c64a62c834 0.6 -> 0.66: a tenth more or less of the turn, up to which a piece is divided evenly
 c07474237e32 0.6 -> 0.54: a tenth more or less of the turn, up to which a piece is divided evenly
-a3cc02b6cc61 ceil -> floor: the factor 1.5 is a reserve: the turn of a part is at most a third over the limit, the sides are under two tolerances
-bf13e177d79e 1.5 -> 1.6500000000000001: a tenth more or less of the parts
-10712f02b8fb 1.5 -> 1.35: a tenth more or less of the parts
-81abb23bdeff * -> /: the tangent is at most 0.6 here, so there are more parts
 9968e126acb5 m_visibleArea -> true: the depth only ends the division of extreme curves
 e76e86ec29ac 1.0 -> 0.9: the depth only ends the division of extreme curves
 ab6dd670feac <= -> <: exactly at the limit both ways are right
@@ -2205,8 +2175,6 @@ ebc42650d84a || -> &&: the number of the parts is an integer; the other conditio
 e24ab5580586 isOverflow() -> false: the number of the parts is an integer; the other conditions only end the work sooner
 3eb085d38594 partCount <= MAXIMUM_EVEN_PARTS -> false: the curve is halved more times than needed
 9c73f9993a6f <= -> <: exactly at the limit both ways are right
-652779e56118 1 -> 0: the end point is added twice or the number is at least one
-6f17f626f55b < -> <=: the end point is added twice or the number is at least one
 7cac1d521c86 + -> -: the depth only ends the division of extreme curves
 371f7ca85ce6 1 -> 0: the depth only ends the division of extreme curves
 80c24086c4dd + -> -: the depth only ends the division of extreme curves
@@ -2347,7 +2315,6 @@ be7ec6e6b3ef 1.5 -> 1.35: the corner of a square cap reaches 1.42 of the radius:
 a6e23136a032 1.0 -> 1.1: the first one is only a reserve; the last one is under 1.5
 5102916b5d14 1.0 -> 0.9: the first one is only a reserve; the last one is under 1.5
 06e9d9830911 < -> <=: the last attempt has no overflow, so there is never one more
-dcbef8f51468 isDashed -> true: the curves are divided also out of the page
 48c9c85277e2 line.pen.style() == Qt::NoPen -> false: the path without a pen is empty
 ff8b71914924 line.isUserSpace -> true: the size of the pen in the device by the other formula, or a tenth more or less of the parts
 75ac5b3c0408 line.isUserSpace -> false: the size of the pen in the device by the other formula, or a tenth more or less of the parts
@@ -2668,8 +2635,6 @@ f18e201db566 blockBottoms.reserve(edges.size() / BLOCK_SIZE + 1) -> (nothing): o
 b6641c39eb88 blockBottoms.push_back(blockBottom) -> (nothing): without the blocks all edges are taken
 dedc9aa69d5b return -> (nothing): the limit of the points only ends the work sooner, the next attempt begins
 271545ce9853 return -> (nothing): the limit of the points only ends the work sooner, the next attempt begins
-d969126fe932 continue -> (nothing): a leg without a direction makes the curve only be halved more times
-f9b651fb6a3f return partCount -> (nothing): the larger of both numbers is taken then
 eba62d7ccd7f return PDFRasterShape() -> (nothing): the curve or the shape is computed although nothing of it is in the page, only the speed
 e74d689a5e52 return createRectangle((*rectangle)[0], (*rectangle)[1], (*rectangle)[2], (*rectangle)[...: a rectangle is computed as any other outline, with the same coverage
 c111079ce727 edges->reserve(edges->size() + polygons.points.size()) -> (nothing): only the allocated memory
@@ -3262,6 +3227,12 @@ f0bf315a55bb m_cells.clear() -> (nothing): the cells of a pattern with too many 
 5c7512e9d635 return -> (nothing): without cells or without an area nothing is added below either
 
 # pdfrasterimage.cpp
+218955e5e375 m_offset != 0.0f || m_factor != 1.0f -> true: the values are computed once more with the offset 0 and the factor 1
+f28c68140a50 != -> ==: computed once more with the offset 0; only an offset with exactly the length 1 is left out, which goes out of the range
+ee6f7d6388f8 0.0f -> 1.0f: only a /Decode with exactly this offset
+865b4d055172 m_offset != 0.0f -> false: only a /Decode with an offset and exactly the length 1, which goes out of the range
+2e1e8c6874f4 1.0f -> 1.1f: only a /Decode with exactly this length
+a6db286f1949 1.0f -> 0.9f: only a /Decode with exactly this length
 925a82aeecf6 63 -> 64: a little more memory is announced
 802bcfa708c6 63 -> 62: the size of the numbers is a multiple of 4, so the rounding gives the same
 9cdea793413c 64 -> 65: a little more memory is announced
@@ -3367,3 +3338,519 @@ e5a5c17e431e m_conversion.isPainted() -> true: the table is made also for colors
 
 # pdfrastersink.cpp
 f70a4953d2c2 0 -> 1: an invalid list has no elements, nothing is drawn with it
+
+# pdfrastercoverage.cpp
+7b75f2879c58 0 -> 1: a default value, assigned before the first use
+9f51eacd19b2 1 -> 2: a default value, assigned before the first use
+895f68123427 1 -> 0: a default value, assigned before the first use
+2c29d32e3958 0 -> 1: a default value, assigned before the first use
+4b91bab74870 1 -> 2: a default value, assigned before the first use
+f618a3159983 1 -> 0: a default value, assigned before the first use
+1cef0e64b23e 0 -> 1: a default value, assigned before the first use
+894adb74a296 false -> true: a default value, assigned before the first use
+866503de71e9 1e-7 -> 2e-07: a leg shorter or longer than such a small length has no direction that can be seen
+16ae755d2d6f 1e-7 -> 5e-08: a leg shorter or longer than such a small length has no direction that can be seen
+c25189c7c7d9 0 -> 1: a leg shorter or longer than such a small length has no direction that can be seen
+0f386f5b5bb6 0 -> 1: a default value, assigned before the first use
+2216e19181e2 1 -> 2: a default value, assigned before the first use
+d7ee3f4e2c00 < -> <=: exactly at the limit both ways are right
+38ee4b6d1a56 isSideOfEndsTight(segment) -> true: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+0b1736283131 0.0 -> 1.0: a default value, assigned before the first use
+c7cd09bd87a1 element, position -> position, element: the element and the position are only added
+148c06168ae3 0.8 -> 0.8800000000000001: the limit between the simple join and that of the curve, near it both are in the tolerance
+8d98376561a5 0.8 -> 0.7200000000000001: the limit between the simple join and that of the curve, near it both are in the tolerance
+48325406ba12 1e-9 -> 2e-09: only the rounding at a miter exactly at the limit
+675ff34d044c 1e-9 -> 5e-10: only the rounding at a miter exactly at the limit
+df9c923e7c8f 0.0 -> 1.0: a default value, assigned before the first use
+d86610b33483 0 -> 1: a default value, assigned before the first use
+a3ab23c811cc 0 -> 1: a default value, assigned before the first use
+a714b7d19d43 false -> true: a default value, assigned before the first use
+999641555d4d 0 -> 1: a default value, assigned before the first use
+525a5d05cb7e false -> true: a default value, assigned before the first use
+8dacc6935438 false -> true: a default value, assigned before the first use
+6972f56c555c 1.0 -> 1.1: a tenth more or less of the angle, over which a turn is painted
+31fd8e7c6759 1.0 -> 0.9: a tenth more or less of the angle, over which a turn is painted
+bebce51c3318 1 -> 0: the added direction from a point to itself has no length and is left out
+8a56bbcfee93 < -> <=: the points of the curve end the loop before in all usual cases (for AddressSanitizer)
+68299423e8a7 3 -> 4: the first difference has no length then, the next ones are the right ones
+c71aafbf9b0f > -> >=: exactly at the limit both ways are right
+f17aad9d3e1b m_isPartEntered && element >= parts[m_partIndex].element && element <= parts[m_partInde...: without the quick answer the search finds the same part
+be85a0f57428 >= -> >: without the quick answer the search finds the same part
+394f02c546f3 element <= parts[m_partIndex].getLastElement() -> true: without the quick answer the search finds the same part
+d7fb8b0765f2 <= -> <: without the quick answer the search finds the same part
+3be6ffe8398c <= -> >: without the quick answer the search finds the same part
+cd4db23fe50a (!(QPointF::dotProduct(direction, segment.direction) >= 0.5) && !isPoint(segment)) -> fals: a direction far from that of its line comes only from a curve out of the page or over the limits
+ce96d446596a direction, segment.direction -> segment.direction, direction: the product, or its absolute value, does not depend on the order
+c0137d778e5d >= -> >: exactly at the limit both ways are right
+addd6bc58d0b 0.5 -> 0.55: another limit between two ways, near it both are in the tolerance
+170bf6267548 0.5 -> 0.45: the limit between two ways, near it both are in the tolerance
+880c430774dc QPointF::dotProduct(previous.direction, direction) >= MINIMUM_COSINE && m_radius * std:...: the simple join is refused, the join of the curve gives the same sides
+0a5f0c2d493e previous.direction, direction -> direction, previous.direction: the product, or its absolute value, does not depend on the order
+f155a0c7deee >= -> >: the limit between two ways, near it both are in the tolerance
+2a05bb54f697 * -> /: the simple join is refused for wide pens with a small angle: the join of the curve gives the same sides
+840d4aff3024 <= -> <: exactly at the limit both ways are right
+f03b2700cc4a 0.5 -> 0.55: another limit between two ways, near it both are in the tolerance
+c5904b41b052 0.5 -> 0.45: the limit between two ways, near it both are in the tolerance
+3a4200311662 isBentLittle(next.direction) -> false: the simple join is refused, the join of the curve gives the same sides
+ff912e1dc259 isInflection -> true: the simple join is refused at more points, or the direction behind a point of inflection is not asked; the join of the curve is right too
+85820fd88348 !part || isBentLittle(getDirection(*part, element, 1.0)) -> false: the simple join is refused at more points, or the direction behind a point of inflection is not asked; the join of the curve is right too
+6fe56aec853f isBentLittle(getDirection(*part, element, 1.0)) -> false: a point of inflection between two lines that are nearly parallel: the join of their sides is in the tolerance, unless the curve turns there, and then the division has a line for it
+65f437cd2bd2 element, 1.0 -> 1.0, element: the element and the position are only added
+1a5dc5ae239b 1.0 -> 1.1: the simple join is refused at more points, or the direction behind a point of inflection is not asked; the join of the curve is right too
+a067aedf7146 1.0 -> 0.9: the position a tenth of a line before the point: the same answer, unless it is at the limit
+71fda42dfdea ! -> (nothing): the part is searched also when nobody needs it, or the directions are there already
+83b92c7f494f || -> &&: both lines get their directions at the same point, so none of them is alone without one
+23452212114a !hasEnd(previous) -> false: the previous line has no direction at the point only together with the next one
+d4aad4e22c6e !hasStart(next) -> false: both lines get their directions at the same point, so none of them is alone without one
+1daf7c032810 ! -> (nothing): both lines get their directions at the same point, so none of them is alone without one
+7aff92343aa9 !hasEnd(previous) || !hasStart(next) -> true: the part is searched also when nobody needs it, or the directions are there already
+7ffed3233c9d element, 1.0 -> 1.0, element: the element and the position are only added
+3c2cf4dc50d8 !hasEnd(previous) -> true: the direction is assigned once more, or is that of the segment
+c822658298b6 !hasStart(next) -> true: both lines get their directions at the same point, so none of them is alone without one
+62bb65f4db88 isInside -> false: the next line of the same part is found by the search too
+8c4e542a5aec nextPart -> true: a read or write out of an array, which these tests do not see: for AddressSanitizer
+9efda344f4e7 isInside -> false: the next line of the same part begins with the direction, in which the previous one ends
+db6494e36e7f element + 1.0, 0.0 -> 0.0, element + 1.0: the element and the position are only added
+3a9f00be868b + -> -: a position before the beginning of a part is taken as its beginning
+72c119778126 1.0 -> 0.9: the next line of the same part begins with the direction, in which the previous one ends
+b0450ba30327 !previousEnds.hasEnd -> false: without its own direction the end has that of its segment, which is assigned here
+30b150095d80 true -> false: without its own direction the end has that of its segment, which is assigned here
+36fc539f82b0 !nextEnds.hasStart -> false: the direction is assigned once more, or is that of the segment
+673ff1ee7503 true -> false: without its own direction the end has that of its segment, which is assigned here
+1ba680378d34 ends.end, nextEnds.start -> nextEnds.start, ends.end: the product, or its absolute value, does not depend on the order
+b0149c782c27 < -> <=: exactly at the limit both ways are right
+eb7f7f2a5c7f > -> >=: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+5d8244e6d967 > -> <=: the position of an inner segment of a dash is a whole number, both formulas give the same element
+86a606103863 0 -> 1: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+7094c53a78f6 i > 0 -> true: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+7fa3c2a7456d 1 -> 2: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+84d42ddcc337 isInside -> false: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+c4744cc39edd floor -> ceil: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+d758351a6ce5 1.0 -> 1.1: another formula for the element of a line at the end of a dash, the same number unless the dash ends exactly there
+da4d70834f04 !part || !(element >= part->element && element <= part->getLastElement()) -> true: the part is searched again, the search finds the same one
+e5b7658c9b73 >= -> >: without the quick answer the search finds the same part
+c3e03bb8aba8 >= -> <: the part is searched again, the search finds the same one
+2baeffc71bfb element >= part->element -> true: the part is searched again, the search finds the same one
+32e18153f5f9 <= -> <: without the quick answer the search finds the same part
+6a852e67095a <= -> <: the position of an inner segment of a dash is a whole number, both formulas give the same element
+e41bde574077 ! -> (nothing): more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+07332378ee51 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+b69ebb3496fa !isClosed -> true: the segment has the direction of the curve also where that of its line would do
+1883f4a51bd8 (i <= 1 || i + 1 == count) -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+1b1898ab1bc0 <= -> <: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+83fa6e5905c0 <= -> >: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+ad41fae2628a 1 -> 2: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+60f49614c0e3 1 -> 0: the segment has the direction of the curve also where that of its line would do
+57d10f16e69d || -> &&: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+06ad1e46b46d i <= 1 -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+32791ecb4bb4 i + 1 == count -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+7cb5e54419e6 + -> -: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+6cf4eb6ae3ee 1 -> 2: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+0af879b279f4 1 -> 0: the segment has the direction of the curve also where that of its line would do
+d2391a79fae9 == -> !=: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+28f8ee2c0108 ! -> (nothing): more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+2bc76d0deba1 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+6c098e65a0fd !isClosed -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+76e9991036b4 (i == 0 || i + 2 >= count) -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+2711cde91d47 == -> !=: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+da15f801f21b 0 -> 1: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+437a17d746b7 || -> &&: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+14572e606945 i == 0 -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+d7fd21626fa6 i + 2 >= count -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+f48a11f0cfe0 + -> -: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+85b20ac44018 2 -> 3: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+5752d0b0e6f9 2 -> 1: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+b793b4640693 >= -> >: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+235676281a57 >= -> <: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+b96d9ff39f4d (i == 0 && !isClosed) || (startPosition == 0.0 && (isStartNeeded || (isFirstLine && par...: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+6982a80b4872 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+deff73e24cb0 i == 0 -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+e4d1867c311d !isClosed -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+36a0c5b6b098 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+42327dafbc70 startPosition == 0.0 -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+ed4bf598bd78 (isStartNeeded || (isFirstLine && part->isFirst)) -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+cd41ee181c53 isStartNeeded -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+7b14aa67d842 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+970b9d1eb8b8 isFirstLine -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+014cc5a7257d part->isFirst -> true: the segment has the direction of the curve also where that of its line would do
+1d63973299a8 element, startPosition -> startPosition, element: the element and the position are only added
+9a4c6ed81fdd (i + 1 == count && !isClosed) || (endPosition == 1.0 && (isEndNeeded || (isLastLine && ...: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+1856e194bdea && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+cd16800e72a8 i + 1 == count -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+2c321e8cff1a !isClosed -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+2b23269c4e76 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+6f23d42cbac9 endPosition == 1.0 -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+a50a936c52a9 (isEndNeeded || (isLastLine && part->isLast)) -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+4ae6266ae57b isEndNeeded -> false: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+11a8ffd9d459 && -> ||: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+1e0fe8ca5236 isLastLine -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+fa025dbf151b part->isLast -> true: more or fewer lines at the end of a dash have the direction of the curve; the caps have it from the other condition, the picture of thousands of random dashes stays in the tolerance
+a8a49b25c170 element, endPosition -> endPosition, element: the element and the position are only added
+a00f6cc1e704 0.0 -> 1.0: the segment is taken as a part of a line, its middle direction is the mean of both ends then
+22fd99598e21 1.0 -> 1.1: the segment is taken as a part of a line, its middle direction is the mean of both ends then
+d95c7f8bd5b5 1.0 -> 0.9: the segment is taken as a part of a line, its middle direction is the mean of both ends then
+687c6d211d2e > -> >=: another point between the first lines of a dash gets a join of the curve or a simple one, both are in the tolerance
+448921b7e3ce 0 -> 1: another point between the first lines of a dash gets a join of the curve or a simple one, both are in the tolerance
+e69d211fdc78 i > 0 -> true: the first segment of an open dash has its direction already, there is no join before it
+64862853c094 startPosition == 0.0 -> true: another point between the first lines of a dash gets a join of the curve or a simple one, both are in the tolerance
+acb114a8e4f4 && -> ||: the direction of the curve is computed also where it is not a point of inflection
+58e947fc7b2f isFirstLine -> true: a point is taken for one of inflection more often: the direction behind it is only checked once more
+d02495f81459 part->isAfterInflection -> true: a point is taken for one of inflection more often: the direction behind it is only checked once more
+f0348415154c part.element == element && part.isFirst -> true: the first part of a curve is entered by its first line only
+7846b3f1754e && -> ||: a part is entered by its first line only
+5e36c168258c part.element == element -> true: a point is taken for one of inflection more often: the direction behind it is only checked once more
+61f568c52609 part.isFirst -> true: the first part of a curve is entered by its first line only
+a1d7ab2e1afb element, 0.0 -> 0.0, element: the element and the position are only added
+c8861fddb9c4 && -> ||: a point is taken for one of inflection more often: the direction behind it is only checked once more
+d0fba5f250ff part.element == element -> true: a point is taken for one of inflection more often: the direction behind it is only checked once more
+b143921137fe part.isAfterInflection -> true: the direction of the curve is computed also where it is not a point of inflection
+516e13cc32d2 m_nextElement == element && part.isLast -> true: the end of a curve has its direction also from an inner part, both are the same
+50a0d536a165 && -> ||: the end of a curve has its direction also from an inner part, both are the same
+a87b3adf0fd8 m_nextElement == element -> true: the end of a part has the direction of the curve there also for an inner part
+ead5d304f363 part.isLast -> true: the end of a part has the direction of the curve there also for an inner part
+a4e43f0c23e9 element, 1.0 -> 1.0, element: the element and the position are only added
+e992ee511658 1.0 -> 1.1: the end of a part has the direction of the curve there also for an inner part
+8336ec4c542d false -> true: a point is taken for one of inflection more often: the direction behind it is only checked once more
+6c7f76aa9246 m_segments.size() > 1 -> true: the first segment is not behind another one of the same curve
+849512689230 > -> >=: the first segment is not behind another one of the same curve
+3cd3123a3d71 1 -> 0: the first segment is not behind another one of the same curve
+be5c10cc773c !m_curves->parts.empty() -> true: without parts of curves no line gets a direction
+32be870c7dfa 0 -> 1: one point less of the first crossed area, its triangle is inside of the area
+512f53684728 0.5 -> 0.55: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+84fe79b2ff4b 0.5 -> 0.45: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+8c3a9a39d02f (ends.hasStart && QPointF::dotProduct(getSide(ends.start), segment.direction) > half) |...: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+11bc3f723a4e && -> ||: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+f46e676abb1d ends.hasStart -> true: a line is taken as tight more often: addTightSide gives the same sides, when their ends do not cross each other
+2b2c9c5e38e6 QPointF::dotProduct(getSide(ends.start), segment.direction) > half -> true: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+b5a2b0eea78e getSide(ends.start), segment.direction -> segment.direction, getSide(ends.start): the product does not depend on the order
+937813b2d7f1 > -> >=: exactly at the limit both ways are right
+329e369029e6 && -> ||: a line is taken as tight more often: addTightSide gives the same sides, when their ends do not cross each other
+d97a8031645f ends.hasEnd -> true: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+83a0c181d153 -QPointF::dotProduct(getSide(ends.end), segment.direction) > half -> true: a line is taken as tight more often, or a bit earlier or later: addTightSide gives the same sides, when their ends do not cross each other
+72cf8b7d69e2 getSide(ends.end), segment.direction -> segment.direction, getSide(ends.end): the product, or its absolute value, does not depend on the order
+9f9d452760fd > -> >=: exactly at the limit both ways are right
+80757724cf9e 0.0 -> 1.0: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+83cf96f22a8e cross != 0.0 -> true: a side that is crossed exactly at its end, or in its last tenth: the triangle behind it is inside of the area or in the tolerance
+6ac2ea42b275 startPart / cross > 0.0 -> true: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+f49e218a5cd4 / -> *: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+b66110c712ff > -> >=: a side that is crossed exactly at its end, or in its last tenth: the triangle behind it is inside of the area or in the tolerance
+626b45d71c35 startPart / cross < 1.0 -> true: a side that is crossed exactly at its end, or in its last tenth: the triangle behind it is inside of the area or in the tolerance
+504181984616 < -> <=: exactly at the limit both ways are right
+edfc073f45a4 1.0 -> 1.1: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+d954a2e8d3ed && -> ||: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+cfd9714319d4 endPart / cross > 0.0 -> true: when the line crosses both sides before their ends, the other part is positive too
+cb5b1e77268c / -> *: one condition of four: the triangle behind such a crossing is inside of the area or in the tolerance
+20cb204a0d09 > -> >=: when the line crosses both sides before their ends, the other part is positive too
+a2bede1a5b9f endPart / cross < 1.0 -> true: a side that is crossed exactly at its end, or in its last tenth: the triangle behind it is inside of the area or in the tolerance
+3c640b3142f0 < -> <=: exactly at the limit both ways are right
+84ee841de3fc 1.0 -> 1.1: a side that is crossed exactly at its end, or in its last tenth: the triangle behind it is inside of the area or in the tolerance
+2a86d05a97ee m_crossings.empty() -> true: an area without a point or with one point more has no other area
+3b3a31acae01 hasPointBefore -> true: the point before the crossing is one of the crossed area too
+f38589849bc8 hasPointBefore -> false: the point stays in the outline before the crossing, the triangle behind it is painted as a part of the crossed area too
+bf68544cc557 !m_crossings.empty() -> true: an area without a point or with one point more has no other area
+01b0782a8346 true -> false: the point before the crossing is one of the crossed area too
+00e49327e579 startCrossing.has_value() != endCrossing.has_value() -> !(startCrossing.has_value() != end: the middle point of a side that is crossed on one half only: the triangle beside it is painted by the other parts or is in the tolerance
+63dce895eb93 startCrossing.has_value() != endCrossing.has_value() -> true: the middle point of a side that is crossed on one half only: the triangle beside it is painted by the other parts or is in the tolerance
+df5206def87f startCrossing.has_value() != endCrossing.has_value() -> false: the middle point of a side that is crossed on one half only: the triangle beside it is painted by the other parts or is in the tolerance
+2ee250de87a3 != -> ==: the middle point of a side that is crossed on one half only: the triangle beside it is painted by the other parts or is in the tolerance
+f4038de1327b + -> -: a hundredth of the coverage of one pixel in one of thousands of random curves, which cannot be seen
+115582392a28 false -> true: the last point before is the crossing itself or the middle point, which the crossed area has too
+7ac2ffbd7466 startDirection, endDirection -> endDirection, startDirection: the product, or its absolute value, does not depend on the order
+12e8e942fe14 >= -> >: exactly at the limit both ways are right
+c6087e5c8195 false -> true: a turn that cannot be seen leaves out the side of a segment with nearly no length
+ff95e9437410 > -> >=: the angle 0 is under the visible turn
+82dbb62b5151 segment.ends >= 0 -> true: a read or write out of an array, which these tests do not see: for AddressSanitizer
+6aa6d2f0c3a9 previousDirection, nextDirection -> nextDirection, previousDirection: the product, or its absolute value, does not depend on the order
+c1fb6b92d4d4 >= -> >: exactly at the limit both ways are right
+1aed02b8f6e0 >= -> >: exactly at the limit both ways are right
+dda7250626bb 0 -> 1: beside a cusp a sector more or less, or the whole circle, which is inside of the area of the pen there
+74326cf568c4 < -> <=: exactly at the limit both ways are right
+13a2cbdb03a7 0.0 -> 1.0: the whole circle, or a part of it, is inside of the area that the pen paints near a cusp
+d3fbf363b4c8 cosine < 0.0 -> true: the whole circle, or a part of it, is inside of the area that the pen paints near a cusp
+3778538e4815 previousTurn * getTurn(next) > 0.0 -> true: the whole circle is painted more often near a cusp, where the pen passes it
+dd4111b3ef0b * -> /: beside a cusp a sector more or less, or the whole circle, which is inside of the area of the pen there
+0b17b7c292ac > -> >=: exactly at the limit both ways are right
+147833eb018b * -> /: beside a cusp a sector more or less, or the whole circle, which is inside of the area of the pen there
+c759a2f565a2 < -> <=: the whole circle, or a part of it, is inside of the area that the pen paints near a cusp
+2b7baa47cba8 2.0 -> 2.2: beside a cusp a sector more or less, or the whole circle, which is inside of the area of the pen there
+6e84cf0b6591 !(isTurn && sine > 0.0) -> true: the guard for the inner side of a turn; the outline would return there only in one of thousands of random curves
+84de7440f3f5 sine > 0.0 -> true: the guard for the inner side of a turn; the outline would return there only in one of thousands of random curves
+3ff745575869 > -> >=: exactly at the limit both ways are right
+74a6dd8bbabb > -> <=: the guard for the inner side of a turn; the outline would return there only in one of thousands of random curves
+542c87cad881 0.0 -> 1.0: the guard for the inner side of a turn; the outline would return there only in one of thousands of random curves
+554cf1f5c03a halfCosine > 0.0 -> true: 1 / 0 is over each limit
+1e725153e2aa > -> >=: 1 / 0 is over each limit
+267c4405226b <= -> <: exactly at the limit both ways are right
+123ebfdc0820 * -> /: a miter exactly at the limit
+9ad1cd5022cc sine, cosine -> cosine, sine: the arc of the outer side goes over a half of the circle, whose area the sector of the turn paints too
+94a9e8739b0f > -> >=: exactly at the limit both ways are right
+48da98d113d2 > -> <=: an angle of a half of a turn, its sign depends on the rounding; the arc ends at the added point
+f2ca46dfce5b 0.0 -> 1.0: the arc of the outer side goes over a half of the circle, whose area the sector of the turn paints too
+b54c3866a67f std::atan2(sine, cosine) > 0.0 -> true: the arc of the outer side goes over a half of the circle, whose area the sector of the turn paints too
+9360f0c1577e std::atan2(sine, cosine) > 0.0 -> false: an angle of a half of a turn, its sign depends on the rounding; the arc ends at the added point
+4f5c3341b0d4 - -> (nothing): an angle of a half of a turn, its sign depends on the rounding; the arc ends at the added point
+325e416e27aa - -> (nothing): the arc of the outer side goes over a half of the circle, whose area the sector of the turn paints too
+a81cef878032 1.0 -> 1.1: the angle behind a half of a turn, the arc ends at the added point
+8ba1d54a695e 1.0 -> 0.9: an angle of a half of a turn, its sign depends on the rounding; the arc ends at the added point
+ce32f0c508dd (previous.ends >= 0 || next.ends >= 0) && (hasEnd(previous) || hasStart(next) || isSide...: lines without directions of the curve get the join of the curve with their own directions, that is the same join
+3e88cfc337c8 && -> ||: lines without directions of the curve get the join of the curve with their own directions, that is the same join
+1d09634ca99a (previous.ends >= 0 || next.ends >= 0) -> true: lines without directions of the curve get the join of the curve with their own directions, that is the same join
+255181844175 (hasEnd(previous) || hasStart(next) || isSideTight(previous) || isSideTight(next)) -> true: lines without directions of the curve get the join of the curve with their own directions, that is the same join
+36c9070fc0ea isSideTight(previous) -> false: lines without directions of the curve get the join of the curve with their own directions, that is the same join
+baed356a6863 || -> &&: an inner line of a curve without directions of its own: its side is tight only beside a line that has them
+c8b3820d15f5 isSideTight(next) -> false: an inner line of a curve without directions of its own: its side is tight only beside a line that has them
+1e944f70401e isSmooth -> false: a smooth join by its style, it differs by less than the tolerance
+045702048236 halfCosine > 0.0 -> true: 1 / 0 is over each limit
+568bba3e3765 > -> >=: 1 / 0 is over each limit
+4c5d1302b2c0 <= -> <: exactly at the limit both ways are right
+dad796639486 / -> *: only the limit, over which the inflections are computed; without them the curve is divided at other points in the tolerance
+350f72a861d7 0.9 -> 0.9900000000000001: another limit for a curve that is nearly a point, near it both ways are in the tolerance
+f1c3e4268568 0.9 -> 0.81: another limit for a curve that is nearly a point, near it both ways are in the tolerance
+ad549c37560b 0.0 -> 1.0: a default value, assigned before the first use
+53bb868183de > -> >=: exactly at the limit both ways are right
+6d125780a948 > -> >=: exactly at the limit both ways are right
+6e6ad22b3d41 < -> <=: exactly at the limit both ways are right
+97505bde2692 1.0 -> 0.9: a hundredth of the coverage of one pixel in one of thousands of random curves, which cannot be seen
+92deed8e4745 0 -> 1: the depth only ends the division of extreme curves
+70666643460a 0 -> 1: a hundredth of the coverage of one pixel in one of thousands of random curves, which cannot be seen
+45a1b05308e5 std::abs(getCross(first, second)) > m_visibleTangent * QPointF::dotProduct(first, second) : the inflections are computed also for a curve that has none, or none that can be seen
+dbf2df929d2c first, second -> second, first: the product, or its absolute value, does not depend on the order
+7b5ea8c47354 > -> >=: exactly at the limit both ways are right
+c00bfea1c498 * -> /: the inflections are computed also for a curve that has none, or none that can be seen
+082ae2196e5f first, second -> second, first: the product, or its absolute value, does not depend on the order
+9b1684cb5d3b 0.0 -> 1.0: the inflections are computed also for a curve that has none, or none that can be seen
+7f283debad52 0.0 -> 1.0: an inflection at the end is the end of the curve
+a8c0c0c28380 m_limit.isLast || (!isTurned(legs[0], legs[1]) && !isTurned(legs[1], legs[2]) && !isTur...: the inflections are computed also for a curve that has none, or none that can be seen
+7e51bb3343d4 || -> &&: the inflections are computed also for a curve that has none, or none that can be seen
+64f42fb52637 m_limit.isLast -> false: the inflections are computed also for a curve that has none, or none that can be seen
+7998f49d60ba (!isTurned(legs[0], legs[1]) && !isTurned(legs[1], legs[2]) && !isTurned(legs[0], legs[...: the inflections are computed also for a curve that has none, or none that can be seen
+7b628f9bfff4 ! -> (nothing): the inflections are computed also for a curve that has none, or none that can be seen
+b546fa81ac13 legs[0], legs[1] -> legs[1], legs[0]: the product, or its absolute value, does not depend on the order
+58b2b0ebad54 0 -> 1: the inflections are computed also for a curve that has none, or none that can be seen
+9eef8886e123 1 -> 2: the inflections are computed also for a curve that has none, or none that can be seen
+ccb981c40295 1 -> 0: the inflections are computed also for a curve that has none, or none that can be seen
+d9cbccf1b74e && -> ||: the inflections are computed also for a curve that has none, or none that can be seen
+a24f0274ec1e !isTurned(legs[0], legs[1]) -> true: the inflections are computed also for a curve that has none, or none that can be seen
+f0442dae266a !isTurned(legs[1], legs[2]) -> true: the inflections are computed also for a curve that has none, or none that can be seen
+a096fd1f582d ! -> (nothing): the inflections are computed also for a curve that has none, or none that can be seen
+344221317a99 legs[1], legs[2] -> legs[2], legs[1]: the product, or its absolute value, does not depend on the order
+d5b4fb1be37d 1 -> 2: the inflections are computed also for a curve that has none, or none that can be seen
+c69f4841c286 1 -> 0: the inflections are computed also for a curve that has none, or none that can be seen
+1015f3519064 2 -> 3: the inflections are computed also for a curve that has none, or none that can be seen
+941a443b822d 2 -> 1: the inflections are computed also for a curve that has none, or none that can be seen
+e35dfa41b446 !isTurned(legs[0], legs[2]) -> true: the inflections are computed also for a curve that has none, or none that can be seen
+7a3e2b8aced5 ! -> (nothing): the inflections are computed also for a curve that has none, or none that can be seen
+6881b1629063 legs[0], legs[2] -> legs[2], legs[0]: the product, or its absolute value, does not depend on the order
+06c7bf27f9ca 0 -> 1: the inflections are computed also for a curve that has none, or none that can be seen
+f7776cd91254 2 -> 3: the inflections are computed also for a curve that has none, or none that can be seen
+1abc67925bbd 2 -> 1: the inflections are computed also for a curve that has none, or none that can be seen
+5c2882cf55ff !(discriminant >= 0.0) -> false: the root of a negative number is not a number, the caller leaves it out
+d30d9a4b8b3e >= -> >: exactly at the limit both ways are right
+5d95d3b336bb + -> -: the roots are exchanged or less exact, minmax orders them
+ec31a0d5ce9e 0.0 -> 1.0: a root that is not inside of the curve, or not finite, is left out by the caller
+dfc95829ea96 a != 0.0 -> true: without the root there is no inflection inside of the curve, one that is not finite is left out by the caller
+0416686f8231 0.0 -> 1.0: a root at the end is the end of the curve
+a7814f3d3e67 0.0 -> 1.0: without the root there is no inflection inside of the curve, one that is not finite is left out by the caller
+370ac00a0658 q != 0.0 -> true: a root that is not inside of the curve, or not finite, is left out by the caller
+d3ce19caef21 0.0 -> 1.0: a root that is not inside of the curve, or not finite, is left out by the caller
+31be839eadea 0.0 -> 1.0: a default value, assigned before the first use
+44d7bc2fd1f9 > -> >=: exactly at the limit both ways are right
+27ae3aa1e689 < -> <=: exactly at the limit both ways are right
+b516ea557281 2.8 -> 3.08: only curves that turn nearly back in a place smaller than the tolerance
+b45e2f340bec legs[i - 1], legs[i] -> legs[i], legs[i - 1]: the product, or its absolute value, does not depend on the order
+a5e2f4a75bba legs[i - 1], legs[i] -> legs[i], legs[i - 1]: the product, or its absolute value, does not depend on the order
+223fe23d9553 1 -> 2: only curves that turn nearly back in a place smaller than the tolerance
+00b6b1e223ae < -> <=: exactly at the limit both ways are right
+7fbc80c3ba00 1.0 -> 1.1: the number of the lines is 1, as a part of a line is the least
+e305e91f3eef 1.0 -> 0.9: the number of the lines is 1, as a part of a line is the least
+58a45aade298 legs[i - 1], legs[i] -> legs[i], legs[i - 1]: the product, or its absolute value, does not depend on the order
+a3261e72d209 legs[i - 1], legs[i] -> legs[i], legs[i - 1]: the product, or its absolute value, does not depend on the order
+f1499dabaaf6 <= -> <: exactly at the limit both ways are right
+dc8b8d9f841f <= -> >: more or fewer lines, isDivisionEven refuses a division that is not good enough
+fa8e94e8ccf5 tangent <= m_maximumTangent -> true: more or fewer lines, isDivisionEven refuses a division that is not good enough
+1ca6a5db20dc tangent <= m_maximumTangent -> false: more or fewer lines, isDivisionEven refuses a division that is not good enough
+85b0e0f9ebc6 1.0 -> 1.1: the number is at least 1, more lines are right too
+5df6abd5486e 1.0 -> 0.9: more or fewer lines, isDivisionEven refuses a division that is not good enough
+17d9e03d12b5 ceil -> floor: more or fewer lines, isDivisionEven refuses a division that is not good enough
+d62b7a2b1d2f 1.5 -> 1.6500000000000001: a tenth more or less of the lines, isDivisionEven decides
+8f4eceadb48b 1.5 -> 1.35: a tenth more or less of the lines, isDivisionEven decides
+5da8223b12b8 / -> *: more or fewer lines, isDivisionEven refuses a division that is not good enough
+b9b2c2412c1c <= -> <: exactly at the limit both ways are right
+28ff484ddebd tangent <= MAXIMUM_EVEN_TANGENT -> true: the test of the division decides for a larger tangent too
+86c5c3200c26 count <= MAXIMUM_EVEN_PARTS -> true: the division has more even parts than usual, the curve is not halved
+8d89cfa93237 <= -> <: exactly at the limit both ways are right
+2311a0b4f387 tangent <= m_maximumTangent && m_radius * tangent <= shortestLeg -> false: a quick answer for a flat curve, the full test says the same or the curve is halved
+5809b00adf63 <= -> <: exactly at the limit both ways are right
+3e5336c664d4 <= -> >: a quick answer for a flat curve, the full test says the same or the curve is halved
+22c03a69a6d4 tangent <= m_maximumTangent -> true: the test of the division decides for a larger tangent too
+780c6557b508 * -> /: a quick answer for a flat curve, the full test says the same or the curve is halved
+0de16b76266b <= -> <: exactly at the limit both ways are right
+5a21cc314d23 1.25 -> 1.375: the test of the division is more or less strict, the curve is halved or not in the tolerance
+e8f21340debd 1.25 -> 1.125: the test of the division is more or less strict, the curve is halved or not in the tolerance
+a164b3a8477d 2.0 -> 2.2: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+3128d037e17c 2.0 -> 1.8: the test of the division is more or less strict, the curve is halved or not in the tolerance
+20be3b3c7ed5 1.0 -> 0.9: the test of the division is more or less strict, one of thousands of random curves is over the tolerance in a pixel by little
+5e4077bc60eb 0 -> 1: the test of the division is more or less strict, the curve is halved or not in the tolerance
+ffa6c7ee4771 2.0 -> 2.2: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+fc3db350a002 2.0 -> 1.8: the test of the division is more or less strict, the curve is halved or not in the tolerance
+dcb9ed62f97a * -> /: the test of the division is more or less strict, one of thousands of random curves is over the tolerance in a pixel by little
+df5881239f0f first, second -> second, first: the product, or its absolute value, does not depend on the order
+1155504ad2d0 > -> >=: exactly at the limit both ways are right
+d61b6ae3d66b cosine > 0.0 -> true: a half of a turn in one line gives a negative tangent, the test before refuses such a curve
+e38b7bf82b2b 0.0 -> 1.0: the test of the division is more or less strict, the curve is halved or not in the tolerance
+96251a3b2b5f < -> <=: one line behind the end of the curve is tested too
+f6298b1c3f48 + -> -: the test of the division is more or less strict, the curve is halved or not in the tolerance
+0fe68a963739 0.5 -> 0.55: the test of the division is more or less strict, the curve is halved or not in the tolerance
+47f4f01939a5 0.5 -> 0.45: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+f6d58490bb66 + -> -: the test of the division is more or less strict, the curve is halved or not in the tolerance
+bdfff319536d 1.0 -> 1.1: the test of the division is more or less strict, the curve is halved or not in the tolerance
+7d045290ba1e 1.0 -> 0.9: the test of the division is more or less strict, the curve is halved or not in the tolerance
+567c2ad9d90f start, end -> end, start: the product, or its absolute value, does not depend on the order
+8d2ee83f2155 > -> >=: exactly at the limit both ways are right
+75c171054931 3.0 -> 3.3000000000000003: the test of the division is more or less strict, the curve is halved or not in the tolerance
+d1c5c2bee738 3.0 -> 2.7: the test of the division is more or less strict, the curve is halved or not in the tolerance
+6dea878f3c29 / -> *: the test of the division is more or less strict, the curve is halved or not in the tolerance
+85cf025edbfc + -> -: the test of the division is more or less strict, the curve is halved or not in the tolerance
+92be5bcfe2a2 0.5 -> 0.55: the test of the division is more or less strict, the curve is halved or not in the tolerance
+b7389546cd34 0.5 -> 0.45: the test of the division is more or less strict, the curve is halved or not in the tolerance
+f729d6faabd7 * -> /: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+5242da60d9d8 > -> >=: exactly at the limit both ways are right
+7fc002a55400 0.5 -> 0.55: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+9cbd7dba1e75 0.5 -> 0.45: the test of the division is a bit more or less strict, the curve is halved or not in the tolerance
+1912fd872ed1 m_radius * turn > 0.5 * length -> true: the test of the division is more or less strict, the curve is halved or not in the tolerance
+f9572996b2cd start, middle -> middle, start: the product, or its absolute value, does not depend on the order
+723b9eedf78b - -> +: the test of the division is more or less strict, one of thousands of random curves is over the tolerance in a pixel by little
+a1e6fd0575ef 0.5 -> 0.55: the test of the division is more or less strict, the curve is halved or not in the tolerance
+b3152a01b2a0 0.5 -> 0.45: the test of the division is more or less strict, the curve is halved or not in the tolerance
+eb86860a53ed > -> >=: exactly at the limit both ways are right
+b0975d7e4b2d < -> <=: the line behind the end has no length
+e0df5ec8f70d + -> -: the point of the curve at 1 is its last point
+93ba6d722e5a 1 -> 0: the point of the curve at 1 is its last point
+6012b4161b08 < -> <=: the point of the curve at 1 is its last point
+0ef6e76f928d i + 1 < count -> true: the point of the curve at 1 is its last point
+a6fb49f9a868 parts.size() > firstPart && parts.back().index + parts.back().count == i -> false: each line is a part, the directions are computed by the index of the line
+20e03b4a375f parts.back().index + parts.back().count == i -> true: lines without a length between the others split the part, one part gives nearly the same directions
+0c3aaddf9451 back -> front: lines without a length between the others split the part, one part gives nearly the same directions
+49d1b40a4bfe + -> -: lines without a length between the others split the part, one part gives nearly the same directions
+f95f7d2d0a11 back -> front: one part more or less for the lines of a curve, the directions are computed by the index of the line
+89c7ebe73165 == -> !=: one part more or less for the lines of a curve, the directions are computed by the index of the line
+7766cefdd4fe parts.size() > firstPart -> true: a curve without a line leaves an unused curve
+f3d74aa8cf09 > -> >=: exactly at the limit both ways are right
+fa7c57708f59 std::min(sum, difference) > 1e-9 * std::max(sum, difference) -> true: a matrix of nearly a line, its picture has no area
+9f998d3fd02e min -> max: a matrix of nearly a line, its picture has no area
+e131e5c50127 > -> >=: exactly at the limit both ways are right
+cdf1401df70a 1e-9 -> 2e-09: a matrix of nearly a line, its picture has no area
+371a7eea35ce 1e-9 -> 5e-10: a matrix of nearly a line, its picture has no area
+c06ac17ec98e * -> /: a matrix of nearly a line, its picture has no area
+22f5826f2a82 max -> min: a matrix of nearly a line, its picture has no area
+8f13e48fc1b6 space.isUserSpace -> true: the pen in the space of the user has its matrix in the other branch
+43123b074c9a space.isUserSpace -> false: the pen is a circle in both spaces, only the angles of a skewed one are others: more or fewer lines
+37faf2ce040e isDashed -> true: the curves out of the page are divided too, only the speed
+d0f66b293a25 line.isUserSpace -> false: the matrix of the pen in the space of the user is the matrix itself, the product is the same
+19ccf56663b9 m_partIndex = 0 -> (nothing): the stroker is made for one path
+1529b0e4252d m_isPartEntered = false -> (nothing): the stroker is made for one path
+4b5e1f79325e return &parts[m_partIndex] -> (nothing): without the quick answer the search finds the same part
+2d07a450eda8 return QPointF::dotProduct(previous.direction, direction) >= MINIMUM_COSINE && m_radius...: the simple join is refused, the join of the curve gives the same sides
+daa118e89230 return -> (nothing): the simple join is refused at more points, or the direction behind a point of inflection is not asked; the join of the curve is right too
+f72510fa8805 previousEnds.hasEnd = true -> (nothing): the direction is assigned once more, or is that of the segment
+be731f85482f nextEnds.hasStart = true -> (nothing): without its own direction the end has that of its segment, which is assigned here
+f81e9ab3f721 m_ends.clear() -> (nothing): the subpaths of one path: what is left of the previous one is painted again, or is not used
+449986056373 m_turnSectors.clear() -> (nothing): the subpaths of one path: what is left of the previous one is painted again, or is not used
+07274e68fcd7 m_isInsideCurve = false -> (nothing): the subpaths of one path: what is left of the previous one is painted again, or is not used
+3b5c030b84d0 m_isInflection = false -> (nothing): a point is taken for one of inflection more often: the direction behind it is only checked once more
+48070edfbd7a m_polygons->points.pop_back() -> (nothing): the point stays in the outline before the crossing, the triangle behind it is painted as a part of the crossed area too
+388e7a4a57cb finishCrossedArea() -> (nothing): the crossed area is closed by the next side that is not crossed, or at the end
+9739cb9cb0e4 addPoint(middle + middleSide) -> (nothing): the middle point of a side that is crossed on one half only: the triangle beside it is painted by the other parts or is in the tolerance
+dbce97c1eb2c finishCrossedArea() -> (nothing): the crossed area is closed by the next side that is not crossed, or at the end
+3ac1728ddba6 addPoint(segment.start + startSide) -> (nothing): the joins beside the turn add the same points
+ed4eccd7edc7 addPoint(segment.start) -> (nothing): more or fewer points on the inner side, which are inside of the area
+66e972ca2fae addPoint(segment.end) -> (nothing): the joins beside the turn add the same points
+09c55e7e2215 addPoint(segment.end + endSide) -> (nothing): the joins beside the turn add the same points
+7bacad6d10e1 m_visibleTangent = limit.tolerance / radius -> (nothing): without the limit each curve with an inflection is divided there
+4db3e58626af return none -> (nothing): the inflections are computed also for a curve that has none, or none that can be seen
+01ad9c372b93 return none -> (nothing): the inflections are computed also for a curve that has none, or none that can be seen
+e3a36e845282 return true -> (nothing): a quick answer for a flat curve, the full test says the same or the curve is halved
+65863b93cc3a start = end -> (nothing): the test of the division is more or less strict, the curve is halved or not in the tolerance
+
+# pdfpainterutils.cpp
+9aebb0b8b07f firstPosition -> true: the positions are computed also when nobody needs them
+c102e5b0d0f3 0, 0.0 -> 0.0, 0: the line and the part of it are only added
+5d4a7beca05e firstPosition -> false: both points of such a dash are at one place and have the same position
+a5a43d456ec2 front -> back: both points of such a dash are at one place and have the same position
+14e89fce85be front -> back: both points of such a dash are at one place and have the same position
+0447f477c7cc i + 1, 0.0 -> 0.0, i + 1: the line and the part of it are only added
+b486b3ce9709 true -> false: the points of the line end at the first one, the strokers take such a line as closed
+ba67ebebbfa4 pen.style() == Qt::NoPen -> false: the style is assigned again by getPenSpace; without a pen the function ends before
+5e3606bae696 > -> >=: only the size of the pen for the limit, the width itself is computed by getPenSpace
+9dc02b2fd500 > -> <=: only the size of the pen for the limit, the width itself is computed by getPenSpace
+fceaa15cf112 0.0 -> 1.0: only the size of the pen for the limit, the width itself is computed by getPenSpace
+7d15b6ea2d37 width > 0.0 -> true: only the size of the pen for the limit, the width itself is computed by getPenSpace
+4c1234b05007 width > 0.0 -> false: only the size of the pen for the limit, the width itself is computed by getPenSpace
+4153ac0d4662 pen.style() == Qt::NoPen -> true: the style is assigned again by getPenSpace; without a pen the function ends before
+d3db390d5631 path.isEmpty() -> false: an empty path gives an empty stroke below too
+11ff83986970 <= -> <: exactly at the limit
+6666cfeb375b range == Range::Invalid -> false: one condition of five for hostile numbers, another one refuses the same paths; it stays against them
+6a071587aeb3 || -> &&: one condition of five for hostile numbers, another one refuses the same paths; it stays against them
+63616a03b0aa !std::isfinite(m_maximumScale) -> false: one condition of five for hostile numbers, another one refuses the same paths; it stays against them
+6e41a12db8bd hasPositions -> true: only for strokes that need no positions, or whose pen is not large: more memory, the same path
+2ad5815c751b stroke.positions.size() < size_t(stroke.path.elementCount()) -> true: each point of the line is a new element, unless two of them are at one place
+d927f2eeb476 < -> <=: each point of the line is a new element, unless two of them are at one place
+9fb7bf35f46b 0 -> 1: the last point of a closed line is the first one already, so its end adds no element
+c525c8a05469 stroke.isUserSpace -> false: the matrix is the identity, when the space is that of the user
+b86e4761bb90 hasPositions -> true: only for strokes that need no positions, or whose pen is not large: more memory, the same path
+ee3a579831b4 < -> <=: each point of the line is a new element, unless two of them are at one place
+dd1cbc081d34 hasPositions -> true: only for strokes that need no positions, or whose pen is not large: more memory, the same path
+3dc61bc2b48d hasPositions -> false: the position of a round point is not known: the last elements have none in both cases
+7b89518bea39 0 -> 1: the position of a round point is not known: the last elements have none in both cases
+c40f32a272b0 hasCurve -> false: the renderer gives only divided lines, a path with curves has no positions
+2150744e90ba isPenLarge -> true: only for strokes that need no positions, or whose pen is not large: more memory, the same path
+0ae43bd078a4 false -> true: only for strokes that need no positions, or whose pen is not large: more memory, the same path
+9f34a8dc7a08 positions = { positions.front(), positions.front() } -> (nothing): both points of such a dash are at one place and have the same position
+031424715ce5 stroke.matrix = m_matrix -> (nothing): both are assigned again by getPenSpace; without a pen they are not used
+636af4b74306 stroke.pen = pen -> (nothing): both are assigned again by getPenSpace; without a pen they are not used
+0e3d45797d33 stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine) -> (nothing): the style is assigned again by getPenSpace; without a pen the function ends before
+f8c9cff67a46 addPosition(0) -> (nothing): the last point of a closed line is the first one already, so its end adds no element
+d2d3d277f253 stroke.positions.resize(hasPositions ? size_t(stroke.path.elementCount()) : 0, UNKNOWN_...: the position of a round point is not known: the last elements have none in both cases
+48e5f144de89 addSubpath(line, subpath.begin) -> (nothing): a curve smaller than the precision of its division; the renderer gives only divided lines
+
+# pdfpainterutils.h
+3e5ee27ca084 false -> true: only for strokes that need no positions: more memory, the same path
+
+# pdfcontentcolor.cpp
+0e431c6d950d !lab -> false: a space of the family Lab is always PDFLabColorSpace
+81de1c34bbe3 false -> true: a space of the family Lab is always PDFLabColorSpace
+84dc18b79f07 !oldSpace -> false: createColorSpace gives a space or throws
+3db0ddd8c15e || -> &&: a space that cannot be described has no components, both conditions refuse it
+dd2ad2c1e091 space.components.empty() -> false: a space that cannot be described has no components, both conditions refuse it
+cad00d5288a8 || -> &&: a space that cannot be described has no components, both conditions refuse it
+e96060594be7 return false -> (nothing): a space of the family Lab is always PDFLabColorSpace
+
+# pdfrastershadingmesh.cpp
+4d33fba7289d 0.25 -> 0.275: another limit of the quick decision; the exact comparison behind it, or isAbove for the same sheet, gives the same answer
+93cdc5e45e1f std::abs(differenceV) > LINEAR_TOLERANCE * (std::abs(m_v.x) + std::abs(m_v.y)) + m_sameV -: another limit of the quick decision; the exact comparison behind it, or isAbove for the same sheet, gives the same answer
+ec5491c14623 x -> y: another limit of the quick decision; the exact comparison behind it, or isAbove for the same sheet, gives the same answer
+853e61d1b523 <= -> <: another limit of the quick decision; the exact comparison behind it, or isAbove for the same sheet, gives the same answer
+de65c4a2ccaa x -> y: another limit of the quick decision; the exact comparison behind it, or isAbove for the same sheet, gives the same answer
+3df29130e06d 6 -> 7: one more step of a computation that is exact already
+9408ddaa5c63 4.0 -> 3.6: a tenth of the limit beside a fold, where the parameters of the pixel are used
+a0fa2c4f0e85 < -> <=: one more step of a computation that is exact already
+c7322f8c96ca step > PRECISION -> true: one more step of a computation that is exact already
+080bc183a82b > -> >=: one more step of a computation that is exact already
+b0c9004d9823 <= -> <: a tenth of the limit beside a fold, where the parameters of the pixel are used
+e58ce558d7d8 1.0e-7 -> 2e-07: a difference in the last digits, both sheets are at one place
+20d493cb196b > -> >=: a difference in the last digits, both sheets are at one place
+17a7c50a97b0 < -> <=: exactly at the limit both ways give the same pixel
+c9c647798836 1.0 -> 0.9: the number is rounded down to the same column
+
+# pdfgraphicskernel.cpp
+f57e809917b1 message = "the number of the pixels is not a multiple of 16" -> (nothing): only the text of the message, the program ends in all cases
+02391e21d23f break -> (nothing): only the text of the message, the program ends in all cases
+35a1a1554e26 message = "a row is not aligned to 64 bytes" -> (nothing): only the text of the message, the program ends in all cases
+f01a049bf5e2 break -> (nothing): only the text of the message, the program ends in all cases
+e62d95c7ff59 message = "a written row overlaps another row" -> (nothing): only the text of the message, the program ends in all cases
+
+# pdfgraphicskernel_impl.cpp
+411c1c8c106e target, alpha -> alpha, target: only the check of the rows of one kernel; its callers keep the rule, brokenRules shows the check with others
+af873efcc0cf 1 -> 2: only the check of the rows of one kernel; its callers keep the rule, brokenRules shows the check with others
+b07396d2b816 1 -> 0: only the check of the rows of one kernel; its callers keep the rule, brokenRules shows the check with others
+6f1953838f44 PDF4QT_CHECK_ROWS(1, target, alpha) -> (nothing): only the check of the rows of one kernel; its callers keep the rule, brokenRules shows the check with others

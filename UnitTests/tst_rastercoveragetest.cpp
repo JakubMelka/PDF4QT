@@ -408,6 +408,7 @@ private slots:
     void miterAtLimit();
     void dashesOfCurves_data();
     void dashesOfCurves();
+    void zeroDashOfCurve();
     void shortDashOfTightCurve();
     void pointDashOfCurve();
     void curvesAtOnePoint();
@@ -1076,6 +1077,16 @@ void RasterCoverageTest::tightCurves_data()
     CurvePoints farCusp = { QPointF(11.79860374954831, 8.1835821235840402), QPointF(8.9318359944412737, 9.8889075249690297), QPointF(10.626062788436002, 8.8283516361279109), QPointF(9.6252305448812248, 9.4873311784933527) };
     std::for_each(farCusp.begin(), farCusp.end(), [](QPointF& point) { point.rx() += 600.0; });
     QTest::newRow("cusp far from the origin") << farCusp << 10.243295066258659 << QTransform::fromTranslate(-600.0, 0.0) * skewed;
+
+    // The sides cross each other near the end of a line; the pen turns beside a cusp by the longer and by the shorter way
+    QTest::newRow("sides crossed near an end") << CurvePoints{ QPointF(8.5995457758475666, 7.8839200476934046), QPointF(10.593921229176935, 3.9367155322628262), QPointF(17.598267747777001, 6.6333473988634335), QPointF(7.5169675299162542, 3.198525943886362) } << 8.3827354579954978 << skewed;
+    const auto getFar = [](CurvePoints points)
+    {
+        std::for_each(points.begin(), points.end(), [](QPointF& point) { point.rx() += 600.0; });
+        return points;
+    };
+    QTest::newRow("longer way beside a cusp") << getFar({ QPointF(13.677852939785305, 9.0653692925000087), QPointF(12.4494328263953, 6.1995306249953845), QPointF(13.083172815613159, 8.1771195014424372), QPointF(12.769007491055012, 6.8273947820290717) }) << 14.724719654046771 << QTransform::fromTranslate(-600.0, 0.0) * skewed;
+    QTest::newRow("shorter way beside a cusp") << getFar({ QPointF(14.204795274263713, 8.3637405179637376), QPointF(13.382288059836196, 5.5854759957692348), QPointF(14.455661472381241, 7.0194169416536605), QPointF(13.502716115113422, 6.2865434314872175) }) << 11.473349788939046 << QTransform::fromTranslate(-600.0, 0.0) * skewed;
     QTest::newRow("small cusp") << CurvePoints{ QPointF(11.0, 11.0), QPointF(13.0, 9.0), QPointF(11.0, 9.0), QPointF(13.0, 11.0) } << 12.0 << QTransform();
     QTest::newRow("near a cusp") << CurvePoints{ QPointF(6.0, 14.0), QPointF(17.8, 5.0), QPointF(6.2, 5.0), QPointF(18.0, 14.0) } << 7.0 << QTransform();
     const CurvePoints loop = { QPointF(6.0, 14.0), QPointF(24.0, 3.0), QPointF(0.0, 3.0), QPointF(18.0, 14.0) };
@@ -1510,6 +1521,18 @@ void RasterCoverageTest::dashesOfCurves()
     reference.addDash(0.0, 6.0);
     reference.create(1, 2, false);
     compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }, true), createPen(5.0, Qt::FlatCap, { 6.0, length - 9.0 }), matrix, reference, CURVE_ERROR);
+}
+
+void RasterCoverageTest::zeroDashOfCurve()
+{
+    // A dash of zero length with flat caps paints nothing (8.4.3.6), and the dash after it has the caps in the directions of its own places of the curve
+    const CurvePoints points = { QPointF(4.0, 8.0), QPointF(12.0, 3.0), QPointF(19.0, 7.0), QPointF(16.0, 16.0) };
+    RasterCurveStrokeReference reference;
+    reference.width = 7.0;
+    reference.addCurve(points);
+    reference.addDash(8.0, 13.0);
+    reference.create(1, 1, false);
+    compareStroke(createCurves(points[0], { { points[1], points[2], points[3] } }), createPen(7.0, Qt::FlatCap, { 0.0, 8.0, 5.0, 1000.0 }), QTransform(), reference, CURVE_ERROR);
 }
 
 void RasterCoverageTest::shortDashOfTightCurve()
@@ -3510,7 +3533,7 @@ void RasterCoverageTest::openSubpathsBesideClosed()
 void RasterCoverageTest::turnOfCurve()
 {
     // Curves that turn back in a place much smaller than the pen: the outer side is an arc, as with lines and round joins
-    // The caps are round too: a flat one has the direction of the first line of the curve, not exactly that of its beginning.
+    // The caps are round too: the flat ones of the lines have the directions of the first and of the last line, not those of the curve at its ends.
     PDFRasterStroke stroke = createPen(14.0, Qt::RoundCap);
     stroke.join = Qt::RoundJoin;
     for (const std::array<QPointF, 4>& points : { std::array<QPointF, 4>{ QPointF(8.0, 8.0), QPointF(9.0, 8.0), QPointF(9.0, 8.6), QPointF(8.0, 8.6) },
