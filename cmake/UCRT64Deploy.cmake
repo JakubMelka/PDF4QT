@@ -13,10 +13,17 @@ set(_deploy "${PDF4QT_DEPLOY_PYTHON}" -B "${_scripts}/deploy.py")
 set(_package "${CMAKE_BINARY_DIR}/dist")
 set(_archive "${CMAKE_BINARY_DIR}/PDF4QT-${PDF4QT_VERSION}-UCRT64.zip")
 set(_programs Pdf4QtApp Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent Pdf4QtLibApp
-              Pdf4QtLibMcp Pdf4QtScanner Pdf4QtSpeech)
+              Pdf4QtScanner)
 set(_args --output "${_package}" --prefix "${PDF4QT_UCRT64_ROOT}"
           --qt-core "$<TARGET_FILE:Qt6::Core>" --qt-version "${Qt6Core_VERSION}"
           --data "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}")
+if(TARGET Pdf4QtLibMcp)
+    list(APPEND _programs Pdf4QtLibMcp)
+endif()
+if(TARGET Pdf4QtSpeech)
+    list(APPEND _programs Pdf4QtSpeech)
+    list(APPEND _args --speech)
+endif()
 if(TARGET PdfTool)
     list(APPEND _programs PdfTool)
 else()

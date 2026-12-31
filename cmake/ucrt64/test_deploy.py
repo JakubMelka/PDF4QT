@@ -165,6 +165,13 @@ class DeploymentTests(unittest.TestCase):
         self.assertNotIn("--no-patchqt", command)
         self.assertIn("--qtpaths", command)
 
+    def test_windeploy_optional_speech_modules(self):
+        args = (self.source / "windeployqt.exe", self.source / "qtpaths.exe", self.output,
+                "app.exe", "--release --dir --no-texttospeech --no-multimedia")
+        for flag in ("--no-texttospeech", "--no-multimedia"):
+            self.assertIn(flag, deploy.windeploy_command(*args, speech=False))
+            self.assertNotIn(flag, deploy.windeploy_command(*args, speech=True))
+
     def test_windeploy_accepts_minimal_supported_interface(self):
         executable = self.source / "windeployqt.exe"
         command = deploy.windeploy_command(executable, self.source / "qtpaths.exe",
@@ -209,6 +216,8 @@ class DeploymentTests(unittest.TestCase):
         pe(plugins / "imageformats/qjpeg.dll", delayed=["JPEG.DLL"])
         pe(plugins / "texttospeech/qtexttospeech_sapi.dll", ["speech.dll"])
         pe(plugins / "texttospeech/qtexttospeech_mock.dll")
+        pe(plugins / "multimedia/qwindowsmediaplugin.dll", ["Qt6Multimedia.dll"])
+        pe(self.source / "Qt6Multimedia.dll")
         pe(prefix / "lib/ossl-modules/legacy.dll", ["libcrypto-3-x64.dll"])
         pe(self.source / "libcrypto-3-x64.dll")
         pe(self.source / "Qt6Gui.dll", ["Qt6Core.DLL"])
@@ -229,11 +238,12 @@ class DeploymentTests(unittest.TestCase):
     def test_pipeline_and_rollback(self):
         args = self.fixture()
         with patch.object(deploy, "WINDOWS", False):
-            deploy.deploy(*args, ocr=True)
+            deploy.deploy(*args, ocr=True, speech=True)
             evidence = deploy.verify(self.output)
             self.assertIn("SKIP", evidence["runtime_check"])
             self.assertEqual(evidence["dependencies"]["plugins/imageformats/qjpeg.dll"], ["jpeg.dll"])
             self.assertTrue((self.output / "speech.dll").exists())
+            self.assertTrue((self.output / "Qt6Multimedia.dll").exists())
             self.assertFalse((self.output / "plugins/texttospeech/qtexttospeech_mock.dll").exists())
             self.assertFalse((self.output / "UnitTests.exe").exists())
             self.assertTrue((self.output / "ocr/tesseract/manifest.json").exists())
@@ -260,7 +270,7 @@ class DeploymentTests(unittest.TestCase):
         args = self.fixture()
         binaries, data = args[3:5]
         with patch.object(deploy, "WINDOWS", False):
-            deploy.deploy(*args, ocr=True)
+            deploy.deploy(*args, ocr=True, speech=True)
             # PdfTool and OCR data remain in the build directory after reconfiguration.
             binaries.remove(data / "PdfTool.exe")
             with self.assertRaisesRegex(deploy.DeployError, "Missing executable: PdfTool.exe"):
@@ -269,10 +279,25 @@ class DeploymentTests(unittest.TestCase):
             manifest = deploy.verify(self.output)
             self.assertIn("PDF4QT.exe", manifest["dependencies"])
             self.assertNotIn("PdfTool.exe", manifest["dependencies"])
+            self.assertNotIn("Qt6Multimedia.dll", manifest["dependencies"])
+            self.assertNotIn("speech.dll", manifest["dependencies"])
+            for category in ("texttospeech", "multimedia"):
+                self.assertFalse((self.output / "plugins" / category).exists())
             self.assertFalse((self.output / "ocr").exists())
             binaries.remove(data / "PDF4QT.exe")
             with self.assertRaisesRegex(deploy.DeployError, "Missing executable: PDF4QT.exe"):
                 deploy.deploy(*args, ocr=False, app_only=True)
+
+    def test_speech_off_ignores_preselected_plugins_and_their_imports(self):
+        args = self.fixture()
+        source = args[0] / "share/qt6/plugins"
+        for category in ("texttospeech", "multimedia"):
+            pe(self.output / "plugins" / category / "extra.dll", ["unavailable.dll"])
+        deploy.copy_plugins(self.output, source, speech=False)
+        for category in ("texttospeech", "multimedia"):
+            self.assertFalse((self.output / "plugins" / category).exists())
+            self.assertTrue((source / category).is_dir())
+        self.assertTrue((self.output / "plugins/imageformats/qjpeg.dll").is_file())
 
     def test_windows_tool_selection_and_runtime_check(self):
         args = self.fixture()

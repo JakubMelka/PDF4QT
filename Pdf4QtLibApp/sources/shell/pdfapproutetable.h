@@ -57,7 +57,9 @@ enum class PDFAppNavItem
     Open,
     Recent,
     Tools,
+#ifndef PDF4QT_NO_MCP
     Ai,
+#endif
     WhatsNew,
     About,
     Support,

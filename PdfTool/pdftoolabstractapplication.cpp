@@ -279,6 +279,7 @@ void PDFToolAbstractApplication::initializeCommandLineParser(QCommandLineParser*
         parser->addOption(QCommandLineOption("text-show-phoneme", "Show phoneme extracted from structure tree."));
     }
 
+#ifndef PDF4QT_NO_SPEECH
     if (optionFlags.testFlag(VoiceSelector))
     {
         parser->addOption(QCommandLineOption("voice-name", "Choose voice name for text-to-speech engine.", "name"));
@@ -305,6 +306,7 @@ void PDFToolAbstractApplication::initializeCommandLineParser(QCommandLineParser*
         parser->addOption(QCommandLineOption("say-struct-exp-form", "Say expanded form extracted from structure tree (only for tagged pdf)."));
         parser->addOption(QCommandLineOption("say-struct-act-text", "Say actual text extracted from structure tree (only for tagged pdf)."));
     }
+#endif
 
     if (optionFlags.testFlag(CharacterMaps))
     {
@@ -745,6 +747,7 @@ PDFToolOptions PDFToolAbstractApplication::getOptions(QCommandLineParser* parser
         options.textShowStructPhoneme = parser->isSet("text-show-phoneme");
     }
 
+#ifndef PDF4QT_NO_SPEECH
     if (optionFlags.testFlag(VoiceSelector))
     {
         options.textVoiceName = parser->isSet("voice-name") ? parser->value("voice-name") : QString();
@@ -799,6 +802,7 @@ PDFToolOptions PDFToolAbstractApplication::getOptions(QCommandLineParser* parser
         options.textSpeechSayStructExpandedForm = parser->isSet("say-struct-exp-form");
         options.textSpeechSayStructActualText = parser->isSet("say-struct-act-text");
     }
+#endif
 
     if (optionFlags.testFlag(CharacterMaps))
     {

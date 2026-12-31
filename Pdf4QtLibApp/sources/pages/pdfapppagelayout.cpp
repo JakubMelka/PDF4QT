@@ -24,7 +24,10 @@
 #include "pdfappmarkdown.h"
 
 #include "pdfappinfowidgets.h"
+#include "pdfdeferreddeletion.h"
+#include "pdfstylepainter.h"
 #include "pdfthemeiconengine.h"
+#include "pdfthememanager.h"
 #include "pdfwidgetstyleproperties.h"
 
 #include <QAbstractButton>
@@ -32,6 +35,7 @@
 #include <QChildEvent>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -1101,6 +1105,23 @@ void PDFAppSectionHeader::setTrailingWidget(QWidget* widget)
 
     // The arrangement is decided again for the new trailing widget
     updateArrangement(width());
+}
+
+PDFAppDialogBodyBox::PDFAppDialogBodyBox(QWidget* parent) :
+    BaseClass(parent)
+{
+    setAttribute(Qt::WA_NoSystemBackground, true);
+    PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&PDFAppDialogBodyBox::update));
+}
+
+PDFAppDialogBodyBox::~PDFAppDialogBodyBox() = default;
+
+void PDFAppDialogBodyBox::paintEvent(QPaintEvent* event)
+{
+    Q_UNUSED(event);
+
+    QPainter painter(this);
+    PDFStylePainter::fill(&painter, QRectF(rect()), PDFStylePainter::Radii(10.0), PDFThemeColors::BgSubtle);
 }
 
 PDFAppCard::PDFAppCard(const QMargins& margins, int spacing, QWidget* parent) :

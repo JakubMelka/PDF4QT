@@ -121,16 +121,19 @@ public:
     /// (nullptr when it is closed)
     PDFAppAnnotationStyleStorage* getAnnotationStyleStorage() const { return m_annotationStyleStorage.get(); }
 
+#ifndef PDF4QT_NO_MCP
     /// The controller of the MCP server (step 7): created by open, shut down and
     /// destroyed by close before the services and the database (the quit order
     /// of plan 2.6); nullptr when the storage is not open
     PDFAppMcpController* getMcpController() const;
+#endif
 
     /// The folder of the temporary files of the runs of the tools (step 4 of phase 2, R4-1:
     /// PDFAppToolTemporaryFolder, created with the context, which also deletes the leftovers of
     /// earlier processes); empty, when it could not be created (the runs use the system folder)
     QString getToolTemporaryFolder() const;
 
+#ifndef PDF4QT_NO_SPEECH
     /// The factory of the speech synthesizers of the runs (step 4 of phase 2, R4-15: Create Audio
     /// Book, Pdf4QtSpeech), created at the first call; GUI thread. The one place of the factory:
     /// the runner of a tab, the own tab of a tool, MCP and the GUI of Create Audio Book (its
@@ -142,6 +145,7 @@ public:
     /// of the system); null = the factory of Pdf4QtSpeech again, created at the next call. GUI
     /// thread; a running run keeps the factory of its context.
     void setSpeechSynthesizerFactory(std::shared_ptr<PDFSpeechSynthesizerFactory> factory);
+#endif
 
     /// The runtime of the recognition (Recognize Text, stage O1; pdfocrruntime.h): the one model
     /// manager, the count of the running recognitions and the job controllers of all tabs. Created
@@ -256,13 +260,17 @@ private:
     QPointer<PDFAppDocumentRegistry> m_documentRegistry;
     QPointer<PDFAppTranslator> m_translator;
     QPointer<PDFAppMinuteTicker> m_minuteTicker;
+#ifndef PDF4QT_NO_MCP
     QPointer<PDFAppMcpController> m_mcpController;
+#endif
     QPointer<PDFOCRRuntime> m_ocrRuntime;
     QPointer<PDFScannerService> m_scannerService;
     std::shared_ptr<PDFScannerBackend> m_scannerBackend;    ///< Given by setScannerBackend, null = the scanners of the system
     std::unique_ptr<PDFAppAnnotationStyleStorage> m_annotationStyleStorage;
     std::unique_ptr<PDFAppToolTemporaryFolder> m_toolTemporaryFolder;
+#ifndef PDF4QT_NO_SPEECH
     mutable std::shared_ptr<PDFSpeechSynthesizerFactory> m_speechSynthesizerFactory;
+#endif
     bool m_isPagesEnabled = true;
     std::vector<PDFAppInstanceRequest> m_pendingRequests;   ///< QFileOpenEvent before a window exists
 };

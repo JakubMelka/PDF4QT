@@ -546,10 +546,12 @@ PDFAppRouteTable PDFAppRouteTable::createDefault()
     tool.parameters[QStringLiteral("toolId")] = Values::slug();
     table.addDefaultEntry(tool);
 
+#ifndef PDF4QT_NO_MCP
     // AI: the anchors of the rows of Connection / Permissions (/ai#read-documents, step 7)
     PDFAppRouteEntry ai = createEntry(QStringLiteral("/ai"), Tab::Home, Nav::Ai, Subject::Page, QT_TRANSLATE_NOOP("pdf::PDFAppRouteTable", "AI"));
     ai.isFragmentAllowed = true;
     table.addDefaultEntry(ai);
+#endif
     table.addDefaultEntry(createEntry(QStringLiteral("/whats-new"), Tab::Home, Nav::WhatsNew, Subject::Page, QT_TRANSLATE_NOOP("pdf::PDFAppRouteTable", "What's New")));
 
     PDFAppRouteEntry whatsNewVersion = createEntry(QStringLiteral("/whats-new/{version}"), Tab::Home, Nav::WhatsNew, Subject::Version, QT_TRANSLATE_NOOP("pdf::PDFAppRouteTable", "What's New"));
@@ -586,7 +588,11 @@ PDFAppRouteTable PDFAppRouteTable::createDefault()
 
     PDFAppRouteEntry settingsSection = createEntry(QStringLiteral("/settings/{section}"), Tab::Home, Nav::Settings, Subject::SettingsSection, QT_TRANSLATE_NOOP("pdf::PDFAppRouteTable", "Settings"));
     settingsSection.parameters[QStringLiteral("section")] = Values::options({ QStringLiteral("general"), QStringLiteral("viewing"), QStringLiteral("color-modes"), QStringLiteral("editing"),
-                                                                              QStringLiteral("security"), QStringLiteral("speech"), QStringLiteral("shortcuts"),
+                                                                              QStringLiteral("security"),
+#ifndef PDF4QT_NO_SPEECH
+                                                                              QStringLiteral("speech"),
+#endif
+                                                                              QStringLiteral("shortcuts"),
                                                                               QStringLiteral("color-management"), QStringLiteral("advanced"),
                                                                               // Storage below Advanced (step 5, owner decision Q1)
                                                                               QStringLiteral("storage") });

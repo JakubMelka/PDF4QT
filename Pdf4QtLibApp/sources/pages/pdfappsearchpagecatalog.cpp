@@ -71,9 +71,11 @@ public:
             { "/tools/collections/new", "pdf::PDFAppToolCollectionsPage", nullptr,
               QT_TRANSLATE_NOOP("pdf::PDFAppToolCollectionsPage", "Group the tools you use for one task. Collections stay on the Tools page."),
               QT_TRANSLATE_NOOP("pdf::PDFAppSearchPageCatalog", "create collection, add collection, workflow"), "layers" },
+#ifndef PDF4QT_NO_MCP
             { "/ai", "pdf::PDFAppAiPage", nullptr,
               QT_TRANSLATE_NOOP("pdf::PDFAppAiPage", "Let AI assistants work with your documents through the built-in MCP server."),
               QT_TRANSLATE_NOOP("pdf::PDFAppSearchPageCatalog", "assistant, mcp, server, artificial intelligence, model context protocol, claude, chatgpt"), nullptr },
+#endif
             { "/whats-new", "pdf::PDFAppWhatsNewPage", nullptr,
               QT_TRANSLATE_NOOP("pdf::PDFAppWhatsNewPage", "What changed in the latest PDF4QT release: new tools, improvements and fixed issues."),
               QT_TRANSLATE_NOOP("pdf::PDFAppSearchPageCatalog", "whats new, release notes, changes, changelog, news, new features, update"), nullptr },

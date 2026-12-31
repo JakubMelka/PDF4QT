@@ -254,7 +254,44 @@ bool PDFAppHelpCatalog::parseTopic(const QString& id, const QString& text, PDFAp
     if (bodyStart >= 0)
     {
         result.markdown = lines.mid(bodyStart).join(QChar(u'\n')).trimmed();
-        result.headings = PDFAppMarkdownParser::parse(result.markdown).getHeadings();
+        const PDFAppMarkdownDocument document = PDFAppMarkdownParser::parse(result.markdown);
+        result.headings = document.getHeadings();
+
+#if defined(PDF4QT_NO_MCP) || defined(PDF4QT_NO_SPEECH)
+        // The manual covers all builds. Link to the relevant topic instead of opening an
+        // unavailable feature. Inside that topic, an empty target renders as plain text.
+        const auto disabledFeatureTopic = [](const QString& link) -> QString
+        {
+            const QString path = link.section(QChar(u'#'), 0, 0);
+#ifdef PDF4QT_NO_MCP
+            if (path == QStringLiteral("/ai"))
+            {
+                return QStringLiteral("ai-assistant");
+            }
+#endif
+#ifdef PDF4QT_NO_SPEECH
+            if (path == QStringLiteral("/settings/speech"))
+            {
+                return QStringLiteral("read-aloud");
+            }
+            if (path == QStringLiteral("/tools/convert.audiobook"))
+            {
+                return QStringLiteral("tool-convert-audiobook");
+            }
+#endif
+            return QString();
+        };
+        result.related.removeIf([&disabledFeatureTopic](const QString& link) { return !disabledFeatureTopic(link).isEmpty(); });
+        for (const QString& link : document.getLinks())
+        {
+            const QString topicId = disabledFeatureTopic(link);
+            if (!topicId.isEmpty())
+            {
+                const QString target = topicId == id ? QString() : getRoute(topicId);
+                result.markdown.replace(QStringLiteral("](") + link + QChar(u')'), QStringLiteral("](") + target + QChar(u')'));
+            }
+        }
+#endif
     }
 
     if (result.markdown.isEmpty())

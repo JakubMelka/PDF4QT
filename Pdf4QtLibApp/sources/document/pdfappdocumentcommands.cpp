@@ -54,7 +54,11 @@ QStringList PDFAppDocumentCommandTable::getCommands(PDFAppDocumentPackage packag
                      C::rotatePagesLeft(), C::rotatePagesRight() };
 
         case PDFAppDocumentPackage::Search:
-            return { C::find(), C::findNext(), C::findPrevious(), C::readAloud() };
+            return { C::find(), C::findNext(), C::findPrevious(),
+#ifndef PDF4QT_NO_SPEECH
+                     C::readAloud(),
+#endif
+            };
 
         case PDFAppDocumentPackage::File:
             return { C::save(), C::saveAs(), C::print(), C::sendMail(), C::autoRefresh() };

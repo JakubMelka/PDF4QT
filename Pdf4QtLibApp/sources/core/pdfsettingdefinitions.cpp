@@ -401,39 +401,45 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Trust the certificates of the operating system"))
                       .setKeywords({ QStringLiteral("signatures"), QStringLiteral("trusted"), QStringLiteral("certificates") }));
 
-    // Settings › Speech
+    // Keep voice preferences readable across builds, but hide their section and search
+    // results if the speech engine is absent.
+#ifndef PDF4QT_NO_SPEECH
+    const QString speechSection = sectionSpeech();
+#else
+    const QString speechSection;
+#endif
     add(registry, PDFSettingDefinition::createString(PDFSettingKeys::speechEngine(), QStringLiteral(""), 256)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
                       .setAnchor(QStringLiteral("voice-synthesizer"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice synthesizer"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Speech engine provided by the system"))
                       .setKeywords({ QStringLiteral("speech"), QStringLiteral("read aloud"), QStringLiteral("engine") }));
     add(registry, PDFSettingDefinition::createString(PDFSettingKeys::speechLocale(), QStringLiteral(""), 64)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
                       .setAnchor(QStringLiteral("locale"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Locale"))
                       .setKeywords({ QStringLiteral("speech"), QStringLiteral("language") }));
     add(registry, PDFSettingDefinition::createString(PDFSettingKeys::speechVoice(), QStringLiteral(""), 256)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice")))
                       .setAnchor(QStringLiteral("voice"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Voice"))
                       .setKeywords({ QStringLiteral("speech"), QStringLiteral("voice") }));
     add(registry, PDFSettingDefinition::createReal(PDFSettingKeys::speechRate(), 0.0, -1.0, 1.0)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
                       .setAnchor(QStringLiteral("rate"))
                       .setControl(PDFSettingDefinition::Control::Slider).setDecimals(1)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Rate"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Slower to faster"))
                       .setKeywords({ QStringLiteral("speech"), QStringLiteral("speed") }));
     add(registry, PDFSettingDefinition::createReal(PDFSettingKeys::speechPitch(), 0.0, -1.0, 1.0)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
                       .setAnchor(QStringLiteral("pitch"))
                       .setControl(PDFSettingDefinition::Control::Slider).setDecimals(1)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Pitch"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Lower to higher"))
                       .setKeywords({ QStringLiteral("speech") }));
     add(registry, PDFSettingDefinition::createReal(PDFSettingKeys::speechVolume(), 1.0, 0.0, 1.0)
-                      .setSection(sectionSpeech(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
+                      .setSection(speechSection, QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Sound")))
                       .setAnchor(QStringLiteral("volume"))
                       .setControl(PDFSettingDefinition::Control::Slider).setDecimals(2)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Volume"))

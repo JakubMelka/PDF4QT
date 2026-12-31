@@ -149,12 +149,6 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumenttool_extractimages.h
     sources/pdfdocumenttool_bitonal.cpp
     sources/pdfdocumenttool_bitonal.h
-    sources/pdfdocumenttool_audiobook.cpp
-    sources/pdfdocumenttool_audiobook.h
-    sources/pdfspeechsynthesizer.cpp
-    sources/pdfspeechsynthesizer.h
-    sources/pdfaudiofilewriter.cpp
-    sources/pdfaudiofilewriter.h
     # Step 5 of phase 2 (plan 10.1, R5-13): P1b the tools of the encryption, P1a the password strength
     sources/pdfdocumenttool_encryption.cpp
     sources/pdfdocumenttool_encryption.h
@@ -560,6 +554,24 @@ add_library(Pdf4QtLibCore SHARED
     fonts.qrc
     ocr.qrc
 )
+
+# The engine-independent audio types are also exercised by the core tests.
+if(PDF4QT_ENABLE_SPEECH OR PDF4QT_BUILD_TESTS)
+    target_sources(Pdf4QtLibCore PRIVATE
+        sources/pdfdocumenttool_audiobook.cpp
+        sources/pdfdocumenttool_audiobook.h
+        sources/pdfspeechsynthesizer.cpp
+        sources/pdfspeechsynthesizer.h
+        sources/pdfaudiofilewriter.cpp
+        sources/pdfaudiofilewriter.h
+    )
+endif()
+if(NOT PDF4QT_ENABLE_SPEECH)
+    target_compile_definitions(Pdf4QtLibCore PUBLIC PDF4QT_NO_SPEECH=1)
+endif()
+if(NOT PDF4QT_ENABLE_MCP)
+    target_compile_definitions(Pdf4QtLibCore PUBLIC PDF4QT_NO_MCP=1)
+endif()
 
 include(GenerateExportHeader)
 

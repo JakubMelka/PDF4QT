@@ -22,7 +22,9 @@
 
 #include "pdfappbuiltintools.h"
 
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfapptoolgui_audiobook.h"
+#endif
 #include "pdfapptoolgui_bitonal.h"
 #include "pdfapptoolgui_blank.h"
 #include "pdfapptoolgui_certificates.h"
@@ -87,7 +89,9 @@ void PDFAppBuiltinTools::registerAll()
     PDFAppToolGUIOptimizeImages::registerOptimizeImagesTools();     // P2: optimize.images, optimize.grayscale
     PDFAppToolGUIExtractImages::registerExtractImagesTools();       // P2: convert.extract-images
     PDFAppToolGUIBitonal::registerBitonalTools();                   // P3: optimize.bitonal
+#ifndef PDF4QT_NO_SPEECH
     PDFAppToolGUIAudioBook::registerAudioBookTools();               // P4: convert.audiobook
+#endif
 
     // Step 5 of phase 2 (plan 10.1, 10.2): package P2 registers the four tools of the encryption
     // (protect.password, protect.permissions, protect.certificate-encrypt, protect.unlock) with the

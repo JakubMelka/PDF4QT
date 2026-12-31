@@ -29,9 +29,9 @@
 #include "pdfglobal.h"
 #include "pdfmessagebox.h"
 
-#include <QFrame>
 #include <QPointer>
 #include <QStringList>
+#include <QWidget>
 
 #include <memory>
 #include <vector>
@@ -47,23 +47,6 @@ class PDFAppMcpDocumentResolver;
 class PDFLabel;
 class PDFTag;
 class PDFTextLink;
-
-/// Box of the body of a confirmation (bg/subtle, radius 10, no border): the
-/// change rows, the open documents, the file of an open request, the facts of a save
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpBodyBox : public QFrame
-{
-    Q_OBJECT
-
-private:
-    using BaseClass = QFrame;
-
-public:
-    explicit PDFAppMcpBodyBox(QWidget* parent);
-    virtual ~PDFAppMcpBodyBox() override;
-
-protected:
-    virtual void paintEvent(QPaintEvent* event) override;
-};
 
 /// Scrim of a confirmation over its tab (958:28030: "Modal for the tab only: the
 /// scrim covers the tab, the tab strip and the window buttons stay live"): a child

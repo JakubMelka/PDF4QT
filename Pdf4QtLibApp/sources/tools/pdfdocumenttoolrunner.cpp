@@ -313,7 +313,9 @@ PDFDocumentToolContext PDFDocumentToolRunner::createContext(const PDFAppDocument
     context.certificateStore = environment.certificateStore;
     context.userCertificates = environment.userCertificates;
     context.temporaryFolder = environment.temporaryFolder;
+#ifndef PDF4QT_NO_SPEECH
     context.speechSynthesizerFactory = environment.speechSynthesizerFactory;
+#endif
     context.timestampClient = environment.timestampClient;
     context.parentWindow = environment.parentWindow;
     return context;

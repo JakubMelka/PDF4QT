@@ -23,7 +23,9 @@
 #include "pdfappcontext.h"
 
 #include "pdfappbuiltintools.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappmcpcontroller.h"
+#endif
 #include "pdfappocrengine.h"
 #include "pdfappocrlanguagemanager.h"
 #include "pdfocrruntime.h"
@@ -33,7 +35,9 @@
 #include "pdfapppaths.h"
 #include "pdfapptoolresultwriter.h"
 #include "pdfapptranslator.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfqtspeechsynthesizer.h"
+#endif
 #include "pdfscannerservice.h"
 #include "pdfdatabasenotifier.h"
 #include "pdfdeferreddeletion.h"
@@ -176,10 +180,12 @@ void PDFAppContext::deliverPendingRequests()
     }
 }
 
+#ifndef PDF4QT_NO_MCP
 PDFAppMcpController* PDFAppContext::getMcpController() const
 {
     return m_mcpController;
 }
+#endif
 
 PDFOCRRuntime* PDFAppContext::getOcrRuntime() const
 {
@@ -216,6 +222,7 @@ QString PDFAppContext::getToolTemporaryFolder() const
     return m_toolTemporaryFolder ? m_toolTemporaryFolder->getFolder() : QString();
 }
 
+#ifndef PDF4QT_NO_SPEECH
 std::shared_ptr<PDFSpeechSynthesizerFactory> PDFAppContext::getSpeechSynthesizerFactory() const
 {
     // Created at the first use: the engines of Qt TextToSpeech are looked for only, when a tool needs them
@@ -230,6 +237,7 @@ void PDFAppContext::setSpeechSynthesizerFactory(std::shared_ptr<PDFSpeechSynthes
 {
     m_speechSynthesizerFactory = std::move(factory);
 }
+#endif
 
 PDFAppContext::~PDFAppContext()
 {
@@ -284,9 +292,11 @@ void PDFAppContext::open(PDFDatabaseOptions options)
     // The language before the windows exist (no LanguageChange to rebuild them)
     applyLanguage();
 
+#ifndef PDF4QT_NO_MCP
     // The MCP server (step 7): started here when mcp.startWithApp is on
     m_mcpController = new PDFAppMcpController(this, this);
     m_mcpController->initialize();
+#endif
 
     // The runtime of the recognition (stage O1): no thread, no file and no model is touched until
     // the tool asks for them
@@ -299,6 +309,7 @@ void PDFAppContext::open(PDFDatabaseOptions options)
 
 void PDFAppContext::close()
 {
+#ifndef PDF4QT_NO_MCP
     // The MCP server first (plan of step 7, 2.6): the server stops, the pending
     // confirmations are denied, the jobs end, the host is destroyed and the row
     // of the server is released - while the database is still open
@@ -309,6 +320,7 @@ void PDFAppContext::close()
         controller->shutdown();
         delete controller;
     }
+#endif
 
     // The recognition (Recognize Text, stage O1): every job is stopped and its workers are joined - the one
     // wait of the tool, here and nowhere in a page. After the MCP server (a run of an assistant uses the

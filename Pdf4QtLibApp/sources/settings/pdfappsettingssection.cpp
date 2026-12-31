@@ -33,7 +33,9 @@
 #include "pdfappsettingssection_general.h"
 #include "pdfappsettingssection_security.h"
 #include "pdfappsettingssection_shortcuts.h"
+#ifndef PDF4QT_NO_SPEECH
 #include "pdfappsettingssection_speech.h"
+#endif
 #include "pdfappsettingssection_storage.h"
 
 #include "pdfdocumenttoolsearch.h"
@@ -401,7 +403,9 @@ std::vector<PDFAppSettingsCustomRowInfo> PDFAppSettingsSectionRegistry::createCu
     constexpr const char* general = "pdf::PDFAppGeneralSettingsSection";
     constexpr const char* colorModes = "pdf::PDFAppColorModesSettingsSection";
     constexpr const char* security = "pdf::PDFAppSecuritySettingsSection";
+#ifndef PDF4QT_NO_SPEECH
     constexpr const char* speech = "pdf::PDFAppSpeechSettingsSection";
+#endif
     constexpr const char* storage = "pdf::PDFAppStorageSettingsSection";
 
     // The texts are the texts of the rows (the same source and context, translated once)
@@ -426,10 +430,12 @@ std::vector<PDFAppSettingsCustomRowInfo> PDFAppSettingsSectionRegistry::createCu
         { Definitions::sectionSecurity(), PDFAppSecuritySettingsSection::getCertificatesAnchor(), security,
           QT_TRANSLATE_NOOP("pdf::PDFAppSecuritySettingsSection", "Trusted certificates"), "",
           { QStringLiteral("remove"), QStringLiteral("certificates"), QStringLiteral("trusted"), QStringLiteral("signatures"), QStringLiteral("system store"), QStringLiteral("AATL") } },
+#ifndef PDF4QT_NO_SPEECH
         { Definitions::sectionSpeech(), PDFAppSpeechSettingsSection::getPreviewAnchor(), speech,
           QT_TRANSLATE_NOOP("pdf::PDFAppSpeechSettingsSection", "Preview"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSpeechSettingsSection", "Hear the current voice and settings"),
           { QStringLiteral("preview"), QStringLiteral("sample"), QStringLiteral("play"), QStringLiteral("test"), QStringLiteral("speech") } },
+#endif
         { Definitions::sectionStorage(), QStringLiteral("location"), storage,
           QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Location"), "",
           { QStringLiteral("database"), QStringLiteral("file"), QStringLiteral("folder"), QStringLiteral("path") } },
@@ -503,10 +509,12 @@ std::vector<PDFAppSettingsSectionInfo> PDFAppSettingsSectionRegistry::createSect
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Links, signatures, certificates"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "What documents may launch, and how signatures are verified."),
           { QStringLiteral("security"), QStringLiteral("signatures"), QStringLiteral("certificates") }, QStringLiteral("settings-security"), std::make_shared<PDFAppSecuritySettingsSectionFactory>() },
+#ifndef PDF4QT_NO_SPEECH
         { Definitions::sectionSpeech(), "volume-2", QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Speech"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Voice for reading aloud"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Voice used by Read Aloud."),
           { QStringLiteral("read aloud"), QStringLiteral("text to speech"), QStringLiteral("voice") }, QStringLiteral("read-aloud"), std::make_shared<PDFAppSpeechSettingsSectionFactory>() },
+#endif
         { Definitions::sectionShortcuts(), "keyboard", QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Shortcuts"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Keyboard shortcuts"),
           QT_TRANSLATE_NOOP("pdf::PDFAppSettingsSectionRegistry", "Keyboard shortcuts of all actions."),

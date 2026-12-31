@@ -57,8 +57,6 @@ set(PDF4QT_LIBAPP_STORAGE_SOURCES
     sources/storage/pdfdatabasestatement.h
     sources/storage/pdfdocumenttoolusage.cpp
     sources/storage/pdfdocumenttoolusage.h
-    sources/storage/pdfmcprepository.cpp
-    sources/storage/pdfmcprepository.h
     sources/storage/pdfmeasurescalerepository.cpp
     sources/storage/pdfmeasurescalerepository.h
     sources/storage/pdfocrrepository.cpp
@@ -161,7 +159,12 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/sources/tools/tools.cmake)
 
 # The MCP server and the AI page (step 7): the controller, the host, the tools,
 # the confirmations and the page add their files to PDF4QT_LIBAPP_MCP_SOURCES
-include(${CMAKE_CURRENT_SOURCE_DIR}/sources/mcp/mcp.cmake)
+if(PDF4QT_ENABLE_MCP)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/sources/mcp/mcp.cmake)
+    list(APPEND PDF4QT_LIBAPP_MCP_SOURCES
+        sources/storage/pdfmcprepository.cpp
+        sources/storage/pdfmcprepository.h)
+endif()
 
 add_library(Pdf4QtLibApp SHARED
     sources/pdfappglobal.h
@@ -182,18 +185,17 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibApp
                        PDF4QTLIBAPPSHARED_EXPORT
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibapp_export.h")
 
-target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtLibCore Pdf4QtLibWidgets Pdf4QtLibFluent)
+target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtLibCore Qt6::Network PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent)
 
-# The MCP server (step 7): public, the headers of the host and the controller use it
-target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtLibMcp)
-target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Svg)
-
-# The document tab (step 3): printing, speech and the workers of the search,
-# thumbnails and fonts
-target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::PrintSupport Qt6::TextToSpeech Qt6::Concurrent)
-
-# Create Audio Book (step 4 of phase 2, Q4.3): the speech synthesis (WAV only, owner 14. 11.)
-target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtSpeech)
+target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg
+                                          Qt6::PrintSupport Qt6::Concurrent)
+if(PDF4QT_ENABLE_MCP)
+    target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtLibMcp)
+    target_include_directories(Pdf4QtLibApp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sources/mcp)
+endif()
+if(PDF4QT_ENABLE_SPEECH)
+    target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::TextToSpeech Pdf4QtSpeech)
+endif()
 
 # Scan to PDF: the scanners (public: the headers of the tool use its values)
 target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtScanner)
@@ -237,8 +239,7 @@ target_include_directories(Pdf4QtLibApp PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/sources/pages
     ${CMAKE_CURRENT_SOURCE_DIR}/sources/document
     ${CMAKE_CURRENT_SOURCE_DIR}/sources/settings
-    ${CMAKE_CURRENT_SOURCE_DIR}/sources/tools
-    ${CMAKE_CURRENT_SOURCE_DIR}/sources/mcp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/sources/tools)
 target_include_directories(Pdf4QtLibApp PUBLIC ${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR})
 
 pdf4qt_target_precompile_headers(Pdf4QtLibApp MODULES CORE GUI WIDGETS)

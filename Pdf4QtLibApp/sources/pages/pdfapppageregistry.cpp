@@ -37,7 +37,9 @@
 #include "pdfapptoolspage.h"
 #include "pdfapptoolcollectionspage.h"
 #include "pdfapptoolpageregistry.h"
+#ifndef PDF4QT_NO_MCP
 #include "pdfappaipage.h"
+#endif
 
 namespace pdf
 {
@@ -86,8 +88,10 @@ void PDFAppPageRegistry::registerFactories(PDFAppRouteTable& table)
     table.setFactory(QStringLiteral("/document/{documentId}/tool/{toolId}"), std::make_shared<PDFAppToolRoutePageFactory>(PDFAppToolPageKind::Document));
     table.setFactory(QStringLiteral("/tool/{toolId}/{instanceId}"), std::make_shared<PDFAppToolRoutePageFactory>(PDFAppToolPageKind::OwnTab));
 
+#ifndef PDF4QT_NO_MCP
     // The AI page (step 7): the MCP server, its connection, permissions, assistants and activity
     table.setFactory(QStringLiteral("/ai"), std::make_shared<PDFAppAiPageFactory>());
+#endif
 }
 
 }   // namespace pdf

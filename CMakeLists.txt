@@ -44,6 +44,8 @@ endif()
 option(PDF4QT_BUILD_ONLY_CORE_LIBRARY "Build only core library" OFF)
 option(PDF4QT_BUILD_TESTS "Build UnitTests" ON)
 option(PDF4QT_BUILD_EXTRAS "Build PdfTool, the Fluent gallery, the JBIG2 viewer and generators" ON)
+option(PDF4QT_ENABLE_SPEECH "Build Read Aloud and Create Audio Book with Qt TextToSpeech and Multimedia" ON)
+option(PDF4QT_ENABLE_MCP "Build the MCP server and the AI page" ON)
 option(PDF4QT_ENABLE_PRINTER_PROPERTIES "Use private Qt headers for Windows printer properties" ON)
 option(PDF4QT_ENABLE_COVERAGE "Instrument the code for the source based code coverage of clang (llvm-cov)" OFF)
 option(PDF4QT_ENABLE_VALGRIND_ANNOTATIONS "Annotate the hand-offs between threads and QMutex for valgrind helgrind / drd (needs the headers of valgrind, Linux)" OFF)
@@ -83,7 +85,10 @@ find_package(Qt6 REQUIRED COMPONENTS Core LinguistTools)
 if(PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Svg Xml Network)
 else()
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg Xml PrintSupport TextToSpeech Concurrent Network)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg Xml PrintSupport Concurrent Network)
+    if(PDF4QT_ENABLE_SPEECH)
+        find_package(Qt6 REQUIRED COMPONENTS TextToSpeech)
+    endif()
 endif()
 
 if(PDF4QT_BUILD_TESTS)
@@ -606,9 +611,12 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_subdirectory(Pdf4QtFluentGallery EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(Pdf4QtLibWidgets)
-    add_subdirectory(Pdf4QtLibMcp)
-    # The speech synthesis of Create Audio Book (step 4 of phase 2, Q4.3; WAV only, owner 14. 11.)
-    add_subdirectory(Pdf4QtSpeech)
+    if(PDF4QT_ENABLE_MCP)
+        add_subdirectory(Pdf4QtLibMcp)
+    endif()
+    if(PDF4QT_ENABLE_SPEECH)
+        add_subdirectory(Pdf4QtSpeech)
+    endif()
     # The connection to the scanners of Scan to PDF
     add_subdirectory(Pdf4QtScanner)
     add_subdirectory(Pdf4QtLibApp)
@@ -726,10 +734,14 @@ elseif(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     endif()
 
     if(PDF4QT_INSTALL_QT_DEPENDENCIES)
+        set(_qt_runtime_modules "Qt6Core|Qt6Gui|Qt6PrintSupport|Qt6Svg|Qt6Widgets|Qt6Xml|Qt6Network")
+        if(PDF4QT_ENABLE_SPEECH)
+            string(APPEND _qt_runtime_modules "|Qt6TextToSpeech|Qt6Multimedia")
+        endif()
         install(DIRECTORY ${PDF4QT_QT_ROOT}/bin/
             RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/
             FILES_MATCHING
-            REGEX "(Qt6Core|Qt6Gui|Qt6PrintSupport|Qt6Svg|Qt6TextToSpeech|Qt6Widgets|Qt6Xml|Qt6Multimedia|Qt6Network)\\..*"
+            REGEX "(${_qt_runtime_modules})\\..*"
             PATTERN "Debug" EXCLUDE
             PATTERN "*.pdb" EXCLUDE
         )
@@ -782,17 +794,19 @@ elseif(PDF4QT_INSTALL_DEPENDENCIES AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             PATTERN "*.pdb" EXCLUDE
         )
 
-        # The engine mock of the tests of Qt says nothing, but the settings would offer it
-        install(DIRECTORY ${PDF4QT_QT_ROOT}/plugins/texttospeech/
-            RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/texttospeech/
-            FILES_MATCHING
-            PATTERN "*.dll"
-            PATTERN "*.so"
-            PATTERN "*.dylib"
-            PATTERN "*qtexttospeech_mock*" EXCLUDE
-            REGEX "d\\..*" EXCLUDE
-            PATTERN "*.pdb" EXCLUDE
-        )
+        if(PDF4QT_ENABLE_SPEECH)
+            # The engine mock of the tests of Qt says nothing, but the settings would offer it
+            install(DIRECTORY ${PDF4QT_QT_ROOT}/plugins/texttospeech/
+                RUNTIME DESTINATION ${PDF4QT_INSTALL_LIB_DIR}/texttospeech/
+                FILES_MATCHING
+                PATTERN "*.dll"
+                PATTERN "*.so"
+                PATTERN "*.dylib"
+                PATTERN "*qtexttospeech_mock*" EXCLUDE
+                REGEX "d\\..*" EXCLUDE
+                PATTERN "*.pdb" EXCLUDE
+            )
+        endif()
     endif()
 
     if(WIN32 AND MSVC AND PDF4QT_INSTALL_MSVC_REDISTRIBUTABLE)

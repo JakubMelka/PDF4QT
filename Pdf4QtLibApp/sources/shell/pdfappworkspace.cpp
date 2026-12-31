@@ -497,7 +497,9 @@ PDFAppSidebar::PDFAppSidebar(PDFAppContext* context, QWidget* parent) :
     m_navigation->addItem(tr("Open"), getIconName(PDFAppNavItem::Open));
     m_navigation->addItem(tr("Recent"), getIconName(PDFAppNavItem::Recent));
     m_navigation->addItem(tr("Tools"), getIconName(PDFAppNavItem::Tools));
+#ifndef PDF4QT_NO_MCP
     m_navigation->addItem(tr("AI"), getIconName(PDFAppNavItem::Ai));
+#endif
     m_navigation->addGroup();
     m_navigation->addItem(tr("What's New"), getIconName(PDFAppNavItem::WhatsNew));
     m_navigation->addItem(tr("About"), getIconName(PDFAppNavItem::About));
@@ -584,8 +586,10 @@ PDFAppRoute PDFAppSidebar::getRoute(PDFAppNavItem item)
             return PDFAppRoutes::recent();
         case PDFAppNavItem::Tools:
             return PDFAppRoutes::tools();
+#ifndef PDF4QT_NO_MCP
         case PDFAppNavItem::Ai:
             return PDFAppRoutes::ai();
+#endif
         case PDFAppNavItem::WhatsNew:
             return PDFAppRoutes::whatsNew();
         case PDFAppNavItem::About:
@@ -614,8 +618,10 @@ QString PDFAppSidebar::getIconName(PDFAppNavItem item)
             return QStringLiteral("clock");
         case PDFAppNavItem::Tools:
             return QStringLiteral("tools");
+#ifndef PDF4QT_NO_MCP
         case PDFAppNavItem::Ai:
             return QStringLiteral("ai");
+#endif
         case PDFAppNavItem::WhatsNew:
             return QStringLiteral("gift");
         case PDFAppNavItem::About:
@@ -1404,7 +1410,11 @@ void PDFAppStorageBanner::updateContent()
 
         case Kind::Portable:
             title = tr("Portable mode – settings and history are kept only until PDF4QT closes");
+#ifndef PDF4QT_NO_MCP
             text = tr("Nothing is written to this computer. Changes of the settings, the Recent history, saved workspaces and the access token of the AI server (a new one at each start) are forgotten when you close PDF4QT.");
+#else
+            text = tr("Nothing is written to this computer. Changes of the settings, the Recent history and saved workspaces are forgotten when you close PDF4QT.");
+#endif
             break;
 
         case Kind::Fallback:
