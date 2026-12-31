@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfcms.h"
+#include "pdfcms_p.h"
 #include "pdfdocument.h"
 #include "pdfexecutionpolicy.h"
 
@@ -264,6 +265,8 @@ public:
     virtual PDFColorConvertor getColorConvertor() const override;
     virtual QString getDeviceProfileName(ColorSpaceType type) const override;
 
+    bool hasDeviceCMYKProfile() const { return m_profiles[CMYK] != nullptr; }
+
 private:
     void init();
 
@@ -364,6 +367,17 @@ private:
     mutable std::map<QByteArray, cmsHTRANSFORM> m_transformColorSpaceCache;
 };
 
+bool cms::lacksDeviceCMYKProfile(const PDFCMS* cms)
+{
+    const auto* littleCMS = dynamic_cast<const PDFLittleCMS*>(cms);
+    return littleCMS && !littleCMS->hasDeviceCMYKProfile();
+}
+
+void cms::reportCMYKConversionFailure(PDFRenderErrorReporter* reporter)
+{
+    reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Conversion from CMYK to output device using CMS failed."));
+}
+
 bool PDFLittleCMS::fillRGBBufferFromDeviceGray(const std::vector<float>& colors,
                                                RenderingIntent intent,
                                                unsigned char* outputBuffer,
@@ -422,7 +436,7 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors,
 
     if (!transform)
     {
-        reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Conversion from CMYK to output device using CMS failed."));
+        cms::reportCMYKConversionFailure(reporter);
         // Without a profile the scalar transform fails for every pixel.
         // The generic formula matches Qt exactly for byte samples. Keep
         // Qt's intermediate rounding for higher precision and Decode arrays.
@@ -780,7 +794,7 @@ QColor PDFLittleCMS::getColorFromDeviceCMYK(const PDFColor& color, RenderingInte
 
     if (!transform)
     {
-        reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Conversion from CMYK to output device using CMS failed."));
+        cms::reportCMYKConversionFailure(reporter);
         return QColor();
     }
 

@@ -27,6 +27,7 @@
 #include "pdfutils.h"
 #include "pdfpattern.h"
 #include "pdfcms.h"
+#include "pdfcms_p.h"
 #include "pdfexecutionpolicy.h"
 
 #include <QCryptographicHash>
@@ -38,6 +39,7 @@
 #include <cstring>
 #include <execution>
 #include <memory>
+#include <mutex>
 
 #include "pdfdbgheap.h"
 
@@ -176,6 +178,21 @@ private:
     std::set<QString> m_reported;
     std::vector<std::pair<PDFRenderError, bool>> m_errors;
 };
+
+// The product of the remaining ink and black fractions, rounded to the
+// nearest byte. All 256 x 256 component pairs match Qt's CMYK fallback.
+static void convertUnprofiledCMYK(const unsigned char* row, unsigned int width, unsigned char* output)
+{
+    for (unsigned int i = 0; i < width; ++i, row += 4, output += 3)
+    {
+        const int blackRemaining = 255 - row[3];
+        for (unsigned int channel = 0; channel < 3; ++channel)
+        {
+            const int inkRemaining = 255 - row[channel];
+            output[channel] = static_cast<unsigned char>((inkRemaining * blackRemaining + 127) / 255);
+        }
+    }
+}
 
 // A photographic scan repeats many identical CMYK samples on neighboring
 // rows. Cache only exact 8-bit samples for this image, so neither the profile
@@ -509,12 +526,15 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const unsigned int imageHeight = imageData.getHeight();
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
+                const bool byteCMYK = getColorSpace() == ColorSpace::DeviceCMYK && componentCount == 4 &&
+                                      imageData.getBitsPerComponent() == 8 && decode.empty() &&
+                                      imageData.getStride() >= quint64(imageWidth) * 4;
+                const bool unprofiledCMYK = byteCMYK && cms::lacksDeviceCMYKProfile(cms);
+                std::once_flag fallbackWarning;
                 std::unique_ptr<PDFCMYKImageCache> cmykCache;
                 // Only large, byte-aligned DeviceCMYK images with a profile can
                 // amortize the 1 MiB table. Other images keep the row transform.
-                if (getColorSpace() == ColorSpace::DeviceCMYK && imageData.getBitsPerComponent() == 8 &&
-                    decode.empty() && imageData.getStride() >= quint64(imageWidth) * 4 &&
-                    quint64(imageWidth) * imageHeight >= 2 * PDFCMYKImageCache::CAPACITY &&
+                if (byteCMYK && !unprofiledCMYK && quint64(imageWidth) * imageHeight >= 2 * PDFCMYKImageCache::CAPACITY &&
                     cms && !cms->getDeviceProfileName(PDFCMS::ColorSpaceType::DeviceCMYK).isEmpty())
                 {
                     try
@@ -544,6 +564,14 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                     try
                     {
                         unsigned char* outputLine = pixels + i * stride;
+                        if (unprofiledCMYK)
+                        {
+                            const unsigned char* row = imageData.getRow(i);
+                            std::call_once(fallbackWarning, [&]() { cms::reportCMYKConversionFailure(&rowReporter); });
+                            convertUnprofiledCMYK(row, imageWidth, outputLine);
+                            return;
+                        }
+
                         if (cmykCache)
                         {
                             cmykCache->convert(imageData.getRow(i), imageWidth, outputLine, this, cms, intent, &rowReporter);

@@ -370,6 +370,12 @@ void ContentRenderingTest::cmykImageWithoutProfile()
         }
     }
 
+    // A Decode array can invert ink levels even for a byte-aligned row.
+    const pdf::PDFImageData inverted(4, 8, 1, 1, 4, pdf::PDFImageData::MaskingType::None,
+                                     QByteArray(4, char(0)), {}, { 1, 0, 0, 1, 0, 1, 0, 1 }, {});
+    const QImage decoded = colorSpace->getImage(inverted, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(decoded.pixel(0, 0), qRgb(0, 255, 255));
+
     // On 16-bit samples Qt's intermediate rounding can affect the final byte.
     const pdf::PDFImageData precise(4, 16, 1, 1, 8, pdf::PDFImageData::MaskingType::None,
                                     QByteArray::fromHex("06e0 06e0 06e0 63b5"), {}, {}, {});
@@ -384,7 +390,7 @@ void ContentRenderingTest::cmykProfileCache()
     class Profile final : public pdf::PDFCMSGeneric
     {
     public:
-        QString getDeviceProfileName(ColorSpaceType) const override { return QStringLiteral("CMYK"); }
+        QString getDeviceProfileName(ColorSpaceType) const override { return name; }
 
         bool fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors, pdf::RenderingIntent intent,
                                          unsigned char* output, pdf::PDFRenderErrorReporter* reporter) const override
@@ -404,6 +410,7 @@ void ContentRenderingTest::cmykProfileCache()
             return true;
         }
 
+        QString name = QStringLiteral("CMYK");
         mutable std::atomic<size_t> converted = 0;
     };
 
@@ -434,6 +441,14 @@ void ContentRenderingTest::cmykProfileCache()
         QVERIFY(profile.converted < WIDTH * HEIGHT);
         expected.invertPixels();
     }
+
+    // A custom CMS may have no profile name and still implement a transform.
+    profile.name.clear();
+    profile.converted = 0;
+    expected.invertPixels();
+    const QImage unnamed = space->getImage(data, pdf::PDFImageData(), &profile, pdf::RenderingIntent::Saturation, &reporter, nullptr);
+    QCOMPARE(unnamed, expected);
+    QCOMPARE(profile.converted.load(), size_t(WIDTH * HEIGHT));
 }
 
 void ContentRenderingTest::placedImage_data()
