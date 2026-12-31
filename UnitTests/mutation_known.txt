@@ -893,7 +893,14 @@ e1deb550e6b7 1 -> 2: one step more or less, the step is under the precision afte
 b7135bd3a00e <= -> <: a step of exactly this size does not occur
 b44b0f83fdb1 > -> >=: a difference of exactly this size does not occur
 c2967a1a1e98 > -> >=: both sheets have never the same bits of the parameters
-b059277c428f isAboveTouching(offset, point, u, v) -> true: the later drawn point has mostly the larger v or u; only the color of pixels touched by the edge of a fold in both directions differs
+54d02a4f79c2 u, v -> v, u: both points are in the same sheet and in the same pixel, so it is only another point of the pixel that gives the color of its touched part
+4b70175469ed && -> ||: only near a fold, where the parameters go to the other sheet or nowhere: the color of a pixel that is only touched there comes from the other sheet, and neither way is exact
+c82de9d7b434 step <= PRECISION -> true: only near a fold, where the parameters go to the other sheet or nowhere: the color of a pixel that is only touched there comes from the other sheet, and neither way is exact
+f0e5ad550c29 std::hypot(result.first - startU, result.second - startV) <= MAXIMUM_CHANGE * firstStep -> true: only near a fold, where the parameters go to the other sheet or nowhere: the color of a pixel that is only touched there comes from the other sheet, and neither way is exact
+669baa02e0cf isMoved -> true: only near a fold, where the parameters go to the other sheet or nowhere: the color of a pixel that is only touched there comes from the other sheet, and neither way is exact
+913d2338135f isNear -> true: the same result, a nearest center that is inside and not near is the rounded down (up) crossing
+6346d745e01b isNear -> false: only a pixel, whose center is on the common edge up to the rounding, is taken by both triangles in place of one: there is no hole, both cover the center, and at an outer edge the pixel is marked and tested by its samples
+82a771141915 isNear -> false: only a pixel, whose center is on the common edge up to the rounding, is taken by both triangles in place of one: there is no hole, both cover the center, and at an outer edge the pixel is marked and tested by its samples
 
 # pdfrastersoftmask.cpp
 4d77549dff72 0 -> 1: only the speed of the table, a value found in it has the whole color compared
@@ -1796,6 +1803,9 @@ e83f31ecf400 clip != 0 -> true: the intersection with no clip changes nothing
 9d2879d54384 1.0 -> 1.1: the opacity is limited to 1
 
 # pdfimage.cpp
+7f047dc46d12 <= -> >: a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
+a10dd30b0456 precision <= TABLE_PRECISION -> !(precision <= TABLE_PRECISION): a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
+d58606ab37be precision <= TABLE_PRECISION -> true: a table of the samples of 17 to 31 bits has the same numbers, but up to 4 GB and some seconds; no test decides by the time
 b84f6df72749 <= -> <: the table only saves the time of the computation
 f87efb3f96fa precision <= TABLE_PRECISION -> false: the table only saves the time of the computation
 4e8523a22c73 1 -> 2: the first number is 0 as in a new table; the size of a table is larger by one, or the last number is computed

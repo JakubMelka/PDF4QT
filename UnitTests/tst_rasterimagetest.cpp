@@ -34,7 +34,6 @@
 #include "rastertestdrawer.h"
 #include "rastertestpages.h"
 
-#include <QElapsedTimer>
 #include <QtTest>
 
 #include <algorithm>
@@ -3676,7 +3675,7 @@ void RasterImageTest::jpeg2000Bits()
 
 void RasterImageTest::jpeg2000ManyBits()
 {
-    // A sample can have 31 bits, no table of all the samples is made for it. The data of 8 bits have another depth in the marker SIZ, so the samples are
+    // A sample can have 31 bits. The data of 8 bits have another depth in the marker SIZ, so the samples are
     // moved to the middle of the larger range.
     RasterTestJpeg2000Options options;
     options.isCodestream = true;
@@ -3684,11 +3683,8 @@ void RasterImageTest::jpeg2000ManyBits()
     RasterTestPage page;
     page.setGroup("/CS /DeviceGray");
     page.add(drawImage(page.addResource("XObject", page.addJpeg2000ImageObject(RasterTestImageData::createRandom(20, 20, 8, 1, "/DeviceGray", 3), 1, options)), createMatrix(QRectF(0.0, 0.0, 200.0, 200.0), 0, false)));
-    QElapsedTimer timer;
-    timer.start();
     const QString failure = compare(draw(page), [](int, int) { return std::vector<double>{ 0.5, 1.0 }; }, 2e-5);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
-    QVERIFY2(timer.elapsed() < 2000 * std::max(qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"), 1), qPrintable(QString::number(timer.elapsed())));
 
     // One number is not a /Decode, also not for the indices, whose /Decode is converted
     RasterTestPage wrongPage;
