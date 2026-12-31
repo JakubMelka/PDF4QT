@@ -1657,6 +1657,13 @@ class Candidate:
         self.functions = functions      # {(program, function): how often was the value different}
         self.reason = ''                # Why is it a survivor without a run?
         self.seconds = 0.0
+        self.reached = set()            # {(program, function)}
+
+    def get_survivor(self):
+        """The result of a survivor with the functions of the tests that reach it: '*' = its value was another one there"""
+        different = {(program, get_function(part)) for program, part in self.functions}
+        names = {(program, get_function(part)) for program, part in self.reached} | different
+        return {'result': 'survived', **({'reason': self.reason} if self.reason else {}), 'reached': sorted('{}.{}{}'.format(*name, '*' if name in different else '') for name in names)}
 
 
 class Worker:
@@ -2003,7 +2010,7 @@ class Worker:
         self.spend([candidate])
         if result == 'undecided':
             return False
-        record = {'result': 'survived' if result == 'passed' else result}
+        record = candidate.get_survivor() if result == 'passed' else {'result': result}
         if name:
             record['test'] = name + '.' + get_function(function)
             self.run.history.add(candidate.mutation, name, function)
@@ -2264,6 +2271,7 @@ class Run:
         others = []
         for number, mutation in enumerate(everything):
             candidate = Candidate(mutation, {item: 0 for item in self.times} if levels[number] >= 3 else different[number])
+            candidate.reached = reached.get(number, set())
             if not candidate.functions:
                 candidate.reason = 'no difference' if number in reached else 'not reached'
             if number >= len(ordered) or number in left_out:
@@ -2289,22 +2297,22 @@ class Run:
         self.execute_others(source, others)
 
     def save_survivor(self, candidate):
-        self.save(candidate.mutation, {'result': 'survived', 'reason': candidate.reason}, candidate.seconds)
+        self.save(candidate.mutation, candidate.get_survivor(), candidate.seconds)
 
     def check_time(self):
         if time.monotonic() > self.arguments.end:
             self.arguments.stop.set()
 
     def record(self, recorder, count):
-        """Runs each function of the tests alone. Returns the numbers reached and {number: {(program, function): how often was the value different}}."""
-        reached = set()
+        """Runs each function of the tests alone. Returns {number: {(program, function)}} and {number: {(program, function): how often was the value different}}."""
+        reached = collections.defaultdict(set)
         different = collections.defaultdict(dict)
         runners = queue.Queue()
         for index in range(self.arguments.jobs):
             runners.put(recorder.get_runner(index))
 
         def run_part(item):
-            """Returns {number: (reached, different)}, None = nothing is known"""
+            """Returns {number: how often was the value different}, None = nothing is known"""
             runner = runners.get()
             try:
                 path = os.path.join(runner.directory, 'record')
@@ -2345,7 +2353,7 @@ class Run:
         for item, values in recorded.items():
             # Nothing is known about a function: it is run for all of them
             for number, differences in (dict.fromkeys(range(count), 1) if values is None else values).items():
-                reached.add(number)
+                reached[number].add(item)
                 if differences:
                     different[number][item] = differences
         return reached, different
