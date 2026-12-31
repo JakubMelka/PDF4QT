@@ -554,7 +554,9 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Prefetch pages"))
                       .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Prepare neighboring pages in advance"))
                       .setKeywords({ QStringLiteral("performance"), QStringLiteral("cache") }));
-    add(registry, PDFSettingDefinition::createInteger(PDFSettingKeys::cacheCompiledPages(), 524288, 65536, 16777216)
+    // Leave room for the source document, active decoders and thumbnail
+    // buffers alongside the retained pages. Explicit user limits still win.
+    add(registry, PDFSettingDefinition::createInteger(PDFSettingKeys::cacheCompiledPages(), 262144, 65536, 16777216)
                       .setSection(sectionAdvanced(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Cache")))
                       .setAnchor(QStringLiteral("compiled-page-cache-size"))
                       .setUnit(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "kB"))
