@@ -1,3 +1,4 @@
+// pdfapptoolimagecomparison.cpp | Pdf4QtLibApp/sources/tools/pdfapptoolimagecomparison.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -32,6 +33,7 @@
 
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
+#include "pdfimagescaling.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
 #include "pdfthemefonts.h"
@@ -207,18 +209,7 @@ QPixmap PDFAppToolImageComparisonView::getScaledPixmap(const QSizeF& drawnSize) 
     const QSize deviceSize(qMax(1, qRound(drawnSize.width() * ratio)), qMax(1, qRound(drawnSize.height() * ratio)));
     if (m_scaledPixmapSize != deviceSize || m_scaledPixmap.isNull())
     {
-        QImage scaled;
-        if (deviceSize == m_image.size())
-        {
-            scaled = m_image;
-        }
-        else
-        {
-            // An enlarged image shows its pixels (the artifacts of the compression), a smaller one is smoothed
-            const bool isEnlarged = deviceSize.width() > m_image.width();
-            scaled = m_image.scaled(deviceSize, Qt::IgnoreAspectRatio, isEnlarged ? Qt::FastTransformation : Qt::SmoothTransformation);
-        }
-        m_scaledPixmap = QPixmap::fromImage(scaled);
+        m_scaledPixmap = QPixmap::fromImage(PDFImageScaling::resize(m_image, deviceSize));
         m_scaledPixmap.setDevicePixelRatio(ratio);
         m_scaledPixmapSize = deviceSize;
     }

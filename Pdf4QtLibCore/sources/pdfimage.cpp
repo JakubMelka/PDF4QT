@@ -1,3 +1,4 @@
+// pdfimage.cpp | Pdf4QtLibCore/sources/pdfimage.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,6 +32,7 @@
 #include "pdfjbig2encoder.h"
 #include "pdfstreamfilters.h"
 #include "pdfimageconversion.h"
+#include "pdfimagescaling.h"
 
 #include <openjpeg.h>
 #include <jpeglib.h>
@@ -67,22 +69,6 @@ struct PreparedImageData
 static int clampThreshold(int threshold)
 {
     return std::clamp(threshold, 0, 255);
-}
-
-static Qt::TransformationMode getTransformationMode(PDFImage::ResampleFilter filter)
-{
-    switch (filter)
-    {
-        case PDFImage::ResampleFilter::Nearest:
-            return Qt::FastTransformation;
-
-        case PDFImage::ResampleFilter::Bilinear:
-        case PDFImage::ResampleFilter::Bicubic:
-        case PDFImage::ResampleFilter::Lanczos:
-            return Qt::SmoothTransformation;
-    }
-
-    return Qt::SmoothTransformation;
 }
 
 static QImage normalizeImageToArgb32(const QImage& source,
@@ -147,12 +133,7 @@ static PreparedImageData prepareImageData(const QImage& source,
         throw PDFException(PDFTranslationContext::tr("Cannot encode empty image."));
     }
 
-    QImage working = source;
-    if (options.targetSize.isValid() && !options.targetSize.isEmpty() && options.targetSize != working.size())
-    {
-        working = source.scaled(options.targetSize, Qt::IgnoreAspectRatio, getTransformationMode(options.resampleFilter));
-    }
-
+    const QImage working = PDFImage::resizeForEncoding(source, options.targetSize, options.resampleFilter);
     if (working.width() <= 0 || working.height() <= 0)
     {
         throw PDFException(PDFTranslationContext::tr("Invalid target size for image encoding."));
@@ -164,7 +145,7 @@ static PreparedImageData prepareImageData(const QImage& source,
         // Preserve the most specific source representation we can infer from
         // QImage itself. Monochrome inputs should remain 1-bit instead of being
         // widened to 8-bit grayscale during a round-trip encode.
-        if (working.format() == QImage::Format_Mono || working.format() == QImage::Format_MonoLSB)
+        if (source.format() == QImage::Format_Mono || source.format() == QImage::Format_MonoLSB)
         {
             resolvedMode = PDFImage::ImageColorMode::Monochrome;
         }
@@ -1878,6 +1859,34 @@ bool PDFImage::isDeviceRGBShownExactly(const PDFCMS* cms)
         }
     }
     return true;
+}
+
+QImage PDFImage::resizeForEncoding(const QImage& image, QSize targetSize, ResampleFilter filter)
+{
+    if (targetSize.isEmpty() || targetSize == image.size())
+    {
+        return image;
+    }
+
+    using Filter = PDFImageScaling::Filter;
+    Filter selected = Filter::Auto;
+    switch (filter)
+    {
+        case ResampleFilter::Bicubic:
+            selected = Filter::CatmullRom;
+            break;
+        case ResampleFilter::Lanczos:
+            selected = Filter::Lanczos3;
+            break;
+        case ResampleFilter::Area:
+            selected = Filter::Area;
+            break;
+        case ResampleFilter::Nearest:
+        case ResampleFilter::Bilinear:
+        case ResampleFilter::Auto:
+            break;
+    }
+    return PDFImageScaling::resize(image, targetSize, selected);
 }
 
 PDFStream PDFImage::createStreamFromImage(const QImage& image,

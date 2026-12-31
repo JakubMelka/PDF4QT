@@ -1,3 +1,4 @@
+// tst_imageoptimizertest.cpp | UnitTests/tst_imageoptimizertest.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -90,6 +91,7 @@ private slots:
     void test_dct_header_size_differs_from_dictionary();
     void test_dct_error_after_decoding();
     void test_raw_soft_mask_valid();
+    void test_raw_soft_mask_resized();
     void test_raw_soft_mask_of_one_byte();
     void test_raw_soft_mask_one_row_short();
     void test_raw_soft_mask_with_decode_short();
@@ -2248,6 +2250,22 @@ void ImageOptimizerTest::test_raw_soft_mask_valid()
     QCOMPARE(picture.pixelColor(0, 1), QColor(0, 0, 255, 170));
     QCOMPARE(picture.pixelColor(1, 1), QColor(255, 255, 255, 255));
     QVERIFY2(reporter.messages.isEmpty(), qPrintable(reporter.messages.join('\n')));
+}
+
+void ImageOptimizerTest::test_raw_soft_mask_resized()
+{
+    // The middle pixel of the white image lies halfway between the two mask samples.
+    RawImageTestHelper::Image image{ 3, 1, "DeviceRGB", 8, false, { }, QByteArray(9, '\xFF') };
+    RawImageTestHelper::Image mask{ 2, 1, "DeviceGray", 8, false, { }, QByteArray::fromHex("00FF") };
+    ErrorCollector reporter;
+    const pdf::PDFImage decoded = RawImageTestHelper::decode(image, mask, false, &reporter);
+    pdf::PDFCMSGeneric cms;
+    const QImage picture = decoded.getImage(&cms, &reporter, nullptr);
+    QVERIFY2(reporter.messages.isEmpty(), qPrintable(reporter.messages.join('\n')));
+    QCOMPARE(picture.size(), QSize(3, 1));
+    const QColor middle = picture.pixelColor(1, 0);
+    QVERIFY(qAbs(middle.alpha() - 128) <= 3);
+    QCOMPARE(middle.rgb(), qRgb(255, 255, 255));
 }
 
 void ImageOptimizerTest::test_raw_soft_mask_of_one_byte()

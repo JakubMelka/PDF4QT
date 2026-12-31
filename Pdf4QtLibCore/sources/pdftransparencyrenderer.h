@@ -1,3 +1,4 @@
+// pdftransparencyrenderer.h | Pdf4QtLibCore/sources/pdftransparencyrenderer.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -244,10 +245,8 @@ public:
     /// \param channelTo Target channel
     void copyChannel(const PDFFloatBitmap& sourceBitmap, uint8_t channelFrom, uint8_t channelTo);
 
-    /// Resize the bitmap using given transformation mode. Fast transformation mode
-    /// uses nearest neighbor mapping, smooth transformation mode uses weighted
-    /// averaging algorithm.
-    /// \param mode Transformation mode
+    /// Resize floating-point channels using area reduction and linear enlargement.
+    /// \param mode Retained for compatibility. Both modes filter the samples.
     PDFFloatBitmap resize(size_t width, size_t height, Qt::TransformationMode mode) const;
 
     enum class OverprintMode
@@ -591,9 +590,7 @@ struct PDFTransparencyRendererSettings
         /// which are not active)
         ActiveColorMask             = 0x0008,
 
-        /// Use smooth image transform, if it is possible. For
-        /// images, which doesn't have Interpolate set to true,
-        /// fast image transformation is used.
+        /// Retained for compatibility. Images and masks are always filtered.
         SmoothImageTransformation   = 0x0010,
 
         /// Display images (if this flag is false, images aren't processed)

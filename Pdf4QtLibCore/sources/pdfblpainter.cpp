@@ -1,3 +1,4 @@
+// pdfblpainter.cpp | Pdf4QtLibCore/sources/pdfblpainter.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -739,6 +740,9 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
         blcompat::clear_all(*m_blContext) == BL_SUCCESS)
     {
         blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_RENDERING_QUALITY, BL_RENDERING_QUALITY_MAX_VALUE);
+        // Blend2D samples image patterns independently of Qt's SmoothPixmapTransform.
+        // Keep fractional placement and any remaining transform filtered.
+        blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_PATTERN_QUALITY, BL_PATTERN_QUALITY_BILINEAR);
 
         // Jakub Melka: the device pixel ratio is deliberately not applied here. The paint
         // device reports it to the painter (see PDFBLPaintDevice::metric), so the painter

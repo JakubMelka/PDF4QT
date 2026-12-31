@@ -1,3 +1,4 @@
+// pdfocrpagepreparer.cpp | Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -37,6 +38,7 @@
 #include "pdfdocumentwriter.h"
 #include "pdfnumbertreeloader.h"
 #include "pdfimageconversion.h"
+#include "pdfimagescaling.h"
 #include "pdfutils.h"
 
 #include <QPainter>
@@ -1671,7 +1673,8 @@ double PDFOCRPagePreparer::estimateSkewAngle(const QImage& image, double* confid
     constexpr int TargetWidth = 800;
     if (grayscale.width() > TargetWidth)
     {
-        grayscale = grayscale.scaledToWidth(TargetWidth, Qt::SmoothTransformation);
+        const int targetHeight = qMax(1, qRound(double(grayscale.height()) * TargetWidth / grayscale.width()));
+        grayscale = PDFImageScaling::resize(grayscale, QSize(TargetWidth, targetHeight));
     }
 
     const int width = grayscale.width();

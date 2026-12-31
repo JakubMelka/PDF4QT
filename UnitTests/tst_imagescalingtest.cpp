@@ -1,3 +1,4 @@
+// tst_imagescalingtest.cpp | UnitTests/tst_imagescalingtest.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -25,7 +26,12 @@
 #include "pdfpainter.h"
 #include "pdfblpainter.h"
 
+#ifdef PDF4QT_IMAGE_PROCESSING
+#include "qimage_resize.h"
+#endif
+
 #include <QtTest>
+#include <QColorSpace>
 #include <QImage>
 #include <QPainter>
 #include <QTransform>
@@ -182,7 +188,9 @@ private slots:
     void testHighInkFraction();
     void testEndpoints();
     void testOutputFormat();
-    void testGenericPathUnchanged();
+    void testFilteredResize();
+    void testResizeFormats();
+    void testRasterZoom();
     void testRejectedArguments();
     void testUnallocatableResult();
     void testDegenerate();
@@ -718,24 +726,129 @@ void ImageScalingTest::testOutputFormat()
     }
 }
 
-void ImageScalingTest::testGenericPathUnchanged()
+void ImageScalingTest::testFilteredResize()
 {
-    QImage image(400, 400, QImage::Format_RGB888);
+    using Scaling = pdf::PDFImageScaling;
+    QImage image(37, 29, QImage::Format_ARGB32);
     for (int y = 0; y < image.height(); ++y)
     {
         for (int x = 0; x < image.width(); ++x)
         {
-            image.setPixelColor(x, y, QColor(x % 256, y % 256, (x + y) % 256));
+            image.setPixel(x, y, qRgba(7 * x, 9 * y, (11 * x + 17 * y) % 256, (23 * x + 13 * y) % 256));
         }
     }
 
-    const QSize targetSize(97, 123);
-    const QImage scaledImage = pdf::PDFImageScaling::scaleDown(image, targetSize, ImageType::Generic);
+    for (const auto format : { QImage::Format_RGB888, QImage::Format_RGB32, QImage::Format_Grayscale8,
+                               QImage::Format_ARGB32, QImage::Format_ARGB32_Premultiplied,
+                               QImage::Format_RGBA8888, QImage::Format_RGBA8888_Premultiplied })
+    {
+        const QImage source = image.convertToFormat(format);
+        for (const QSize size : { QSize(97, 123), QSize(13, 9), QSize(51, 5), QSize(1, 1), QSize(37, 57) })
+        {
+            const QImage result = Scaling::resize(source, size);
+            QCOMPARE(result.size(), size);
+            QCOMPARE(Scaling::scaleDown(source, size, ImageType::Generic), result);
+#ifdef PDF4QT_IMAGE_PROCESSING
+            if (ImageProcessing::detectedSimdLevel())
+            {
+                QImage expected(size, ImageProcessing::premultipliedFormat(format));
+                QVERIFY(ImageProcessing::resize(expected, source, {}, {}, ImageProcessing::ResizeKernel::Auto));
+                QCOMPARE(result, expected);
+                continue;
+            }
+#endif
+            const auto fallback = format == QImage::Format_Grayscale8 ? QImage::Format_Grayscale16 : format;
+            const QImage smooth = source.convertToFormat(fallback).scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            QCOMPARE(result, format == QImage::Format_Grayscale8 ? smooth.convertToFormat(format) : smooth);
+        }
+    }
+    QVERIFY(Scaling::scaleDownBitonal(image, QSize(5, 3), ImageType::Generic).isNull());
+}
 
-    QCOMPARE(scaledImage, image.scaled(targetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+void ImageScalingTest::testResizeFormats()
+{
+    using Scaling = pdf::PDFImageScaling;
+    QImage alpha(2, 1, QImage::Format_Alpha8);
+    alpha.scanLine(0)[0] = 0;
+    alpha.scanLine(0)[1] = 255;
+    alpha.setDevicePixelRatio(2.0);
+    alpha.setDotsPerMeterX(5000);
+    const QImage enlarged = Scaling::resize(alpha, QSize(9, 1));
+    QCOMPARE(enlarged.format(), QImage::Format_Alpha8);
+    QCOMPARE(enlarged.devicePixelRatio(), 2.0);
+    QCOMPARE(enlarged.dotsPerMeterX(), 5000);
+    QVERIFY(std::abs(int(enlarged.constScanLine(0)[4]) - 128) <= 1);
+    const QImage reduced = Scaling::resize(alpha, QSize(1, 1));
+    QCOMPARE(reduced.format(), QImage::Format_Alpha8);
+    QVERIFY(std::abs(int(reduced.constScanLine(0)[0]) - 128) <= 1);
 
-    // A generic image must not be routed through the ink downscaler
-    QVERIFY(pdf::PDFImageScaling::scaleDownBitonal(image, targetSize, ImageType::Generic).isNull());
+    QImage palette(2, 1, QImage::Format_Indexed8);
+    palette.setColorTable({ qRgb(255, 0, 0), qRgb(0, 0, 255) });
+    palette.setColorSpace(QColorSpace::SRgb);
+    palette.setPixel(0, 0, 0);
+    palette.setPixel(1, 0, 1);
+    const QImage color = Scaling::resize(palette, QSize(1, 1));
+    QCOMPARE(color.colorSpace(), palette.colorSpace());
+    QVERIFY(std::abs(qRed(color.pixel(0, 0)) - 128) <= 1);
+    QVERIFY(std::abs(qBlue(color.pixel(0, 0)) - 128) <= 1);
+    QCOMPARE(qAlpha(color.pixel(0, 0)), 255);
+    const QImage wide = palette.convertToFormat(QImage::Format_RGBA64);
+    QCOMPARE(Scaling::resize(wide, QSize(13, 1)), wide.scaled(13, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    QCOMPARE(Scaling::resize(palette, palette.size()).cacheKey(), palette.cacheKey());
+    QVERIFY(Scaling::resize(palette, QSize(0, 1)).isNull());
+    QVERIFY(Scaling::resize({}, QSize(1, 1)).isNull());
+}
+
+void ImageScalingTest::testRasterZoom()
+{
+    using Scaling = pdf::PDFImageScaling;
+    QImage source(81, 65, QImage::Format_RGB32);
+    for (int y = 0; y < source.height(); ++y)
+    {
+        for (int x = 0; x < source.width(); ++x)
+        {
+            source.setPixel(x, y, x % 2 ? BLACK : WHITE);
+        }
+    }
+    pdf::PDFPrecompiledPage page;
+    page.addSetWorldMatrix(QTransform());
+    page.addImage(source);
+    page.finalize(0, {});
+    pdf::PDFScaledImageCache cache;
+    pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+    size_t entries = 0;
+    for (const QSize size : { QSize(163, 131), QSize(33, 21), QSize(91, 17) })
+    {
+        const QTransform transform = QTransform::fromScale(size.width(), size.height());
+        // PDF's y axis is inverted. Apply the same unit reflection so the check
+        // includes the raster engine's rounding of filtered pixel values.
+        QImage expected(size, QImage::Format_RGB32);
+        expected.fill(Qt::red);
+        QPainter reference(&expected);
+        reference.setRenderHint(QPainter::SmoothPixmapTransform);
+        reference.translate(0, size.height());
+        reference.scale(1, -1);
+        reference.drawImage(0, 0, Scaling::resize(source, size));
+        reference.end();
+        QImage target(size, QImage::Format_RGB32);
+        QCOMPARE(Scaling::getRasterSize(source.size(), transform, &target), size);
+        ++entries;
+        for (auto features : { pdf::PDFRenderer::None, pdf::PDFRenderer::SmoothImages })
+        {
+            target.fill(Qt::red);
+            QPainter painter(&target);
+            page.draw(&painter, QRectF(), transform, features, 1.0, &cache);
+            painter.end();
+            QCOMPARE(cache.getImageCount(), entries);
+            QCOMPARE(target, expected);
+        }
+    }
+
+    QPicture recording;
+    QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(180, 150), &recording).isEmpty());
+    QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(1e100, 2), &source).isEmpty());
+    QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(20000, 20000), &source).isEmpty());
+    QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(81, 65), &source).isEmpty());
 }
 
 void ImageScalingTest::testRejectedArguments()
@@ -806,8 +919,7 @@ void ImageScalingTest::testUnallocatableResult()
     // The ink downscaler reports the failure instead of returning an unusable image
     QVERIFY(pdf::PDFImageScaling::scaleDownBitonal(image, QSize(width, 1), ImageType::Monochrome).isNull());
 
-    // The caller then falls back to the box filter of Qt, which keeps the format of the
-    // source and therefore still gives a usable image
+    // With no size change the original packed source remains usable.
     const QImage scaledImage = pdf::PDFImageScaling::scaleDown(image, QSize(width, 1), ImageType::Monochrome);
     QVERIFY(!scaledImage.isNull());
     QCOMPARE(scaledImage.size(), QSize(width, 1));
@@ -843,10 +955,10 @@ void ImageScalingTest::testDownscalingEnabled()
     {
         const DeviceTypePaintDevice paintDevice(deviceType);
 
-        // Bitonal images are downscaled for a raster device always, other ones only on request
+        // The device determines whether to resample, regardless of the legacy feature flag.
         QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Monochrome, false));
         QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::StencilMask, false));
-        QVERIFY(!pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, false));
+        QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, false));
         QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, true));
         QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Monochrome, true));
     }
@@ -860,9 +972,8 @@ void ImageScalingTest::testDownscalingEnabled()
         QVERIFY(!pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::StencilMask, false));
         QVERIFY(!pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, false));
 
-        // The feature SmoothImages keeps its former meaning for all of the devices
-        QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, true));
-        QVERIFY(pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Monochrome, true));
+        QVERIFY(!pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Generic, true));
+        QVERIFY(!pdf::PDFImageScaling::isDownscalingEnabled(&paintDevice, ImageType::Monochrome, true));
     }
 
     // The real paint devices report the types, which the decision relies on
@@ -1027,23 +1138,20 @@ void ImageScalingTest::testPrecompiledPageDrawing()
         QCOMPARE(cache.getImageCount(), size_t(1));
     }
 
-    // A bitonal image is downscaled even without the feature SmoothImages - the paint engine
-    // would lose its thin strokes otherwise. The image is not compared with the one drawn
-    // above, because the painter samples it without the smooth pixmap transformation then.
+    // Disabling the legacy feature must not disable interpolation.
     cache.clear();
 
     {
         pdf::PDFScaledImageCache::DrawingPassGuard guard(&cache);
 
-        verifyStrokes(drawPage(&cache, pdf::PDFRenderer::None));
+        QCOMPARE(drawPage(&cache, pdf::PDFRenderer::None), drawnImage);
         QCOMPARE(cache.getImageCount(), size_t(1));
     }
 }
 
 void ImageScalingTest::testPrecompiledPageTargets()
 {
-    // Without the feature SmoothImages only the bitonal images drawn onto a raster target are
-    // downscaled. The count of the cached images tells, whether an image has been downscaled.
+    // Both color and bitonal images use filtered raster samples even without SmoothImages.
     const int width = 600;
     const int height = 60;
     const QSize targetSize(width / 3, height / 3);
@@ -1075,7 +1183,7 @@ void ImageScalingTest::testPrecompiledPageTargets()
     rasterTarget.fill(Qt::white);
 
     QCOMPARE(getDownscaledImageCount(bitonalImage, &rasterTarget), size_t(1));
-    QCOMPARE(getDownscaledImageCount(genericImage, &rasterTarget), size_t(0));
+    QCOMPARE(getDownscaledImageCount(genericImage, &rasterTarget), size_t(1));
 
     // The redaction replays the page into a pdf writer of 72 dpi, which stores the image into
     // the redacted document - there the image must be kept at its full resolution

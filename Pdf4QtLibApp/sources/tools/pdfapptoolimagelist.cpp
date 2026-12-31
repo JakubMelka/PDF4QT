@@ -1,3 +1,4 @@
+// pdfapptoolimagelist.cpp | Pdf4QtLibApp/sources/tools/pdfapptoolimagelist.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,6 +32,7 @@
 #include "pdfdocumenttool_extractimages.h"
 #include "pdfexecutionpolicy.h"
 #include "pdffluentwidgets.h"
+#include "pdfimagescaling.h"
 #include "pdfoperationcontrol.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
@@ -153,14 +155,17 @@ public:
         }
         if (maximumSide > 0 && qMax(picture.width(), picture.height()) > maximumSide)
         {
-            return picture.scaled(QSize(maximumSide, maximumSide), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            const QSize targetSize = picture.size().scaled(maximumSide, maximumSide, Qt::KeepAspectRatio);
+            return PDFImageScaling::resize(picture, targetSize.expandedTo(QSize(1, 1)));
         }
         const qint64 pixels = qint64(picture.width()) * qint64(picture.height());
         if (maximumSide <= 0 && pixels > PDFAppToolImageDecoder::MAXIMUM_PIXELS)
         {
             // A huge image is shown scaled down (the preview has no use for more pixels)
             const double scale = std::sqrt(double(PDFAppToolImageDecoder::MAXIMUM_PIXELS) / double(pixels));
-            return picture.scaled(QSize(qMax(1, int(picture.width() * scale)), qMax(1, int(picture.height() * scale))), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            const QSize bounds(qMax(1, int(picture.width() * scale)), qMax(1, int(picture.height() * scale)));
+            const QSize targetSize = picture.size().scaled(bounds, Qt::KeepAspectRatio);
+            return PDFImageScaling::resize(picture, targetSize.expandedTo(QSize(1, 1)));
         }
         return picture;
     }

@@ -1,3 +1,4 @@
+// pdfdocumenttool_optimizeimages.h | Pdf4QtLibCore/sources/pdfdocumenttool_optimizeimages.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -26,6 +27,8 @@
 #include "pdfdocumentimagelist.h"
 #include "pdfdocumenttool.h"
 #include "pdfimageoptimizer.h"
+
+#include <optional>
 
 namespace pdf
 {
@@ -190,7 +193,9 @@ public:
     static constexpr const char* ALGORITHM_CCITT_G4 = "ccitt-g4";
     static constexpr const char* ALGORITHM_JBIG2 = "jbig2";
 
-    /// Identifiers of Resample
+    /// Identifiers of Resample (nearest and bilinear are read only for compatibility)
+    static constexpr const char* RESAMPLE_AUTO = "auto";
+    static constexpr const char* RESAMPLE_AREA = "area";
     static constexpr const char* RESAMPLE_NEAREST = "nearest";
     static constexpr const char* RESAMPLE_BILINEAR = "bilinear";
     static constexpr const char* RESAMPLE_BICUBIC = "bicubic";
@@ -216,7 +221,12 @@ public:
     /// The name of a parameter of a profile ("color" + "TargetDpi" = "colorTargetDpi")
     static QString getProfileParameterName(const char* profile, const char* field);
 
+    /// The filter of a saved profile, an image exception or the command line.
+    static std::optional<PDFImage::ResampleFilter> getResampleFilter(const QString& id);
+
 protected:
+    virtual QVariantMap completeGivenParameters(const PDFDocumentToolContext& context, const QVariantMap& given) const override;
+
     /// The definitions of one profile (the fields of the profile; the bitonal one without JPEG,
     /// JPEG 2000 and with the threshold)
     /// \param definitions Definitions, to which they are appended

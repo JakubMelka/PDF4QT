@@ -1,4 +1,4 @@
-// readerfeatures.cpp | Pdf4QtApp/readerfeatures.cpp | rev 1.7.2
+// readerfeatures.cpp | Pdf4QtApp/readerfeatures.cpp | rev 1.8.0
 #include "readerfeatures.h"
 
 #include "pdfannotation.h"
@@ -324,6 +324,7 @@ QString printPages(QPrinter& printer, const PDFDocumentPointer& document, const 
                 printer.abort();
                 return ReaderFeatures::tr("Could not render page %1.").arg(pageNumber);
             }
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(target, image);
         }
         if (task.isOperationCanceled())

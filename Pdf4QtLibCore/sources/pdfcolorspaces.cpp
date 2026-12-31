@@ -1,4 +1,5 @@
-﻿// MIT License
+﻿// pdfcolorspaces.cpp | Pdf4QtLibCore/sources/pdfcolorspaces.cpp | rev 1.8.0
+// MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
 //
@@ -29,6 +30,7 @@
 #include "pdfcms.h"
 #include "pdfcms_p.h"
 #include "pdfexecutionpolicy.h"
+#include "pdfimagescaling.h"
 
 #include <QCryptographicHash>
 #include <QMutex>
@@ -492,6 +494,23 @@ QColor PDFAbstractColorSpace::getDefaultColor(const PDFCMS* cms, RenderingIntent
     return getColor(getDefaultColorOriginal(), cms, intent, reporter, true);
 }
 
+// Decode the mask independently of the colors. Only the smaller raster needs resizing.
+// A failed resize must not silently turn a transparent image into an opaque one.
+static void applyAlphaMask(QImage& image, QImage& alphaMask, QSize targetSize)
+{
+    if (image.size() != targetSize)
+    {
+        image = PDFImageScaling::resize(image, targetSize);
+        PDFAbstractColorSpace::checkImageAllocated(image);
+    }
+    else if (alphaMask.size() != targetSize)
+    {
+        alphaMask = PDFImageScaling::resize(alphaMask, targetSize);
+        PDFAbstractColorSpace::checkImageAllocated(alphaMask);
+    }
+    image.setAlphaChannel(alphaMask);
+}
+
 QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                        const PDFImageData& softMask,
                                        const PDFCMS* cms,
@@ -666,7 +685,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                 const PDFDecodeTransform decodeTransform(decode, componentCount, imageData.getBitsPerComponent());
 
                 QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
+                const QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
 
                 // Detach once. A non-const scanLine() mutates the QImage even for disjoint rows.
                 uchar* const pixels = image.bits();
@@ -745,17 +764,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                     throw *exception;
                 }
 
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
+                applyAlphaMask(image, alphaMask, targetSize);
 
                 return image;
             }
@@ -1660,8 +1669,8 @@ bool PDFAbstractColorSpace::transform(const PDFAbstractColorSpace* source,
 
 QSize PDFAbstractColorSpace::getLargerSizeByArea(QSize s1, QSize s2)
 {
-    int area1 = s1.width() * s1.height();
-    int area2 = s2.width() * s2.height();
+    const qint64 area1 = qint64(s1.width()) * s1.height();
+    const qint64 area2 = qint64(s2.width()) * s2.height();
 
     if (area1 > area2)
     {
@@ -2621,7 +2630,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
                 const std::vector<std::array<unsigned char, 3>> palette = createRGBPalette();
 
                 QImage alphaMask = createAlphaMask(softMask);
-                QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
+                const QSize targetSize = getLargerSizeByArea(alphaMask.size(), image.size());
 
                 for (unsigned int i = 0, rowCount = imageData.getHeight(); i < rowCount; ++i)
                 {
@@ -2647,17 +2656,7 @@ QImage PDFIndexedColorSpace::getImage(const PDFImageData& imageData,
                     }
                 }
 
-                if (image.size() != targetSize)
-                {
-                    image = image.scaled(targetSize);
-                }
-
-                if (alphaMask.size() != targetSize)
-                {
-                    alphaMask = alphaMask.scaled(targetSize);
-                }
-
-                image.setAlphaChannel(alphaMask);
+                applyAlphaMask(image, alphaMask, targetSize);
 
                 return image;
             }

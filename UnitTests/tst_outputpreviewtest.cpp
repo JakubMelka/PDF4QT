@@ -1,3 +1,4 @@
+// tst_outputpreviewtest.cpp | UnitTests/tst_outputpreviewtest.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -56,6 +57,8 @@ private slots:
     void richBlack();
     void overprintModeOneDeviceCmyk();
     void overprintModeOneImage();
+    void floatBitmapFiltering();
+    void imageFilteringWithoutInterpolate();
     void overprintModeOneStencilMask();
     void overprintModeOneRgbGroup();
     void groupCompositingIgnoresOverprint();
@@ -210,6 +213,55 @@ void OutputPreviewTest::overprintModeOneImage()
     QCOMPARE(qRound(tintAt(result, QPoint(75, 50), "Cyan")), 100);
     QCOMPARE(qRound(tintAt(result, QPoint(75, 50), "Magenta")), 0);
     QCOMPARE(qRound(tintAt(result, QPoint(25, 50), "Magenta")), 100);
+}
+
+void OutputPreviewTest::floatBitmapFiltering()
+{
+    const PDFPixelFormat format = PDFPixelFormat::createFormat(4, 1, true, true, true);
+    const uint8_t spot = format.getSpotColorChannelIndexStart();
+    const uint8_t opacity = format.getOpacityChannelIndex();
+    PDFFloatBitmap source(2, 1, format);
+    source.makeOpaque();
+    source.getPixel(0, 0)[0] = 1.0f;
+    source.getPixel(0, 0)[opacity] = 0.0f;
+    source.getPixel(1, 0)[spot] = 0.123456f;
+    source.setPixelActiveColorMask(0, 0, 1u);
+    source.setPixelActiveColorMask(1, 0, 1u << spot);
+
+    // Transparent cyan must not color the visible spot ink. Keep the original
+    // ink precision and both active channels when their footprints overlap.
+    for (const auto mode : { Qt::FastTransformation, Qt::SmoothTransformation })
+    {
+        const PDFFloatBitmap enlarged = source.resize(4, 1, mode);
+        QCOMPARE(enlarged.getPixel(1, 0)[opacity], 0.25f);
+        QCOMPARE(enlarged.getPixel(2, 0)[opacity], 0.75f);
+        QCOMPARE(enlarged.getPixel(1, 0)[0], 0.0f);
+        QCOMPARE(enlarged.getPixel(1, 0)[spot], 0.123456f);
+
+        const PDFFloatBitmap reduced = source.resize(1, 1, mode);
+        QCOMPARE(reduced.getPixel(0, 0)[opacity], 0.5f);
+        QCOMPARE(reduced.getPixel(0, 0)[spot], 0.123456f);
+        QCOMPARE(reduced.getPixelActiveColorMask(0, 0), 1u | (1u << spot));
+    }
+}
+
+void OutputPreviewTest::imageFilteringWithoutInterpolate()
+{
+    // At 100 output pixels, the two input pixels form a ramp. With 200
+    // alternating inputs, each output pixel covers equal parts white and cyan.
+    for (const int width : { 2, 200 })
+    {
+        OutputPreviewTestPdf pdf;
+        const QByteArray pixels = QByteArray::fromHex("00000000ff000000").repeated(width / 2);
+        const int image = pdf.add(OutputPreviewTestPdf::stream(pixels, "/Type /XObject /Subtype /Image /Width " + QByteArray::number(width) +
+                                                              " /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Interpolate false"));
+        pdf.addPage("q 100 0 0 100 0 0 cm /Im1 Do Q", "<< /XObject << /Im1 " + OutputPreviewTestPdf::ref(image) + " >> >>");
+        const PDFDocument document = pdf.read();
+        const PDFOutputPreviewResult result = PDFOutputPreviewAnalyzer::render(&document, 0, createSettings(), nullptr);
+        QVERIFY2(result.isRendered(), qPrintable(result.errorMessage));
+        QCOMPARE(qRound(tintAt(result, QPoint(37, 50), "Cyan")), width == 2 ? 25 : 50);
+        QCOMPARE(qRound(tintAt(result, QPoint(62, 50), "Cyan")), width == 2 ? 75 : 50);
+    }
 }
 
 void OutputPreviewTest::overprintModeOneStencilMask()

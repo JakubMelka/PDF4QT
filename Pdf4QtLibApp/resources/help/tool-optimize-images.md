@@ -53,7 +53,7 @@ The buttons **Color**, **Grayscale** and **Bitonal** switch between three groups
 | --- | --- | --- |
 | **Algorithm** | **Auto**; **Flate** and **RunLength** are lossless; **JPEG** is for photos; **JPEG 2000** can be both. Bitonal images have **CCITT G4** and **JBIG2** instead of the JPEG ones | Auto |
 | **Target DPI** | Images with a higher resolution are reduced to it; 0 keeps the resolution. 110 is enough for the screen, 300 is print quality. At most 2400 | 150, Bitonal 300 |
-| **Resample** | How the pixels are computed: **Nearest** (rough), **Bilinear**, **Bicubic**, **Lanczos** (sharpest) | Bicubic |
+| **Resample** | **Automatic** chooses Lanczos3 for reduction and Catmull-Rom for enlargement. Other choices are **Area**, **Bicubic** and **Lanczos**. | Automatic |
 | **JPEG quality** | 0 to 100. A lower number makes a smaller file and more visible damage | 85 |
 | **JPEG 2000 rate** | 0 is lossless; a higher rate (up to 1000) compresses more | 0 |
 | **PNG predictor** | Makes most images stored by Flate smaller | On |

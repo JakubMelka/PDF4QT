@@ -1,3 +1,4 @@
+# CMakeLists.txt | CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -437,6 +438,7 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
            OUTPUT_VARIABLE PDF4QT_LICENSES_RELATIVE_PATH)
 configure_file(config.h.cmake config.h)
 
+add_subdirectory(third_party/image-processing)
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are
@@ -447,6 +449,7 @@ add_subdirectory(Pdf4QtLibCore)
 set(PDF4QT_LICENSE_FILES
     Adobe_CMap_LICENSE.txt Adobe_Core14_AFM_license.txt Adobe_Glyph_List_LICENSE.txt AsmJit_LICENSE.txt
     Blend2D_LICENSE.txt
+    ImageProcessing_LICENSE.txt
     Brotli_LICENSE.txt bzip2_LICENSE.txt Clipper2_LICENSE.txt freetype_FTL.TXT
     Liberation_Fonts_LICENSE.txt libjpeg_README.txt libjpeg-turbo_LICENSE.txt libpng_LICENSE.txt
     LittleCMS_COPYING.txt Lucide_LICENSE.txt OpenJPEG_LICENSE.txt OpenSSL_license.txt Qt_LICENSE.txt

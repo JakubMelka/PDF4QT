@@ -1,3 +1,4 @@
+// pdftransparencyrenderer.cpp | Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -34,8 +35,10 @@
 #include <QPainter>
 #include <QSet>
 #include <QtMath>
+#include <QVarLengthArray>
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <numeric>
 
@@ -411,110 +414,102 @@ void PDFFloatBitmap::copyChannel(const PDFFloatBitmap& sourceBitmap, uint8_t cha
     }
 }
 
+// The byte resizer cannot represent floating-point process inks, spot colors,
+// shape and opacity. Filter these channels in their original blending space.
+// A footprint one texel wide gives linear interpolation at the pixel center.
+// A wider footprint averages the covered area on each shrinking axis.
+using FloatSample = QVarLengthArray<qreal, PDF_MAX_COLOR_COMPONENTS>;
+
+static uint32_t sampleFloatBitmap(const PDFFloatBitmap& source, QPointF center, QSizeF footprint, FloatSample& sample)
+{
+    const qreal left = std::max(0.0, center.x() - footprint.width() * 0.5);
+    const qreal top = std::max(0.0, center.y() - footprint.height() * 0.5);
+    const qreal right = std::min(qreal(source.getWidth()), center.x() + footprint.width() * 0.5);
+    const qreal bottom = std::min(qreal(source.getHeight()), center.y() + footprint.height() * 0.5);
+    const size_t firstX = size_t(left);
+    const size_t firstY = size_t(top);
+    const size_t lastX = size_t(std::ceil(right));
+    const size_t lastY = size_t(std::ceil(bottom));
+    const bool hasMask = source.hasActiveColorMask();
+    if (lastX == firstX + 1 && lastY == firstY + 1)
+    {
+        const PDFConstColorBuffer pixel = source.getPixel(firstX, firstY);
+        std::copy(pixel.cbegin(), pixel.cend(), sample.begin());
+        return hasMask ? source.getPixelActiveColorMask(firstX, firstY) : 0;
+    }
+
+    const PDFPixelFormat format = source.getPixelFormat();
+    const size_t colors = format.getColorChannelCount();
+    const size_t channels = source.getPixelSize();
+    const uint8_t opacity = format.getOpacityChannelIndex();
+    uint32_t activeColors = 0;
+    std::fill(sample.begin(), sample.end(), 0.0);
+    for (size_t y = firstY; y < lastY; ++y)
+    {
+        const qreal dy = std::min(bottom, qreal(y + 1)) - std::max(top, qreal(y));
+        for (size_t x = firstX; x < lastX; ++x)
+        {
+            const qreal dx = std::min(right, qreal(x + 1)) - std::max(left, qreal(x));
+            const qreal weight = dx * dy;
+            const PDFConstColorBuffer pixel = source.getPixel(x, y);
+            // Associate only the color channels with opacity. Shape and opacity
+            // carry separate coverage information for knockout groups.
+            const qreal colorWeight = format.hasOpacityChannel() ? weight * pixel[opacity] : weight;
+            for (size_t c = 0; c < colors; ++c)
+            {
+                sample[c] += colorWeight * pixel[c];
+            }
+            for (size_t c = colors; c < channels; ++c)
+            {
+                sample[c] += weight * pixel[c];
+            }
+            if (hasMask)
+            {
+                activeColors |= source.getPixelActiveColorMask(x, y);
+            }
+        }
+    }
+
+    const qreal area = (right - left) * (bottom - top);
+    const qreal colorArea = format.hasOpacityChannel() ? sample[opacity] : area;
+    for (size_t c = 0; c < colors; ++c)
+    {
+        sample[c] = colorArea > 0.0 ? sample[c] / colorArea : 0.0;
+    }
+    for (size_t c = colors; c < channels; ++c)
+    {
+        sample[c] /= area;
+    }
+    return activeColors;
+}
+
 PDFFloatBitmap PDFFloatBitmap::resize(size_t width, size_t height, Qt::TransformationMode mode) const
 {
-    if (width == 0 || height == 0)
+    Q_UNUSED(mode);
+    if (!width || !height || !getWidth() || !getHeight() || !getPixelSize() ||
+        width > m_data.max_size() / getPixelSize() / height)
     {
         return PDFFloatBitmap();
     }
 
     PDFFloatBitmap bitmap(width, height, getPixelFormat());
-
-    const qreal pixelRatioH = qreal(getWidth()) / qreal(width);
-    const qreal pixelRatioV = qreal(getHeight()) / qreal(height);
-
-    switch (mode)
+    const qreal ratioX = qreal(getWidth()) / width;
+    const qreal ratioY = qreal(getHeight()) / height;
+    const QSizeF footprint(std::max(1.0, ratioX), std::max(1.0, ratioY));
+    FloatSample sample(getPixelSize());
+    for (size_t y = 0; y < height; ++y)
     {
-        case Qt::FastTransformation:
+        for (size_t x = 0; x < width; ++x)
         {
-            for (size_t yDest = 0; yDest < height; ++yDest)
+            const QPointF center((x + 0.5) * ratioX, (y + 0.5) * ratioY);
+            const uint32_t activeColors = sampleFloatBitmap(*this, center, footprint, sample);
+            std::copy(sample.cbegin(), sample.cend(), bitmap.getPixel(x, y).begin());
+            if (hasActiveColorMask())
             {
-                for (size_t xDest = 0; xDest < width; ++xDest)
-                {
-                    size_t xSrc = qFloor(pixelRatioH * xDest);
-                    size_t ySrc = qFloor(pixelRatioV * yDest);
-
-                    PDFConstColorBuffer srcBuffer = getPixel(xSrc, ySrc);
-                    PDFColorBuffer destBuffer = bitmap.getPixel(xDest, yDest);
-
-                    Q_ASSERT(srcBuffer.size() == destBuffer.size());
-
-                    // Just copy the color
-                    std::copy(srcBuffer.cbegin(), srcBuffer.cend(), destBuffer.begin());
-                }
+                bitmap.setPixelActiveColorMask(x, y, activeColors);
             }
-
-            break;
         }
-
-        case Qt::SmoothTransformation:
-        {
-            const size_t pixelCount = getPixelSize();
-            std::vector<PDFColorComponent> buffer(pixelCount, 0.0f);
-
-            for (size_t yDest = 0; yDest < height; ++yDest)
-            {
-                for (size_t xDest = 0; xDest < width; ++xDest)
-                {
-                    const qreal xOrdinateStart = pixelRatioH * xDest;
-                    const qreal xOrdinateEnd = xOrdinateStart + pixelRatioH;
-                    const qreal yOrdinateStart = pixelRatioV * yDest;
-                    const qreal yOrdinateEnd = yOrdinateStart + pixelRatioV;
-
-                    size_t xSrcStart = qFloor(xOrdinateStart);
-                    size_t xSrcEnd = qMin<qreal>(qCeil(xOrdinateEnd), getWidth());
-                    size_t ySrcStart = qFloor(yOrdinateStart);
-                    size_t ySrcEnd = qMin<qreal>(qCeil(yOrdinateEnd), getHeight());
-
-                    std::fill(buffer.begin(), buffer.end(), 0.0f);
-
-                    qreal sumPortion = 0.0;
-
-                    for (size_t i = xSrcStart; i < xSrcEnd; ++i)
-                    {
-                        const qreal xSubpixelStart = qMax(qreal(i), xOrdinateStart);
-                        const qreal xSubpixelEnd = qMin(qreal(i + 1), xOrdinateEnd);
-                        const qreal xPortion = xSubpixelEnd - xSubpixelStart;
-
-                        for (size_t j = ySrcStart; j < ySrcEnd; ++j)
-                        {
-                            const qreal ySubpixelStart = qMax(qreal(j), yOrdinateStart);
-                            const qreal ySubpixelEnd = qMin(qreal(j + 1), yOrdinateEnd);
-                            const qreal yPortion = ySubpixelEnd - ySubpixelStart;
-                            const qreal pixelPortion = xPortion * yPortion;
-
-                            PDFConstColorBuffer srcBuffer = getPixel(i, j);
-
-                            for (size_t k = 0; k < pixelCount; ++k)
-                            {
-                                buffer[k] += srcBuffer[k] * pixelPortion;
-                            }
-
-                            sumPortion += pixelPortion;
-                        }
-                    }
-
-                    // Compute weighed sum of pixels
-                    const qreal coefficient = qFuzzyIsNull(sumPortion) ? 0.0 : 1.0 / sumPortion;
-                    for (size_t k = 0; k < pixelCount; ++k)
-                    {
-                        buffer[k] *= coefficient;
-                    }
-
-                    PDFColorBuffer destBuffer = bitmap.getPixel(xDest, yDest);
-                    Q_ASSERT(buffer.size() == destBuffer.size());
-                    std::copy(buffer.cbegin(), buffer.cend(), destBuffer.begin());
-                }
-            }
-
-            break;
-        }
-
-        default:
-            Q_ASSERT(false);
-            break;
     }
-
     return bitmap;
 }
 
@@ -1345,23 +1340,15 @@ void PDFTransparencyRenderer::performFillFragmentFromTexture(const PDFReal shape
                                                              const PDFFloatBitmap& texture,
                                                              const PDFRasterMask& clipMask)
 {
-    // Get pixel buffer from texture
-    QPointF sourcePoint(x, y);
-    QPointF texturePoint = sourcePoint * worldToTextureMatrix;
-
-    if (texturePoint.x() < 0.0 ||
-        texturePoint.x() >= texture.getWidth() ||
-        texturePoint.y() < 0.0 ||
-        texturePoint.y() >= texture.getHeight())
+    const QPointF texturePoint = worldToTextureMatrix.map(QPointF(x + 0.5, y + 0.5));
+    if (!(texturePoint.x() >= 0.0 && texturePoint.x() < texture.getWidth() &&
+          texturePoint.y() >= 0.0 && texturePoint.y() < texture.getHeight()))
     {
-        // Fragment is outside of the texture
         return;
     }
 
-    const size_t texelCoordinateX = qFloor(texturePoint.x());
-    const size_t texelCoordinateY = qFloor(texturePoint.y());
-
-    PDFConstColorBuffer texel = texture.getPixel(texelCoordinateX, texelCoordinateY);
+    FloatSample texel(texture.getPixelSize());
+    const uint32_t activeColors = sampleFloatBitmap(texture, texturePoint, QSizeF(1.0, 1.0), texel);
 
     const PDFColorComponent clipValue = clipMask.sample(x, y);
     const PDFColorComponent objectShapeValue = texel[shapeChannel];
@@ -1384,7 +1371,7 @@ void PDFTransparencyRenderer::performFillFragmentFromTexture(const PDFReal shape
             pixel[colorChannelIndex] = texel[colorChannelIndex];
         }
 
-        m_drawBuffer.markPixelActiveColorMask(x, y, texture.getPixelActiveColorMask(texelCoordinateX, texelCoordinateY));
+        m_drawBuffer.markPixelActiveColorMask(x, y, activeColors);
     }
 }
 
@@ -1591,7 +1578,6 @@ PDFFloatBitmapWithColorSpace PDFTransparencyRenderer::getColoredImage(const PDFI
     PDFColorSpacePointer imageColorSpace = sourceImage.getColorSpace();
     size_t colorComponentCount = imageColorSpace->getColorComponentCount();
     bool isCMYK = colorComponentCount == 4;
-    const bool useSmoothImageTransformation = m_settings.flags.testFlag(PDFTransparencyRendererSettings::SmoothImageTransformation) && sourceImage.isInterpolated();
 
     if (!imageColorSpace)
     {
@@ -1680,7 +1666,7 @@ PDFFloatBitmapWithColorSpace PDFTransparencyRenderer::getColoredImage(const PDFI
                 if (alphaMask.getWidth() != result.getWidth() || alphaMask.getHeight() != result.getHeight())
                 {
                     // Scale the alpha mask, if it is masked
-                    alphaMask = alphaMask.resize(result.getWidth(), result.getHeight(), useSmoothImageTransformation ? Qt::SmoothTransformation : Qt::FastTransformation);
+                    alphaMask = alphaMask.resize(result.getWidth(), result.getHeight(), Qt::SmoothTransformation);
                 }
                 Q_ASSERT(alphaMask.getPixelFormat().getChannelCount() == 2);
                 Q_ASSERT(alphaMask.getPixelFormat().hasOpacityChannel());
@@ -1803,7 +1789,7 @@ PDFFloatBitmapWithColorSpace PDFTransparencyRenderer::getColoredImage(const PDFI
                 if (alphaMask.getWidth() != result.getWidth() || alphaMask.getHeight() != result.getHeight())
                 {
                     // Scale the alpha mask, if it is masked
-                    alphaMask = alphaMask.resize(result.getWidth(), result.getHeight(), useSmoothImageTransformation ? Qt::SmoothTransformation : Qt::FastTransformation);
+                    alphaMask = alphaMask.resize(result.getWidth(), result.getHeight(), Qt::SmoothTransformation);
                 }
                 Q_ASSERT(alphaMask.getPixelFormat().getChannelCount() == 2);
                 Q_ASSERT(alphaMask.getPixelFormat().hasOpacityChannel());
@@ -2728,38 +2714,26 @@ bool PDFTransparencyRenderer::performOriginalImagePainting(const PDFImage& image
 
     PDFFloatBitmap texture = getImage(image);
 
-    if (m_settings.flags.testFlag(PDFTransparencyRendererSettings::SmoothImageTransformation) && image.isInterpolated())
+    // The PDF transform maps the unit square. Reduce only shrinking axes and
+    // interpolate enlarged axes in the visible tiles to bound memory at high zoom.
+    const QTransform matrix = getCurrentWorldMatrix();
+    const qreal mappedWidth = std::hypot(matrix.m11(), matrix.m12());
+    const qreal mappedHeight = std::hypot(matrix.m21(), matrix.m22());
+    if (!texture.getWidth() || !texture.getHeight() || !matrix.isInvertible() ||
+        !std::isfinite(mappedWidth) || !std::isfinite(mappedHeight))
     {
-        // Test, if we can use smooth images. We can use them under following conditions:
-        //  1) Transformed rectangle is not skewed or deformed (so vectors (0, 1) and (1, 0) are orthogonal)
-        //  2) We are shrinking the image
-        //  3) Aspect ratio of the image is the same
+        return true;
+    }
 
-        QTransform matrix = getCurrentWorldMatrix();
-        QLineF mappedWidthVector = matrix.map(QLineF(0, 0, texture.getWidth(), 0));
-        QLineF mappedHeightVector = matrix.map(QLineF(0, 0, 0, texture.getHeight()));
-        qreal angle = mappedWidthVector.angleTo(mappedHeightVector);
-        if (qFuzzyCompare(angle, 90.0))
-        {
-            // Image is not skewed, so we if we are shrinking the image
-            const qreal originalWidth = texture.getWidth();
-            const qreal originalHeight = texture.getHeight();
-            const qreal originalRatio = originalWidth / originalHeight;
-            const qreal transformedWidth = mappedWidthVector.length();
-            const qreal transformedHeight = mappedHeightVector.length();
-            const qreal transformedRatio = transformedWidth / transformedHeight;
-
-            if (qFuzzyCompare(originalRatio, transformedRatio) && originalWidth > transformedWidth && originalHeight > transformedHeight)
-            {
-                uint32_t activeColorMask = texture.getPixelActiveColorMask(0, 0);
-                texture = texture.resize(qCeil(transformedWidth), qCeil(transformedHeight), Qt::SmoothTransformation);
-                texture.setColorActivity(activeColorMask);
-            }
-        }
+    const size_t width = size_t(std::clamp(std::ceil(mappedWidth), 1.0, qreal(texture.getWidth())));
+    const size_t height = size_t(std::clamp(std::ceil(mappedHeight), 1.0, qreal(texture.getHeight())));
+    if (width < texture.getWidth() || height < texture.getHeight())
+    {
+        texture = texture.resize(width, height, Qt::SmoothTransformation);
     }
 
     QTransform imageTransform(1.0 / qreal(texture.getWidth()), 0, 0, 1.0 / qreal(texture.getHeight()), 0, 0);
-    QTransform worldMatrix = imageTransform * getCurrentWorldMatrix();
+    QTransform worldMatrix = imageTransform * matrix;
 
     // Because Qt uses opposite axis direction than PDF, then we must transform the y-axis
     // to the opposite (so the image is then unchanged)

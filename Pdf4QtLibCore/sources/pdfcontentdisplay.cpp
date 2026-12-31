@@ -1,3 +1,4 @@
+// pdfcontentdisplay.cpp | Pdf4QtLibCore/sources/pdfcontentdisplay.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -30,6 +31,7 @@
 #include "pdfexception.h"
 #include "pdffunction.h"
 #include "pdfimage.h"
+#include "pdfimagescaling.h"
 #include "pdfmeshqualitysettings.h"
 #include "pdfoperationcontrol.h"
 #include "pdfoptionalcontent.h"
@@ -3173,7 +3175,7 @@ PDFContentDisplayImage PDFContentDisplay::decodeImage(const PDFDocument* documen
                     --scaledHeight;
                 }
             }
-            result.image = result.image.scaled(int(scaledWidth), int(scaledHeight), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            result.image = PDFImageScaling::resize(result.image, QSize(int(scaledWidth), int(scaledHeight)));
         }
 
         if (result.image.isNull())

@@ -1,3 +1,4 @@
+# Makefile.msys2 | Makefile.msys2 | rev 1.8.0
 SHELL := /usr/bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := all
@@ -7,6 +8,7 @@ UCRT64_ROOT ?= /ucrt64
 BUILD_DIR ?= build/ucrt64
 PREFIX ?= $(BUILD_DIR)/install
 JOBS ?= 2
+SIMD ?= ON
 OCR ?= OFF
 SCANNER ?= OFF
 SPEECH ?= OFF
@@ -88,6 +90,7 @@ all build: app
 help:
 	@printf '%s\n' 'make -f Makefile.msys2 <target> [JOBS=2]' \
 		'READER_ONLY   ON by default. Set OFF for the full editor or enable an editor feature.' \
+		'SIMD          ON by default. Selects SSE4.1, AVX or AVX2 with FMA at runtime.' \
 		'Optional      OCR=ON SCANNER=ON SPEECH=ON MCP=ON JIT=ON EXTRAS=ON PRINTER_PROPERTIES=ON' \
 		'check-source  Check for a complete PDF4QT source tree' \
 		'packages      Install MSYS tools and UCRT64 packages with pacman' \
@@ -111,6 +114,8 @@ packages:
 # Fail before package installation or downloads when a patch was extracted alone.
 check-source:
 	@for file in CMakeLists.txt cmake/UCRT64.cmake cmake/PrecompiledHeaders.cmake \
+		third_party/image-processing/CMakeLists.txt third_party/image-processing/resize/cimageresizer.cpp \
+		third_party/image-processing/resize/qimage_resize.h \
 		Pdf4QtLibCore/sources/pdfdocument.cpp Pdf4QtLibWidgets/sources/pdfdrawwidget.cpp \
 		Pdf4QtLibFluent/sources/pdfdeferreddeletion.cpp Pdf4QtApp/CMakeLists.txt \
 		$(if $(filter ON,$(READER_ONLY)),Pdf4QtApp/readermain.cpp,Pdf4QtApp/main.cpp Pdf4QtLibApp/CMakeLists.txt); do \
@@ -132,8 +137,8 @@ check-abi:
 	done
 
 check: check-abi
-	@for value in "$(READER_ONLY)" "$(OCR)" "$(SCANNER)" "$(SPEECH)" "$(MCP)" "$(JIT)" "$(EXTRAS)" "$(PRINTER_PROPERTIES)"; do \
-		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for READER_ONLY, OCR, SCANNER, SPEECH, MCP, JIT, EXTRAS and PRINTER_PROPERTIES.' >&2; exit 1; }; \
+	@for value in "$(SIMD)" "$(READER_ONLY)" "$(OCR)" "$(SCANNER)" "$(SPEECH)" "$(MCP)" "$(JIT)" "$(EXTRAS)" "$(PRINTER_PROPERTIES)"; do \
+		[[ "$$value" == ON || "$$value" == OFF ]] || { echo 'Use ON or OFF for SIMD, READER_ONLY, OCR, SCANNER, SPEECH, MCP, JIT, EXTRAS and PRINTER_PROPERTIES.' >&2; exit 1; }; \
 	done
 	@for program in "$(CMAKE)" "$(MSYS_MAKE)" "$(CTEST)" "$(PYTHON)" "$(UCRT64_ROOT)/bin/windres.exe"; do \
 		test -x "$$program" || { echo "Missing $$program. Run make -f Makefile.msys2 packages." >&2; exit 1; }; \
@@ -183,7 +188,7 @@ configure: check-source blend2d
 	$(CONFIGURE) -S . -B "$(BUILD_DIR)" $(CMAKE_ARGS) \
 		-Dblend2d_DIR:PATH=$(call native,$(BLEND2D_PREFIX)/lib/cmake/blend2d) \
 		-DPDF4QT_DEPLOY_PYTHON:FILEPATH=$(call native,$(PYTHON)) \
-		-DPDF4QT_READER_ONLY=$(READER_ONLY) \
+		-DPDF4QT_READER_ONLY=$(READER_ONLY) -DPDF4QT_ENABLE_SIMD=$(SIMD) \
 		-DPDF4QT_ENABLE_OCR=$(OCR) -DPDF4QT_OCR_REQUIRED=$(OCR) \
 		-DPDF4QT_ENABLE_SCANNER=$(SCANNER) $(if $(filter OFF,$(SCANNER)),-DPDF4QT_SCANNER_REQUIRED=OFF) \
 		-DPDF4QT_ENABLE_SPEECH=$(SPEECH) -DPDF4QT_ENABLE_MCP=$(MCP) \

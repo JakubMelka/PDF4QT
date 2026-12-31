@@ -1,3 +1,4 @@
+// pdfappthirdparty.cpp | Pdf4QtLibApp/sources/pages/pdfappthirdparty.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -154,6 +155,12 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLinkedLibraries()
 #if defined(OPJ_VERSION_MAJOR)
     libraries.push_back(Helper::create("OpenJPEG", QStringLiteral("%1.%2.%3").arg(OPJ_VERSION_MAJOR).arg(OPJ_VERSION_MINOR).arg(OPJ_VERSION_BUILD),
                                        QT_TRANSLATE_NOOP("pdf::PDFAppAboutInfo", "JPEG 2000 images"), "BSD-2-Clause", "https://www.openjpeg.org/", "OpenJPEG_LICENSE.txt"));
+#endif
+
+#if defined(PDF4QT_IMAGE_PROCESSING)
+    libraries.push_back(Helper::create("image-processing", QStringLiteral("bf71ca1a7a4f"),
+                                       QT_TRANSLATE_NOOP("pdf::PDFAppAboutInfo", "Image resampling"), "Apache-2.0",
+                                       "https://github.com/VioletGiraffe/image-processing", "ImageProcessing_LICENSE.txt"));
 #endif
 
 #if defined(BL_VERSION)

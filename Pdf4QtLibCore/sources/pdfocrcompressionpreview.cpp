@@ -1,3 +1,4 @@
+// pdfocrcompressionpreview.cpp | Pdf4QtLibCore/sources/pdfocrcompressionpreview.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -32,6 +33,7 @@
 #include "pdfimage.h"
 #include "pdfimagecompressor.h"
 #include "pdfimageoptimizer.h"
+#include "pdfimagescaling.h"
 
 #include <QLatin1String>
 
@@ -370,7 +372,7 @@ QImage PDFOCRCompressionPreviewHelper::reduce(const QImage& image, int reduction
     {
         return image;
     }
-    return image.scaled(qMax(1, image.width() / reduction), qMax(1, image.height() / reduction), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return PDFImageScaling::resize(image, QSize(qMax(1, image.width() / reduction), qMax(1, image.height() / reduction)));
 }
 
 bool PDFOCRCompressionPreviewHelper::isTextScanImage(const QImage& image)

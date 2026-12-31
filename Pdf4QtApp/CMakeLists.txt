@@ -1,3 +1,4 @@
+# CMakeLists.txt | Pdf4QtApp/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -30,6 +31,11 @@ if(PDF4QT_READER_ONLY)
     target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtReader)
 
     if(PDF4QT_BUILD_TESTS)
+        add_executable(UnitTestsImageScaling ../UnitTests/tst_imagescalingtest.cpp)
+        target_link_libraries(UnitTestsImageScaling PRIVATE Pdf4QtLibCore Pdf4QtImageProcessing Qt6::Gui Qt6::Test)
+        set_target_properties(UnitTestsImageScaling PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR})
+        add_test(NAME UnitTestsImageScaling COMMAND UnitTestsImageScaling)
         add_executable(UnitTestsReader ../UnitTests/tst_readertest.cpp)
         target_link_libraries(UnitTestsReader PRIVATE Pdf4QtReader Qt6::Test)
         set_target_properties(UnitTestsReader PROPERTIES

@@ -1,3 +1,4 @@
+# CMakeLists.txt | UnitTests/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -143,7 +144,7 @@ add_executable(UnitTestsImageScaling
 	tst_imagescalingtest.cpp
 )
 
-target_link_libraries(UnitTestsImageScaling PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsImageScaling PRIVATE Pdf4QtLibCore Pdf4QtImageProcessing Qt6::Core Qt6::Gui Qt6::Test)
 pdf4qt_target_precompile_headers(UnitTestsImageScaling REUSE_FROM UnitTestsPchCore)
 
 set_target_properties(UnitTestsImageScaling PROPERTIES

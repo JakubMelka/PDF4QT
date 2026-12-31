@@ -1,3 +1,4 @@
+// pdfappdocumentpanels_thumbnails.cpp | Pdf4QtLibApp/sources/document/pdfappdocumentpanels_thumbnails.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -43,6 +44,7 @@
 #include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
 #include "pdfimage.h"
+#include "pdfimagescaling.h"
 #include "pdfoptionalcontent.h"
 #include "pdfthreadannotations.h"
 #include "pdfthemeiconengine.h"
@@ -618,7 +620,8 @@ private:
         }
         if (frame.width() > page.pixelSize || frame.height() > page.pixelSize)
         {
-            frame = frame.scaled(page.pixelSize, page.pixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            const QSize targetSize = frame.size().scaled(page.pixelSize, page.pixelSize, Qt::KeepAspectRatio);
+            frame = PDFImageScaling::resize(frame, targetSize.expandedTo(QSize(1, 1)));
         }
 
         QImage image(frame.size(), QImage::Format_ARGB32_Premultiplied);

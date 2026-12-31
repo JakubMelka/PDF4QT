@@ -1,3 +1,4 @@
+// pdfimage.h | Pdf4QtLibCore/sources/pdfimage.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -131,10 +132,12 @@ public:
     /// Resampling filter used when scaling the image before encoding.
     enum class ResampleFilter
     {
-        Nearest,  ///< Nearest-neighbor (fast, low quality).
-        Bilinear, ///< Bilinear interpolation.
-        Bicubic,  ///< Bicubic interpolation (default).
-        Lanczos   ///< Lanczos filter (highest quality, slower).
+        Nearest,  ///< Legacy value, handled as Auto.
+        Bilinear, ///< Legacy value, handled as Auto.
+        Bicubic,  ///< Catmull-Rom interpolation.
+        Lanczos,  ///< Lanczos with three lobes.
+        Auto,     ///< Select a filter according to the scale.
+        Area      ///< Average pixel coverage for downsampling.
     };
 
     /// Specifies how to handle alpha when encoding to a PDF image stream.
@@ -154,7 +157,7 @@ public:
         float jpeg2000Rate = 0.0f;              ///< >0 for lossy ratio, 0.0 for lossless
         int monochromeThreshold = 128;          ///< Threshold for monochrome conversion (<0 selects automatic)
         bool enablePngPredictor = true;         ///< Adds PNG predictor metadata for Flate
-        ResampleFilter resampleFilter = ResampleFilter::Bicubic; ///< Resampling filter for scaling
+        ResampleFilter resampleFilter = ResampleFilter::Auto; ///< Resampling filter for scaling
         AlphaHandling alphaHandling = AlphaHandling::FlattenToWhite; ///< Alpha compositing mode
         std::shared_ptr<const std::array<uchar, 256>> grayTable; ///< Written sample of each shown gray tone (createGrayTable), nullptr = the tone itself
     };
@@ -174,6 +177,9 @@ public:
     /// RGB space: a decoded image written as DeviceRGB would go through that space again.
     /// \param cms Color management, which has decoded the image
     static bool isDeviceRGBShownExactly(const PDFCMS* cms);
+
+    /// Resizes the image for both the encoder and its preview. An empty size keeps the original.
+    static QImage resizeForEncoding(const QImage& image, QSize targetSize, ResampleFilter filter);
 
     /// Creates PDF stream representing supplied image.
     static PDFStream createStreamFromImage(const QImage& image,

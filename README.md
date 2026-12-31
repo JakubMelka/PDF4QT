@@ -1,3 +1,4 @@
+<!-- README.md | README.md | rev 1.8.0 -->
 [![CI](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml/badge.svg)](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml)
 
 # PDF4QT
@@ -79,6 +80,7 @@ Several third-party libraries are used. The texts of their licenses are in the f
 11. Tesseract language models (tessdata_fast / tessdata_best), https://github.com/tesseract-ocr/tessdata_fast, Apache 2.0 license
 12. Adobe Core 14 AFM font metrics, https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip, Adobe AFM license (APAFML), see `Pdf4QtLibCore/afm` and `3rdparty_licenses/Adobe_Core14_AFM_license.txt`
 13. Adobe CMap Resources, https://github.com/adobe-type-tools/cmap-resources, and Adobe Glyph List, https://github.com/adobe-type-tools/agl-aglfn, BSD 3-clause license
+14. [image-processing](https://github.com/VioletGiraffe/image-processing), Apache 2.0, included in [third_party/image-processing](third_party/image-processing)
 
 ## 5. CONTRIBUTIONS
 
@@ -165,6 +167,23 @@ Missing archives are downloaded from GitHub. The build checks every archive befo
 and stops on a checksum mismatch. It keeps extracted sources and build products in
 `build/ucrt64/deps`. If the required packages are installed, you can also supply existing
 source directories with `BLEND2D_SOURCE` and, for JIT builds, `ASMJIT_SOURCE`.
+
+The reader and editor compile the bundled `image-processing` sources into the static
+`Pdf4QtImageProcessing` library and link it into `Pdf4QtLibCore`. This requires no extra
+MSYS2 package, runtime DLL or OpenMP installation. The default filter uses Catmull-Rom
+for enlargement and Lanczos3 for reduction independently on each axis. Bitonal scans
+and stencils use area coverage when shrinking to keep fine strokes legible.
+
+SIMD is enabled by default (`SIMD=ON`, CMake `PDF4QT_ENABLE_SIMD=ON`). On x64 the
+resizer selects SSE4.1, AVX or AVX2 with FMA at runtime. ARM64 uses NEON. To exercise
+the smooth fallback without SIMD, pass `SIMD=OFF` to the makefile. This keeps the
+reader-only profile and its dependency list unchanged.
+
+The library handles 8-bit channels on x64 with SSE4.1 or newer and on ARM64 with NEON.
+Other CPUs and higher-precision images use smooth filtering. The transparency renderer
+preserves floating-point color, opacity and spot channels. At extreme zoom or under skew,
+the paint engine filters the visible area without allocating a full enlarged image.
+Raster filtering remains enabled even for older settings that requested nearest neighbor.
 
 The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
 the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including
@@ -310,6 +329,7 @@ directory, after the installation; it needs WiX Toolset 3.14 and Python).
 | `VCPKG_OVERLAY_PORTS`                  | Linux    |Set it to prevent crashes with incompatible libpng library|
 | `PDF4QT_ENABLE_OCR`                    | Any      |Build the OCR feature (Tesseract engine), ON by default   |
 | `PDF4QT_READER_ONLY`                   | Any      |Build only the standalone reader. Defaults to OFF in CMake and ON in Makefile.msys2. |
+| `PDF4QT_ENABLE_SIMD`                   | x64, ARM64 | Build the static image resizer with CPU dispatch. Defaults to ON. |
 | `PDF4QT_ENABLE_SPEECH`                 | Any      |Build speech and Read Aloud, OFF by default on UCRT64     |
 | `PDF4QT_ENABLE_MCP`                    | Any      |Build the MCP server and AI page, OFF by default on UCRT64|
  

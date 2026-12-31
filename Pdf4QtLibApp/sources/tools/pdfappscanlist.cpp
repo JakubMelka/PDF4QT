@@ -1,3 +1,4 @@
+// pdfappscanlist.cpp | Pdf4QtLibApp/sources/tools/pdfappscanlist.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -27,6 +28,7 @@
 #include "pdfappscanstates.h"
 #include "pdfappscantexts.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfimagescaling.h"
 #include "pdfpainterutils.h"
 #include "pdfstylepainter.h"
 #include "pdfthemefonts.h"
@@ -363,7 +365,7 @@ QPixmap PDFAppScanPageModel::getPicture(const PDFAppScanPageItem& item) const
     if (!QPixmapCache::find(key, &pixmap))
     {
         const QImage turned = item.turn == PageRotation::None ? thumbnail : thumbnail.transformed(QTransform().rotate(90.0 * int(item.turn)));
-        pixmap = QPixmap::fromImage(turned.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        pixmap = QPixmap::fromImage(PDFImageScaling::resize(turned, pixels));
         pixmap.setDevicePixelRatio(m_devicePixelRatio);
         QPixmapCache::insert(key, pixmap);
     }

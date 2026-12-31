@@ -1,3 +1,4 @@
+// pdfdrawwidget.cpp | Pdf4QtLibWidgets/sources/pdfdrawwidget.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -1013,7 +1014,9 @@ void PDFDrawWidget::paintEvent(QPaintEvent* event)
                     getPDFWidget()->getDrawWidgetProxy()->draw(&painter, rect());
                     if (painter.end())
                     {
-                        QPainter(this).drawImage(QPoint(0, 0), m_blend2DframeBuffer);
+                        QPainter screenPainter(this);
+                        screenPainter.setRenderHint(QPainter::SmoothPixmapTransform);
+                        screenPainter.drawImage(QPoint(0, 0), m_blend2DframeBuffer);
                         break;
                     }
                 }
@@ -1026,6 +1029,7 @@ void PDFDrawWidget::paintEvent(QPaintEvent* event)
         case RendererEngine::QPainter:
         {
             QPainter painter(this);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
             getPDFWidget()->getDrawWidgetProxy()->draw(&painter, this->rect());
             m_blend2DframeBuffer = QImage();
             break;

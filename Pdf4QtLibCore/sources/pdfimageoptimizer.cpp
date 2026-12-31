@@ -1,3 +1,4 @@
+// pdfimageoptimizer.cpp | Pdf4QtLibCore/sources/pdfimageoptimizer.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -27,6 +28,7 @@
 #include "pdfdocumentimagelist.h"
 #include "pdfexception.h"
 #include "pdfimageconversion.h"
+#include "pdfimagescaling.h"
 #include "pdfoperationcontrol.h"
 #include "pdfprogress.h"
 #include "pdfconstants.h"
@@ -419,17 +421,6 @@ QImage applyColorMode(const QImage& image,
     }
 
     return image;
-}
-
-QImage scaleForPreview(const QImage& image, const QSize& targetSize, PDFImage::ResampleFilter filter)
-{
-    if (!targetSize.isValid() || targetSize.isEmpty() || targetSize == image.size())
-    {
-        return image;
-    }
-
-    Qt::TransformationMode mode = (filter == PDFImage::ResampleFilter::Nearest) ? Qt::FastTransformation : Qt::SmoothTransformation;
-    return image.scaled(targetSize, Qt::IgnoreAspectRatio, mode);
 }
 
 QImage simulateJpegCompression(const QImage& image, int quality)
@@ -1015,7 +1006,8 @@ PDFImageOptimizer::ImageAnalysis PDFImageOptimizer::analyzeImage(const QImage& i
     QImage sample = image;
     if (qMax(image.width(), image.height()) > ANALYSIS_MAX_SIZE)
     {
-        sample = image.scaled(ANALYSIS_MAX_SIZE, ANALYSIS_MAX_SIZE, Qt::KeepAspectRatio, Qt::FastTransformation);
+        const QSize targetSize = image.size().scaled(ANALYSIS_MAX_SIZE, ANALYSIS_MAX_SIZE, Qt::KeepAspectRatio);
+        sample = PDFImageScaling::resize(image, targetSize.expandedTo(QSize(1, 1)));
     }
 
     QImage rgba = sample.convertToFormat(QImage::Format_RGBA8888);
@@ -1209,7 +1201,7 @@ QImage PDFImageOptimizer::createPreviewImage(const ImageInfo& info, const Resolv
         return QImage();
     }
 
-    QImage image = scaleForPreview(info.image, plan.targetSize, plan.encodeOptions.resampleFilter);
+    QImage image = PDFImage::resizeForEncoding(info.image, plan.targetSize, plan.encodeOptions.resampleFilter);
     image = applyAlphaHandlingForPreview(image, plan.encodeOptions.alphaHandling);
     image = applyColorMode(image, plan.resolvedColorMode, plan.encodeOptions.monochromeThreshold);
 

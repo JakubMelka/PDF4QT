@@ -1,3 +1,4 @@
+// pdfimageoptimizer.h | Pdf4QtLibCore/sources/pdfimageoptimizer.h | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -100,7 +101,7 @@ public:
     {
         CompressionAlgorithm algorithm = CompressionAlgorithm::Auto; ///< Selected compression algorithm.
         int targetDpi = 0; ///< Target DPI for downsampling (0 keeps original).
-        PDFImage::ResampleFilter resampleFilter = PDFImage::ResampleFilter::Bicubic; ///< Resampling filter.
+        PDFImage::ResampleFilter resampleFilter = PDFImage::ResampleFilter::Auto; ///< Resampling filter.
         int jpegQuality = 85; ///< JPEG quality (0-100).
         float jpeg2000Rate = 0.0f; ///< JPEG2000 rate (>0 lossy, 0 lossless).
         int monochromeThreshold = -1; ///< <0 means automatic threshold for bitonal conversion.

@@ -1,3 +1,4 @@
+# CMakeLists.txt | Pdf4QtLibApp/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -186,6 +187,9 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibApp
                        EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/${INSTALL_INCLUDEDIR}/pdf4qtlibapp_export.h")
 
 target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtLibCore Qt6::Network PRIVATE Pdf4QtLibWidgets Pdf4QtLibFluent)
+if(PDF4QT_ENABLE_SIMD AND PDF4QT_HAS_IMAGE_PROCESSING_ARCH)
+    target_compile_definitions(Pdf4QtLibApp PRIVATE PDF4QT_IMAGE_PROCESSING=1)
+endif()
 
 target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg
                                           Qt6::PrintSupport Qt6::Concurrent)

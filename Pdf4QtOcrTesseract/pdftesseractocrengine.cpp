@@ -1,3 +1,4 @@
+// pdftesseractocrengine.cpp | Pdf4QtOcrTesseract/pdftesseractocrengine.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -21,6 +22,7 @@
 // SOFTWARE.
 
 #include "pdftesseractocrengine.h"
+#include "pdfimagescaling.h"
 
 #include <QDir>
 #include <QFile>
@@ -606,7 +608,7 @@ public:
         if (longerSide > MaximumOrientationDimension)
         {
             const double scale = double(MaximumOrientationDimension) / double(longerSide);
-            image = image.scaled(qMax(1, qRound(image.width() * scale)), qMax(1, qRound(image.height() * scale)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            image = PDFImageScaling::resize(image, QSize(qMax(1, qRound(image.width() * scale)), qMax(1, qRound(image.height() * scale))));
             dpi = qMax(70.0, sourceDpi * scale);
         }
 

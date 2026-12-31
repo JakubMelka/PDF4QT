@@ -1,3 +1,4 @@
+# CMakeLists.txt | Pdf4QtLibCore/CMakeLists.txt | rev 1.8.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -603,7 +604,7 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
 
 # Search the selected Blend2D headers before common dependency prefixes,
 # which may also contain a different version of Blend2D.
-target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d)
+target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d Pdf4QtImageProcessing)
 
 if(PDF4QT_READER_ONLY)
     target_compile_definitions(Pdf4QtLibCore PRIVATE PDF4QT_READER_ONLY=1)

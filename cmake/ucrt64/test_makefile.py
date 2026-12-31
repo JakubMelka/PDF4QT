@@ -1,4 +1,4 @@
-# test_makefile.py | cmake/ucrt64/test_makefile.py | rev 1.7.2
+# test_makefile.py | cmake/ucrt64/test_makefile.py | rev 1.8.0
 """Offline checks of the MSYS2 dependency recipes using GNU Make."""
 import hashlib
 from pathlib import Path
@@ -25,6 +25,16 @@ class MakefileTests(unittest.TestCase):
                                 cwd=self.root, text=True, capture_output=True)
         self.assertNotIn("awk:", result.stderr)
         return result
+
+    def test_simd_default_and_override(self):
+        for args, enabled in (((), "ON"), (("SIMD=OFF",), "OFF")):
+            with self.subTest(enabled=enabled):
+                result = self.make("-n", "-o", "check-source", "-o", "blend2d", "configure", *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"-DPDF4QT_ENABLE_SIMD={enabled}", result.stdout)
+                self.assertIn("-DPDF4QT_READER_ONLY=ON", result.stdout)
+                for feature in ("OCR", "SCANNER", "SPEECH", "MCP"):
+                    self.assertIn(f"-DPDF4QT_ENABLE_{feature}=OFF", result.stdout)
 
     def test_pins_without_overlays(self):
         for name, jit in (("blend2d", "OFF"), ("asmjit", "ON")):

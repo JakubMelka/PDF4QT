@@ -14,7 +14,7 @@ related: /settings/viewing, /help/settings, /help/read-documents, /help/color-mo
 | --- | --- | --- |
 | [Antialiasing](/settings/viewing#antialiasing) | Smooths the edges of lines, shapes and other vector graphics | On |
 | [Text antialiasing](/settings/viewing#text-antialiasing) | Smooths the edges of letters | On |
-| [Smooth pictures](/settings/viewing#smooth-pictures) | Pictures are scaled by a high-quality method, so they are not jagged when the zoom differs from their resolution | On |
+| [Smooth pictures](/settings/viewing#smooth-pictures) | Retained for older profiles. Raster images always use filtered scaling at every zoom level. | On |
 | [Display annotations](/settings/viewing#display-annotations) | Shows comments, highlights, stamps, links and form fields over the pages | On |
 | [Adjust colors of annotations](/settings/viewing#adjust-colors-of-annotations) | A [color mode](/help/color-modes) recolors the annotations too, not only the page | On |
 | [Clip to crop box](/settings/viewing#clip-to-crop-box) | Hides the content outside of the crop box (the visible area the page is cut to), for example printer marks | On |

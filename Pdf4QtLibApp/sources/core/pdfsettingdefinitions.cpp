@@ -1,3 +1,4 @@
+// pdfsettingdefinitions.cpp | Pdf4QtLibApp/sources/core/pdfsettingdefinitions.cpp | rev 1.8.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -168,7 +169,7 @@ void PDFSettingDefinitions::registerDocument(PDFSettingRegistry* registry)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Page display")))
                       .setAnchor(QStringLiteral("smooth-pictures"))
                       .setTitle(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Smooth pictures"))
-                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Interpolate images when they are scaled"))
+                      .setDescription(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Retained for compatibility. Image scaling always uses filtering."))
                       .setKeywords({ QStringLiteral("images"), QStringLiteral("interpolation"), QStringLiteral("rendering") }));
     add(registry, PDFSettingDefinition::createBool(PDFSettingKeys::viewingShowAnnotations(), true)
                       .setSection(sectionViewing(), QStringLiteral(QT_TRANSLATE_NOOP("pdf::PDFSettingDefinitions", "Page display")))
