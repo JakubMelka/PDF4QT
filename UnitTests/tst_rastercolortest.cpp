@@ -1598,6 +1598,8 @@ void RasterColorTest::labProfile_data()
     QTest::newRow("range with a wrong number of values") << QByteArray("/Range [0 1 0 1]") << -128.0 << 127.0;
     QTest::newRow("range with the maximum before the minimum") << QByteArray("/Range [100 0 127 -128 127 -128]") << -128.0 << 127.0;
     QTest::newRow("range with one wrong pair") << QByteArray("/Range [0 100 -20 20 20 -20]") << -128.0 << 127.0;
+    QTest::newRow("range with an item that is not a number") << QByteArray("/Range [0 100 /X 20 -20 20]") << -128.0 << 127.0;
+    QTest::newRow("longer range") << QByteArray("/Range [0 100 -20 20 -20 20 0 1]") << -128.0 << 127.0;
     QTest::newRow("range of the profile") << QByteArray("/Range [0 100 -128 127 -128 127]") << -128.0 << 127.0;
     QTest::newRow("a part of the range") << QByteArray("/Range [0 100 -20 20 -20 20]") << -20.0 << 20.0;
     QTest::newRow("alternate space Lab") << QByteArray("/Alternate [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]") << -128.0 << 127.0;
