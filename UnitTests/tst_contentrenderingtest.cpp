@@ -113,6 +113,7 @@ class ContentRenderingTest : public QObject
 
 private Q_SLOTS:
     void parallelImageErrors();
+    void cmykImageWithoutProfile();
     void placedImage_data();
     void placedImage();
     void imageOpacity_data();
@@ -305,6 +306,45 @@ void ContentRenderingTest::parallelImageErrors()
             QCOMPARE(image.pixel(0, y), qRgb(0, 255, 255));
             QCOMPARE(image.pixel(1, y), qRgb(255, 0, 255));
             QCOMPARE(image.pixel(2, y), qRgb(255, 255, 0));
+        }
+    }
+}
+
+void ContentRenderingTest::cmykImageWithoutProfile()
+{
+    pdf::PDFCMSManager manager(nullptr);
+    pdf::PDFCMSSettings settings = manager.getDefaultSettings();
+    settings.deviceCMYK = QStringLiteral("missing-test-profile");
+    settings.isConsiderOutputIntent = false;
+    manager.setSettings(settings);
+    const pdf::PDFCMSPointer cms = manager.getCurrentCMS();
+    const auto colorSpace = pdf::PDFAbstractColorSpace::createDeviceColorSpaceByName(nullptr, nullptr, nullptr, "DeviceCMYK");
+    pdf::PDFRenderErrorReporterDummy reporter;
+
+    // All pairs of an ink and the black channel, with padding after each row.
+    constexpr int WIDTH = 256;
+    constexpr int STRIDE = 4 * WIDTH + 1;
+    QByteArray samples(STRIDE * 256, char(0x7f));
+    for (int k = 0; k < 256; ++k)
+    {
+        for (int c = 0; c < WIDTH; ++c)
+        {
+            char* pixel = samples.data() + k * STRIDE + c * 4;
+            pixel[0] = pixel[1] = pixel[2] = char(c);
+            pixel[3] = char(k);
+        }
+    }
+
+    const pdf::PDFImageData data(4, 8, WIDTH, 256, STRIDE, pdf::PDFImageData::MaskingType::None, samples, {}, {}, {});
+    const QImage image = colorSpace->getImage(data, pdf::PDFImageData(), cms.data(), pdf::RenderingIntent::Perceptual, &reporter, nullptr);
+    QCOMPARE(image.size(), QSize(WIDTH, 256));
+    for (int k = 0; k < 256; ++k)
+    {
+        for (int c = 0; c < WIDTH; ++c)
+        {
+            // The old per-pixel fallback is Qt's CMYK conversion.
+            const float ink = float(c / 255.0);
+            QCOMPARE(image.pixel(c, k), QColor::fromCmykF(ink, ink, ink, float(k / 255.0)).rgb());
         }
     }
 }

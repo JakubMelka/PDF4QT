@@ -447,7 +447,7 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                         unsigned char* outputLine = pixels + i * stride;
 
                         std::vector<float>& inputColors = s_rowInputColors;
-                        inputColors.resize(imageWidth * componentCount);
+                        inputColors.resize(size_t(imageWidth) * componentCount);
                         auto itInputColor = inputColors.begin();
 
                         if (decodeTransform.hasDecode())
@@ -460,6 +460,14 @@ QImage PDFAbstractColorSpace::getImage(const PDFImageData& imageData,
                                     *itInputColor++ = decodeTransform.decode(value, k, max);
                                 }
                             }
+                        }
+                        else if (imageData.getBitsPerComponent() == 8 && imageData.getStride() >= inputColors.size())
+                        {
+                            // JPEG samples without a Decode array are already byte-aligned.
+                            // getRow checks the full stride. Skip any padding at its end.
+                            const unsigned char* row = imageData.getRow(i);
+                            std::transform(row, row + inputColors.size(), itInputColor,
+                                           [coefficient](unsigned char value) { return float(value * coefficient); });
                         }
                         else
                         {

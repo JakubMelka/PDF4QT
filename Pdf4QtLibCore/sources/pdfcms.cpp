@@ -67,8 +67,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <Windows.h>
-#include <Icm.h>
+#include <windows.h>
+#include <icm.h>
 #if defined(PDF4QT_USE_PRAGMA_LIB)
 #pragma comment(lib, "Mscms")
 #endif
@@ -425,6 +425,13 @@ bool PDFLittleCMS::fillRGBBufferFromDeviceCMYK(const std::vector<float>& colors,
     if (!transform)
     {
         reporter->reportRenderErrorOnce(RenderErrorType::Error, PDFTranslationContext::tr("Conversion from CMYK to output device using CMS failed."));
+        // Without a device profile the scalar transform will also fail for
+        // every pixel. Use the generic CMYK conversion for the entire row.
+        if (!m_profiles[CMYK])
+        {
+            static const PDFCMSGeneric fallback;
+            return fallback.fillRGBBufferFromDeviceCMYK(colors, intent, outputBuffer, reporter);
+        }
         return false;
     }
 
