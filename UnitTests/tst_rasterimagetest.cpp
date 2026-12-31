@@ -229,6 +229,10 @@ private slots:
     void tableByThreads();
     void tableOfPicture_data();
     void tableOfPicture();
+    void tableOfCells_data();
+    void tableOfCells();
+    void tableOfNestedCells_data();
+    void tableOfNestedCells();
 
     // JPEG 2000
     void jpeg2000Depths_data();
@@ -269,6 +273,9 @@ private slots:
     void changedScenes();
 
 private:
+    /// The page has the same bits with the tables of the colors of images and without them, and \p tableCount of them are made
+    static void compareTables(RasterTestPage& page, int tableCount);
+
     using Settings = PDFRasterDrawListSettings;
     using SettingsFunction = std::function<void(Settings&)>;
     using Kind = RasterTestImage::Kind;
@@ -1299,6 +1306,8 @@ void RasterImageTest::joinedKinds_data()
     addRow("spaces", "IMAGE", "INKS", 1);
     addRow("spaces, overprint", "/OVERPRINT gs IMAGE", "/OVERPRINT gs INKS", 2);
     addRow("one space, overprint", "/OVERPRINT gs INKS", "/OVERPRINT gs INKS", 1);
+    addRow("equal spaces, overprint", "/OVERPRINT gs INKS", "/OVERPRINT gs EQUALINKS", 1);
+    addRow("functions of one ink, overprint", "/OVERPRINT gs INKS", "/OVERPRINT gs OTHERINKS", 2);
     addRow("spaces, overprint that is not used", "/OVERPRINT gs IMAGE", "/OVERPRINT gs INKS", 1, false);
     addRow("intents", "/Perceptual ri IMAGE", "/Saturation ri IMAGE", 1);
     addRow("black point", "/BLACKON gs IMAGE", "/BLACKOFF gs IMAGE", 1);
@@ -1314,6 +1323,9 @@ void RasterImageTest::joinedKinds_data()
     addRow("stencils, DeviceCMYK", "0 0.8 0 0 k STENCIL", "0 0.8 0 0 k STENCIL", 1);
     addRow("stencils, DeviceCMYK and the name of its default", "0 0.8 0 0 k STENCIL", "/DefaultCMYK cs 0 0.8 0 0 scn STENCIL", 2);
     addRow("stencils, functions of one ink", "/ORANGE cs 0.6 scn STENCIL", "/OTHERORANGE cs 0.6 scn STENCIL", 2);
+    addRow("stencils, equal spaces of one ink", "/ORANGE cs 0.6 scn STENCIL", "/EQUALORANGE cs 0.6 scn STENCIL", 1);
+    addRow("stencils, equal spaces of two inks", "/TWOINKS cs 0.6 0.2 scn STENCIL", "/EQUALTWOINKS cs 0.6 0.2 scn STENCIL", 1);
+    addRow("stencils, functions of two inks", "/TWOINKS cs 0.6 0.2 scn STENCIL", "/OTHERTWOINKS cs 0.6 0.2 scn STENCIL", 2);
     addRow("stencils, inks", "/ORANGE cs 0.6 scn STENCIL", "/GREEN cs 0.6 scn STENCIL", 2);
     addRow("stencils, one pattern", "/Pattern cs /CELLS scn STENCIL", "/Pattern cs /CELLS scn STENCIL", 1);
     addRow("stencils, one pattern, opacities", "/Pattern cs /CELLS scn /HALF gs STENCIL", "/Pattern cs /CELLS scn /ALMOST gs STENCIL", 2);
@@ -1338,11 +1350,16 @@ void RasterImageTest::joinedKinds()
         { "/MULTIPLY", page.addState("/BM /Multiply") }, { "/AISON", page.addState("/AIS true") },
         { "/STROKE", page.addState("/CA 0.5") }, { "/OVERPRINT", page.addState("/op true") },
         { "/ORANGE", page.addColorSpace(orange) }, { "/OTHERORANGE", page.addColorSpace(RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.3, 1, 0 })) },
+        { "/EQUALORANGE", page.addColorSpace(orange) },
+        { "/TWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.7, 1, 0, 0 } })) }, { "/EQUALTWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.7, 1, 0, 0 } })) },
+        { "/OTHERTWOINKS", page.addColorSpace(page.createDeviceN({ "Orange", "Violet" }, { { 0, 0.5, 1, 0 }, { 0.6, 1, 0, 0 } })) },
         { "/GREEN", page.addColorSpace(RasterTestPage::createSeparation("Green", "/DeviceCMYK", { 0, 0, 0, 0 }, { 1, 0, 1, 0 })) },
         { "/CELLS", page.addTilingPattern("0 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }, { "/OTHER", page.addTilingPattern("0.5 g 0 0 20 20 re f", QRectF(0, 0, 20, 20), 20.0, 20.0) }
     };
     const QByteArray image = page.addImage(RasterTestImageData{ 1, 1, 8, "/DeviceGray", { 51 }, QByteArray() });
     const QByteArray inks = page.addImage(RasterTestImageData{ 1, 1, 8, orange, { 51 }, QByteArray() });
+    const QByteArray equalInks = page.addImage(RasterTestImageData{ 1, 1, 8, orange, { 102 }, QByteArray() });
+    const QByteArray otherInks = page.addImage(RasterTestImageData{ 1, 1, 8, RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.3, 1, 0 }), { 51 }, QByteArray() });
     const QByteArray stencil = page.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" });
     for (int i = 0; i < 2; ++i)
     {
@@ -1350,6 +1367,8 @@ void RasterImageTest::joinedKinds()
         QByteArray content = i == 0 ? first : second;
         std::for_each(names.cbegin(), names.cend(), [&content](const std::pair<QByteArray, QByteArray>& name) { content.replace(name.first, name.second); });
         content.replace("IMAGE", drawImage(image, matrix));
+        content.replace("EQUALINKS", drawImage(equalInks, matrix));
+        content.replace("OTHERINKS", drawImage(otherInks, matrix));
         content.replace("INKS", drawImage(inks, matrix));
         content.replace("STENCIL", drawImage(stencil, matrix));
         page.add("q " + content + "Q ");
@@ -1428,6 +1447,10 @@ void RasterImageTest::transparentStrips_data()
             QTest::addRow("%s, %.2f px", type, size) << QByteArray(type) << size << 0.0;
         }
     }
+    for (const char* type : { "Separation", "DeviceN", "Separation, overprint" })
+    {
+        QTest::newRow(type) << QByteArray(type) << 0.25 << 0.0;
+    }
     QTest::newRow("gaps") << QByteArray("plain") << 0.4 << 0.04;
 }
 
@@ -1458,12 +1481,29 @@ void RasterImageTest::transparentStrips()
         content += "/Pattern cs " + page.addShadingPattern("/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 0.0 }, { 0.0 })) + " scn ";
     }
     const int count = int(100.0 / (size + gap));
+
+    // Two equal spaces are different objects of the document
+    std::array<QByteArray, 2> inks;
+    std::array<QByteArray, 2> inkImages;
+    const bool isInkStencil = type == "Separation" || type == "DeviceN";
+    if (isInkStencil || type == "Separation, overprint")
+    {
+        for (size_t i = 0; i < inks.size(); ++i)
+        {
+            const QByteArray space = type == "DeviceN" ? page.createDeviceN({ "Orange" }, { { 0, 0.5, 1, 0 } }) : RasterTestPage::createSeparation("Orange", "/DeviceCMYK", { 0, 0, 0, 0 }, { 0, 0.5, 1, 0 });
+            inks[i] = page.addColorSpace(space) + " cs 1 scn ";
+            inkImages[i] = page.addImage(RasterTestImageData{ 1, 1, 8, space, { 255 }, QByteArray() });
+        }
+        content += page.addState("/op true") + " gs ";
+    }
     for (int i = 0; i < count; ++i)
     {
-        const QByteArray strip = drawImage(type == "SMask" || (type == "soft and plain" && i % 2 == 0) ? soft : type == "key" ? key : isTiling || type == "shading" ? stencil : plain,
+        const QByteArray strip = drawImage(type == "SMask" || (type == "soft and plain" && i % 2 == 0) ? soft : type == "key" ? key : isTiling || type == "shading" || isInkStencil ? stencil :
+                                           type == "Separation, overprint" ? inkImages[size_t(i % 2)] : plain,
                                            createMatrix(QRectF(20.0, 30.0 + i * (size + gap), 100.0, size), 0, false));
         const QByteArray prefix = type == "clip" ? QByteArray("25.5 10 80 160 re W n ") : type == "intents" ? QByteArray(i % 2 == 0 ? "/Perceptual ri " : "/Saturation ri ") :
-                                  type == "soft and plain" ? (i % 2 == 0 ? whole : half) : type == "alphas" ? page.addState(i % 2 == 0 ? "/ca 0.5" : "/ca 0.500001") + " gs " : QByteArray();
+                                  type == "soft and plain" ? (i % 2 == 0 ? whole : half) : type == "alphas" ? page.addState(i % 2 == 0 ? "/ca 0.5" : "/ca 0.500001") + " gs " :
+                                  isInkStencil ? inks[size_t(i % 2)] : QByteArray();
         content += "q " + prefix + strip + "Q ";
     }
     page.add(content);
@@ -3034,6 +3074,50 @@ void RasterImageTest::tableByThreads()
     }
 }
 
+void RasterImageTest::compareTables(RasterTestPage& page, int tableCount)
+{
+    // The second picture has less memory than a table of four planes needs
+    const PDFDocument document = page.build();
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    options.spotInks = { "Green" };
+    RasterTestTileDrawer drawer(Kind::PageGroup);
+    PDFRasterDrawListSettings settings;
+    drawer.setSettingsFunction([&settings](Settings& listSettings) { settings = listSettings; });
+    const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, options);
+    QVERIFY(list.errors.isEmpty() && list.drawList->isValid());
+    const RasterTestImage result = drawer.draw(document, 0, options);
+
+    // The same list with a preparation that is known here
+    const PDFRasterContentFactory sourceFactory;
+    settings.sourceFactory = &sourceFactory;
+    PDFRasterDrawListRoot root;
+    root.nesting.preparation = std::make_shared<PDFRasterPreparation>(settings);
+    const PDFRasterDrawList known(*list.scene, settings, root);
+    QVERIFY(known.isValid());
+    std::set<const PDFRasterImageColors*> tables;
+    for (const auto& [key, entry] : root.nesting.preparation->imageColors)
+    {
+        if (entry.colors->hasTable())
+        {
+            tables.insert(entry.colors.get());
+        }
+    }
+    QCOMPARE(int(tables.size()), tableCount);
+
+    drawer.setSettingsFunction([](Settings& listSettings) { listSettings.maximumPreparationMemory = 8 * qint64(65536) * 3 * 4; });
+    const RasterTestImage expected = drawer.draw(document, 0, options);
+    QVERIFY(result.isValid() && expected.isValid() && expected.errors.isEmpty());
+    QCOMPARE(result.values.size(), expected.values.size());
+    for (size_t i = 0; i < result.values.size(); ++i)
+    {
+        if (std::bit_cast<quint32>(result.values[i]) != std::bit_cast<quint32>(expected.values[i]))
+        {
+            QFAIL(qPrintable(QString("%1: %2, expected %3").arg(i).arg(result.values[i]).arg(expected.values[i])));
+        }
+    }
+}
+
 void RasterImageTest::tableOfPicture_data()
 {
     QTest::addColumn<QByteArray>("type");
@@ -3053,7 +3137,6 @@ void RasterImageTest::tableOfPicture_data()
 
 void RasterImageTest::tableOfPicture()
 {
-    // A page has the same bits with the table and without it. The second one has less memory than a table of four planes needs.
     QFETCH(QByteArray, type);
     QFETCH(int, tableCount);
     RasterTestPage page;
@@ -3111,50 +3194,118 @@ void RasterImageTest::tableOfPicture()
         }
     }
 
-    const PDFDocument document = page.build();
-    RasterTestDrawOptions options;
-    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
-    options.spotInks = { "Green" };
-    RasterTestTileDrawer drawer(Kind::PageGroup);
-    PDFRasterDrawListSettings settings;
-    drawer.setSettingsFunction([&settings](Settings& listSettings) { settings = listSettings; });
-    const RasterTestTileDrawer::Page list = drawer.createPage(document, 0, options);
-    QVERIFY(list.errors.isEmpty() && list.drawList->isValid());
-    const RasterTestImage result = drawer.draw(document, 0, options);
-
-    // The same list with a preparation that is known here
-    const PDFRasterContentFactory sourceFactory;
-    settings.sourceFactory = &sourceFactory;
-    PDFRasterDrawListRoot root;
-    root.nesting.preparation = std::make_shared<PDFRasterPreparation>(settings);
-    const PDFRasterDrawList known(*list.scene, settings, root);
-    QVERIFY(known.isValid());
-    std::set<const PDFRasterImageColors*> tables;
-    for (const auto& [key, entry] : root.nesting.preparation->imageColors)
-    {
-        if (entry.colors->hasTable())
-        {
-            tables.insert(entry.colors.get());
-        }
-    }
-    QCOMPARE(int(tables.size()), tableCount);
-
-    drawer.setSettingsFunction([](Settings& listSettings) { listSettings.maximumPreparationMemory = 8 * qint64(65536) * 3 * 4; });
-    const RasterTestImage expected = drawer.draw(document, 0, options);
-    QVERIFY(result.isValid() && expected.isValid() && expected.errors.isEmpty());
-    QCOMPARE(result.values.size(), expected.values.size());
-    for (size_t i = 0; i < result.values.size(); ++i)
-    {
-        if (std::bit_cast<quint32>(result.values[i]) != std::bit_cast<quint32>(expected.values[i]))
-        {
-            QFAIL(qPrintable(QString("%1: %2, expected %3").arg(i).arg(result.values[i]).arg(expected.values[i])));
-        }
-    }
+    compareTables(page, tableCount);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 //  JPEG 2000
 // ---------------------------------------------------------------------------------------------------------------------
+
+void RasterImageTest::tableOfCells_data()
+{
+    // The page has 40,000 pixels and a table is made for 65,536 painted ones. $ is an image without its matrix, @ the space of the patterns.
+    QTest::addColumn<QByteArray>("cell");
+    QTest::addColumn<QRectF>("box");
+    QTest::addColumn<double>("step");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<int>("tableCount");
+    const auto addRow = [](const char* name, const char* cell, const QRectF& box, double step, const char* content, int tableCount) { QTest::newRow(name) << QByteArray(cell) << box << step << QByteArray(content) << tableCount; };
+    const QRectF small(0, 0, 40.3, 40.3);
+    const QRectF large(0, 0, 200, 200);
+    constexpr const char* PAGE = "@ 0 0 200 200 re f ";
+    constexpr const char* PAGES = "@ 0 0 200 200 re f @ 0 0 200 200 re f ";
+    constexpr const char* FULL = "q 40.3 0 0 40.3 0 0 cm $ Q ";
+    addRow("one object", FULL, small, 40.3, PAGE, 0);
+    addRow("two objects", FULL, small, 40.3, PAGES, 1);
+    addRow("small parts of the cells", "q 10 0 0 10 3 5 cm $ Q ", small, 40.3, PAGES, 0);
+    addRow("many objects", FULL, small, 40.3, "@ 0 0 200 90 re f @ 0 90 200 80 re f @ 0 170 200 30 re f @ 20 0 180 200 re f ", 1);
+    addRow("the page and the cells", FULL, small, 40.3, "q 200 0 0 200 0 0 cm $ Q @ 0 0 200 200 re f ", 1);
+    addRow("the cells and the page", FULL, small, 40.3, "@ 0 0 200 200 re f q 200 0 0 200 0 0 cm $ Q ", 1);
+    addRow("a part of the page and the cells", FULL, small, 40.3, "q 100 0 0 100 0 0 cm $ Q @ 0 0 200 200 re f ", 0);
+
+    // One cell is visible, however large its step is; the images are over each other
+    addRow("large step", "q 200 0 0 200 0 0 cm $ Q ", large, 1000.0, PAGES, 1);
+    addRow("large step, one object", "q 200 0 0 200 0 0 cm $ Q ", large, 1000.0, PAGE, 0);
+    addRow("visible part of the cell", "q 100 0 0 200 0 0 cm $ Q q 100 0 0 200 0 0 cm $ Q ", large, 1000.0, "@ 0 0 100 200 re f @ 0 0 100 200 re f ", 1);
+    addRow("part of the cell without the image", "q 100 0 0 200 0 0 cm $ Q q 100 0 0 200 0 0 cm $ Q ", large, 1000.0, "@ 101 0 99 200 re f @ 101 0 99 200 re f ", 0);
+    addRow("cut away", "q 200 0 0 200 0 0 cm $ Q q 200 0 0 200 0 0 cm $ Q ", large, 1000.0, "@ 50 60 20 20 re f ", 0);
+
+    // A cell larger than the picture is prepared at each place
+    const QRectF huge(-50, -50, 400, 400);
+    addRow("cells at their places", "q 400 0 0 400 -50 -50 cm $ Q ", huge, 400.0, PAGES, 1);
+    addRow("cells at their places, one object", "q 400 0 0 400 -50 -50 cm $ Q ", huge, 400.0, PAGE, 0);
+    addRow("cells at their places, cut away", "q 400 0 0 400 -50 -50 cm $ Q q 400 0 0 400 -50 -50 cm $ Q ", huge, 400.0, "@ 50 60 20 20 re f ", 0);
+
+    // The period is drawn once, whatever is painted by it: 40 x 40 pixels, or 32 x 32 pixels under 39 cells with two images
+    addRow("period", "q 40 0 0 40 0 0 cm $ Q ", QRectF(0, 0, 40, 40), 40.0, "@ 0 0 200 200 re f @ 0 0 200 200 re f @ 0 0 200 200 re f ", 0);
+    addRow("period of overlapping cells", "q 200 0 0 200 0 0 cm $ Q q 200 0 0 200 0 0 cm $ Q ", large, 32.0, "@ 0 0 10 10 re f ", 1);
+
+    addRow("strips", "q 40.3 0 0 0.4 0 0 cm $ Q q 40.3 0 0 0.4 0 0.4 cm $ Q q 40.3 0 0 39.5 0 0.8 cm $ Q ", small, 40.3, PAGES, 1);
+}
+
+void RasterImageTest::tableOfCells()
+{
+    // The images in the cells of a pattern are painted at many places
+    QFETCH(QByteArray, cell);
+    QFETCH(QRectF, box);
+    QFETCH(double, step);
+    QFETCH(QByteArray, content);
+    QFETCH(int, tableCount);
+    RasterTestPage page;
+    page.setGroup("/CS " + page.createIccBased(RasterTestProfiles::createCmyk(), 4));
+    const QByteArray image = page.addImage(RasterTestImageData::createRandom(30, 30, 8, 1, page.createIccBased(RasterTestProfiles::createGray(1.8), 1), 3)) + " Do";
+    const QByteArray pattern = page.addTilingPattern(cell.replace("$", image), box, step, step);
+    page.add(content.replace("$", image).replace("@", "/Pattern cs " + pattern + " scn"));
+    compareTables(page, tableCount);
+}
+
+void RasterImageTest::tableOfNestedCells_data()
+{
+    // An image of 10.3 x 10.3 pixels in the inner cells, their object fills the outer ones
+    QTest::addColumn<QByteArray>("type");
+    QTest::addColumn<double>("innerStep");
+    QTest::addColumn<int>("objectCount");
+    QTest::addColumn<int>("tableCount");
+    for (const char* type : { "pattern", "stencil", "soft mask" })
+    {
+        QTest::addRow("%s, one object", type) << QByteArray(type) << 10.3 << 1 << 0;
+        QTest::addRow("%s, two objects", type) << QByteArray(type) << 10.3 << 2 << 1;
+    }
+
+    // The inner cells have a period, but the outer cells move it to parts of the pixels
+    QTest::newRow("period in a pattern, one object") << QByteArray("pattern") << 10.0 << 1 << 0;
+    QTest::newRow("period in a pattern, two objects") << QByteArray("pattern") << 10.0 << 2 << 1;
+}
+
+void RasterImageTest::tableOfNestedCells()
+{
+    QFETCH(QByteArray, type);
+    QFETCH(double, innerStep);
+    QFETCH(int, objectCount);
+    QFETCH(int, tableCount);
+    RasterTestPage page;
+    page.setGroup("/CS " + page.createIccBased(RasterTestProfiles::createCmyk(), 4));
+    const QByteArray gray = page.createIccBased(RasterTestProfiles::createGray(1.8), 1);
+    const QByteArray image = page.addImage(RasterTestImageData::createRandom(30, 30, 8, 1, gray, 3)) + " Do ";
+    const QByteArray size = QByteArray::number(innerStep);
+    const QByteArray inner = "/Pattern cs " + page.addTilingPattern("q " + size + " 0 0 " + size + " 0 0 cm " + image + "Q ", QRectF(0, 0, innerStep, innerStep), innerStep, innerStep) + " scn ";
+    QByteArray cell = inner + "0 0 50.7 50.7 re f ";
+    if (type == "stencil")
+    {
+        cell = inner + "q 50.7 0 0 50.7 0 0 cm " + page.addImage(RasterTestImageData{ 1, 1, 1, "", { 0 }, "/ImageMask true" }) + " Do Q ";
+    }
+    else if (type == "soft mask")
+    {
+        const QByteArray group = page.addGroup("q 50.7 0 0 50.7 0 0 cm " + image + "Q ", true, false, page.createIccBased(RasterTestProfiles::createRgb(2.2), 3));
+        cell = page.addState("/SMask " + page.createSoftMask("Luminosity", group)) + " gs 0.2 g 0 0 50.7 50.7 re f ";
+    }
+    const QByteArray outer = page.addTilingPattern(cell, QRectF(0, 0, 50.7, 50.7), 50.7, 50.7);
+    for (int i = 0; i < objectCount; ++i)
+    {
+        page.add("/Pattern cs " + outer + " scn 0 0 200 200 re f ");
+    }
+    compareTables(page, tableCount);
+}
 
 void RasterImageTest::jpeg2000Depths_data()
 {

@@ -197,6 +197,7 @@ public:
     virtual qint64 getWork() const override;
     virtual qint64 getLimitedWork() const override { return m_drawList ? m_drawList->getLimitedWork() : 0; }
     virtual std::optional<float> getConstant(const QRect& area, const QPointF& offset) const override;
+    virtual void addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual PDFRasterFill getValues(const PDFRasterPlane& plane, const QPointF& offset, PDFTileRenderer& renderer) const override;
 
@@ -292,6 +293,14 @@ std::optional<float> PDFRasterGroupMask::getConstant(const QRect& area, const QP
         return std::nullopt;
     }
     return m_outerValue;
+}
+
+void PDFRasterGroupMask::addDrawing(const PDFRasterDrawing& drawing, PDFRasterPreparation& preparation) const
+{
+    if (m_drawList)
+    {
+        m_drawList->addDrawing(drawing, preparation);
+    }
 }
 
 qint64 PDFRasterGroupMask::getWork() const

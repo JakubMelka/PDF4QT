@@ -233,8 +233,8 @@ public:
         return std::nullopt;
     }
 
-    /// The numbers of the /Range array of a dictionary, as many as \p count (no value, when the array is not there
-    /// or not of numbers)
+    /// The numbers of the /Range array of a dictionary, as many as \p count (no value, when the array is not there, not of
+    /// numbers, or has a minimum over the maximum: PDFAbstractColorSpace::readRanges)
     static std::optional<std::vector<PDFReal>> getRange(const PDFDocument* document, const PDFDictionary* dictionary, size_t count)
     {
         if (!dictionary || !dictionary->hasKey("Range"))
@@ -253,6 +253,10 @@ public:
         {
             const std::optional<PDFReal> number = getNumber(document->getObject(rangeObject.getArray()->getItem(i)));
             if (!number || !std::isfinite(*number))
+            {
+                return std::nullopt;
+            }
+            if (i % 2 == 1 && result.back() > *number)
             {
                 return std::nullopt;
             }
@@ -423,10 +427,6 @@ public:
             {
                 // ISO 32000-2, 8.6.5.4: L* 0 ... 100; a*, b* by /Range [amin amax bmin bmax], default -100 ... 100
                 const std::vector<PDFReal> range = getRange(document, parameters, 4).value_or(std::vector<PDFReal>{ -100.0, 100.0, -100.0, 100.0 });
-                if (range[0] > range[1] || range[2] > range[3])
-                {
-                    return false;
-                }
                 space->components = { createComponent(PDFContentColorSpaces::tr("L*"), 0.0, 0.0, 100.0),
                                       createComponent(PDFContentColorSpaces::tr("a*"), 0.0, range[0], range[1]),
                                       createComponent(PDFContentColorSpaces::tr("b*"), 0.0, range[2], range[3]) };
