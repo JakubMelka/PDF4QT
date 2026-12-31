@@ -2992,8 +2992,8 @@ void AppAnnotateTest::languageChange()
     popup->getAlignmentControl()->setCurrentIndex(2);
 
     // Every text is retranslated (the segments are created again, the value stays)
-    AnnotateTestTranslator* translator = new AnnotateTestTranslator(qApp);
-    QCoreApplication::installTranslator(translator);
+    AnnotateTestTranslator translator(nullptr);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
     pdftest::AppDocumentFixture::settle();
     QVERIFY(popup->getTitleLabel()->text().startsWith(QStringLiteral("§")));
     QVERIFY(popup->getAddButton()->text().startsWith(QStringLiteral("§")));
@@ -3004,8 +3004,7 @@ void AppAnnotateTest::languageChange()
     QVERIFY(creator->getToolBar()->getNameLabel()->text().startsWith(QStringLiteral("§")));
     QVERIFY(creator->getToolBar()->getColorTargetControl());
 
-    QCoreApplication::removeTranslator(translator);
-    delete translator;
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
     pdftest::AppDocumentFixture::settle();
     QCOMPARE(creator->getToolBar()->getNameLabel()->text(), QStringLiteral("Ellipse"));
     creator->endTool();

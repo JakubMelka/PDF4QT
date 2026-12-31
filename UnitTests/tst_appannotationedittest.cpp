@@ -3680,8 +3680,8 @@ void AppAnnotationEditTest::reviewPropertiesLanguageChange()
     const bool isSubjectFocused = QApplication::focusWidget() == dialog->findChild<pdf::PDFLineEdit*>(QStringLiteral("propertiesSubject"));
     const pdf::PDFAnnotationProperties::Fields changedBefore = dialog->getChangedFields();
 
-    AnnotationEditTestTranslator* translator = new AnnotationEditTestTranslator(qApp);
-    QCoreApplication::installTranslator(translator);
+    AnnotationEditTestTranslator translator(nullptr);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
     fixture.settle();
     QCOMPARE(dialog->findChild<QPushButton*>(QStringLiteral("propertiesApply"))->text(), QStringLiteral("§Apply"));
     QCOMPARE(dialog->findChild<QPushButton*>(QStringLiteral("propertiesCancel"))->text(), QStringLiteral("§Cancel"));
@@ -3705,8 +3705,7 @@ void AppAnnotationEditTest::reviewPropertiesLanguageChange()
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(dialog->findChild<pdf::PDFLineEdit*>(QStringLiteral("propertiesSubject"))));
     }
 
-    QCoreApplication::removeTranslator(translator);
-    delete translator;
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
     fixture.settle();
     QCOMPARE(dialog->findChild<QPushButton*>(QStringLiteral("propertiesApply"))->text(), QObject::tr("Apply"));
 
@@ -3742,8 +3741,8 @@ void AppAnnotationEditTest::reviewDialogsLanguageChange()
     geometry->getReferencePointPicker()->setCurrentIndex(8);
     geometry->getField(QStringLiteral("width"))->setValue(original.width() + 20.0);
 
-    AnnotationEditTestTranslator* translator = new AnnotationEditTestTranslator(qApp);
-    QCoreApplication::installTranslator(translator);
+    AnnotationEditTestTranslator translator(nullptr);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
     fixture.settle();
     QCOMPARE(geometry->findChild<QPushButton*>(QStringLiteral("geometryApply"))->text(), QStringLiteral("\u00A7Apply"));
     QCOMPARE(geometry->findChild<QPushButton*>(QStringLiteral("geometryCancel"))->text(), QStringLiteral("\u00A7Cancel"));
@@ -3757,7 +3756,7 @@ void AppAnnotationEditTest::reviewDialogsLanguageChange()
     QCOMPARE(geometry->getUnitControl()->getCurrentIndex(), int(pdf::PDFAppAnnotationGeometryDialog::Unit::Points));
     QCOMPARE(geometry->getReferencePointPicker()->getCurrentIndex(), 8);
     QVERIFY(qAbs(geometry->getField(QStringLiteral("width"))->value() - (original.width() + 20.0)) < 0.1);
-    QCoreApplication::removeTranslator(translator);
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
     fixture.settle();
     QVERIFY(geometry->apply());
     fixture.settle();
@@ -3772,7 +3771,7 @@ void AppAnnotationEditTest::reviewDialogsLanguageChange()
     pdf::PDFAppCopyToPagesDialog* copy = pdf::PDFAppCopyToPagesDialog::open(controller, fixture.window);
     QVERIFY(copy);
     fixture.settle();
-    QCoreApplication::installTranslator(translator);
+    QVERIFY(QCoreApplication::installTranslator(&translator));
     fixture.settle();
     QCOMPARE(copy->findChild<QPushButton*>(QStringLiteral("copyToPagesCancel"))->text(), QStringLiteral("\u00A7Cancel"));
     QVERIFY(copy->getCopyButton()->text().startsWith(QStringLiteral("\u00A7")));
@@ -3782,8 +3781,7 @@ void AppAnnotationEditTest::reviewDialogsLanguageChange()
         isTitleTranslated = isTitleTranslated || label->text().startsWith(QStringLiteral("\u00A7Copy the"));
     }
     QVERIFY(isTitleTranslated);
-    QCoreApplication::removeTranslator(translator);
-    delete translator;
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
     fixture.settle();
     QCOMPARE(copy->findChild<QPushButton*>(QStringLiteral("copyToPagesCancel"))->text(), QObject::tr("Cancel"));
     copy->reject();
