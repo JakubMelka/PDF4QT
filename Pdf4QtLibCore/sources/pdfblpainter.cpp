@@ -21,11 +21,9 @@
 // SOFTWARE.
 
 #include "pdfblpainter.h"
-#include "pdffont.h"
 #include "pdfpathboolean.h"
 
 #include <QThread>
-#include <QRawFont>
 #include <QPainterPath>
 #include <QPaintEngine>
 #include <QPainterPathStroker>
@@ -593,7 +591,6 @@ private:
     void drawPathImpl(const QPainterPath& path, bool enableStroke, bool enableFill, bool forceFill = false);
 
     void setFillRule(Qt::FillRule fillRule);
-    void updateFont(QFont newFont);
     void setPathFillMode(PolygonDrawMode mode, QPainterPath& path);
     void updateClipping(std::optional<QRegion> clipRegion,
                         std::optional<QPainterPath> clipPath,
@@ -621,7 +618,6 @@ private:
 
     QPen m_currentPen;
     QBrush m_currentBrush;
-    QFont m_currentFont;
     QTransform m_currentTransform;
 
     bool m_currentIsClipEnabled = false;
@@ -746,7 +742,6 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
 
         setBLPen(m_blContext.value(), m_currentPen);
         setBLBrush(m_blContext.value(), m_currentBrush);
-        updateFont(QFont());
         return true;
     }
     else
@@ -769,21 +764,6 @@ bool PDFBLPaintEngine::end()
     m_blContext.reset();
     m_blOffscreenBuffer.reset();
     return success;
-}
-
-void PDFBLPaintEngine::updateFont(QFont newFont)
-{
-    m_currentFont = newFont;
-    m_currentFont.setHintingPreference(QFont::PreferNoHinting);
-
-    PDFReal pixelSize = m_currentFont.pixelSize();
-    if (pixelSize == -1)
-    {
-        PDFReal pointSizeF = m_currentFont.pointSizeF();
-        PDFReal dpi = m_qtOffscreenBuffer.logicalDpiY();
-        pixelSize = pointSizeF / 72 * dpi;
-        m_currentFont.setPixelSize(pixelSize);
-    }
 }
 
 void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
@@ -814,11 +794,6 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
     {
         m_currentTransform = updatedState.transform();
         blcompat::set_transform(*m_blContext, getBLMatrix(updatedState.transform()));
-    }
-
-    if (updatedState.state().testFlag(QPaintEngine::DirtyFont))
-    {
-        updateFont(updatedState.font());
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyClipEnabled))
