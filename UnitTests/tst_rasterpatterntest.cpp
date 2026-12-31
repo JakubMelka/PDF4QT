@@ -956,6 +956,10 @@ void RasterPatternTest::movedImages()
                 settings.sourceFactory = &factory;
                 settings.shortcuts.setFlag(Settings::RepeatCells, images.size() == 1);
                 images.push_back(drawScene(scene, settings));
+
+                // The same bits for other tiles, also where a side of a tile divides a cell
+                settings.tileSize = 64;
+                QVERIFY(isSame(drawScene(scene, settings).values, images.back().values));
                 QVERIFY(std::any_of(factory.tilingSources.cbegin(), factory.tilingSources.cend(), [isMovable](const auto& source) { return source && source->getMemorySize(64) > 0 && source->isMovable() == isMovable; }));
             }
             for (size_t i = 1; i < images.size(); ++i)

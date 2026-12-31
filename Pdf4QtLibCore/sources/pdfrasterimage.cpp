@@ -518,13 +518,21 @@ public:
     virtual QRect getBounds() const override;
     virtual bool isBackdropUsed() const override { return m_paintSource && m_paintSource->isBackdropUsed(); }
     virtual bool isMovable() const override { return !m_paintSource || m_paintSource->isMovable(); }
-    virtual qint64 getWork(const QRect& bounds) const override { return qint64(bounds.width()) * bounds.height() * m_pixelWork + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
+    virtual qint64 getWork(const QRect& bounds) const override { return getPixelWork(bounds) + DRAWING_WORK + (m_paintSource ? m_paintSource->getWork(bounds) : 0); }
     virtual qint64 getLimitedWork(const QRect& bounds) const override { return m_paintSource ? m_paintSource->getLimitedWork(bounds) : 0; }
     virtual void addObject(const QRect& bounds) const override;
     virtual qint64 getMemorySize(int tileSize) const override;
     virtual void getRows(const Rows& rows, PDFTileRenderer& renderer) const override;
 
+    /// Work of the pixels without that of the pattern. The rows are read by whole 16 pixels.
+    qint64 getPixelWork(const QRect& bounds) const { return qint64(PDFRasterImageHelper::getPaddedCount(bounds.width())) * bounds.height() * m_pixelWork; }
+
+    qint64 getPixelWork() const { return m_pixelWork; }
+
 private:
+    /// Measured: preparation of the filters and of the conversion for each drawing. It is most of the time of an image in a small cell of a pattern.
+    static constexpr qint64 DRAWING_WORK = 2000;
+
     /// The linear functions of the values of a component
     struct Component
     {
@@ -1070,7 +1078,7 @@ PDFRasterImageStripSource::PDFRasterImageStripSource(const PDFRasterSourceFactor
         m_hasOpacity = m_hasOpacity || strip.source->hasOpacity() || strip.alpha != 1.0f;
         m_components |= strip.source->getComponents();
         m_maximumHeight = std::max(m_maximumHeight, strip.area.height());
-        m_pixelWork = std::max(m_pixelWork, strip.source->getWork(QRect(0, 0, 1, 1)));
+        m_pixelWork = std::max(m_pixelWork, strip.source->getPixelWork());
         m_strips.push_back(std::move(strip));
     }
     std::stable_sort(m_strips.begin(), m_strips.end(), [](const Strip& first, const Strip& second) { return first.area.top() < second.area.top(); });
@@ -1134,7 +1142,7 @@ void PDFRasterImageStripSource::visitStrips(const QRect& area, const QPointF& of
 qint64 PDFRasterImageStripSource::getStripWork(const QRect& bounds) const
 {
     qint64 work = 0;
-    visitStrips(getOriented(bounds), QPointF(), [&work](const Strip& strip, const QRect& pixels) { work += strip.source->getWork(QRect(0, 0, PDFRasterImageHelper::getPaddedCount(pixels.width()), pixels.height())); });
+    visitStrips(getOriented(bounds), QPointF(), [&work](const Strip& strip, const QRect& pixels) { work += strip.source->getWork(QRect(QPoint(0, 0), pixels.size())); });
     return work;
 }
 
