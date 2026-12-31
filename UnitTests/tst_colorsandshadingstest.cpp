@@ -1078,8 +1078,8 @@ void ColorsAndShadingsTest::geometryRange()
 
 void ColorsAndShadingsTest::wrongRanges_data()
 {
-    // Tables 64 and 65: the minimum is before the maximum. An array with another order, with too large numbers or of another size is not valid, so it has
-    // no effect, also on the components with a right pair.
+    // Tables 64 and 65: the minimum is before the maximum. An array with another order, with too large numbers, with an item that is not a number or of
+    // another size is not valid, so it has no effect, also on the components with a right pair.
     QTest::addColumn<QByteArray>("space");
     QTest::addColumn<QByteArray>("range");
     QTest::addColumn<QList<double>>("expected");
@@ -1093,6 +1093,8 @@ void ColorsAndShadingsTest::wrongRanges_data()
     QTest::newRow("Lab, large number") << lab << "/Range [-20 20 0 " + huge + "]" << labDefault;
     QTest::newRow("Lab, large negative number") << lab << "/Range [-" + huge + " 20 -20 20]" << labDefault;
     QTest::newRow("Lab, size") << lab << QByteArray("/Range [-20 20]") << labDefault;
+    QTest::newRow("Lab, longer") << lab << QByteArray("/Range [-50 50 -50 50 0 1]") << labDefault;
+    QTest::newRow("Lab, not a number") << lab << QByteArray("/Range [/X 50 -50 50]") << labDefault;
     for (const int count : { 1, 3, 4 })
     {
         const QByteArray space = "ICCBased " + QByteArray::number(count);
@@ -1113,6 +1115,8 @@ void ColorsAndShadingsTest::wrongRanges_data()
         }
         QTest::newRow((space + ", none").constData()) << space << QByteArray() << all;
         QTest::newRow((space + ", right").constData()) << space << right + "]" << part;
+        QTest::newRow((space + ", longer").constData()) << space << right + "0.25 0.5]" << all;
+        QTest::newRow((space + ", not a number").constData()) << space << QByteArray(right).replace("[0.25", "[/X") + "]" << all;
         QTest::newRow((space + ", order").constData()) << space << order + "]" << all;
         QTest::newRow((space + ", order of one pair").constData()) << space << pair + "]" << all;
         QTest::newRow((space + ", large number").constData()) << space << large + "]" << all;
@@ -1177,6 +1181,11 @@ void ColorsAndShadingsTest::labColors_data()
 
     // Table 64: the default range is -100 to 100, values out of the range are adjusted
     QTest::newRow("range") << spaces << QByteArray("/D cs 20 0 -120 scn 0 0 200 200 re f") << QList<double>{ 20, 0, -100 };
+
+    // A wrong range has no effect at all, also its right pair
+    const QByteArray wrongSpaces = "/ColorSpace << /N [/Lab << /WhitePoint [0.9505 1.0000 1.0890] /Range [/X 50 -50 50] >>] /L [/Lab << /WhitePoint [0.9505 1.0000 1.0890] /Range [-50 50 -50 50 0 1] >>] >>";
+    QTest::newRow("range with an item that is not a number") << wrongSpaces << QByteArray("/N cs 40 0 -80 scn 0 0 200 200 re f") << QList<double>{ 40, 0, -80 };
+    QTest::newRow("longer range") << wrongSpaces << QByteArray("/L cs 40 0 -80 scn 0 0 200 200 re f") << QList<double>{ 40, 0, -80 };
 
     const QByteArray function = "/Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [40 20 -30] /C1 [80 20 -30] >>";
     QTest::newRow("shading") << QByteArray("/Shading << /S << /ShadingType 2 /ColorSpace " + range + " /Coords [0 0 0 200] " + function + " >> >>")

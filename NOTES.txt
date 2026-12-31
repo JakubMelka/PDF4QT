@@ -85,11 +85,11 @@ Section 8: Issues
  - 8.6.5.5 Without a valid /Range the components of an ICCBased space of a
    profile of L*a*b* have the ranges of Table 68 (0 to 100, -128 to 127), not the
    default 0 to 1 of Table 65, which cannot match such a profile. A valid /Range
-   is used as it is. A /Range with a minimum over its maximum, with a number that
-   is not finite or of another size is not valid, also in the space Lab: the
-   default ranges are used for all the components. If the profile cannot be used,
-   the space Lab with the white point D50 is used, not an /Alternate of another
-   kind
+   is used as it is. A /Range with a minimum over its maximum, with an item that
+   is not a number (or not a finite one) or of another size is not valid, also in
+   the space Lab: the default ranges are used for all the components. If the
+   profile cannot be used, the space Lab with the white point D50 is used, not an
+   /Alternate of another kind
  - 8.6.5.7 A color of a CIE-based CMYK space, which is the space of the
    transparency group, is not converted, but the nonzero overprint mode (OPM 1)
    applies to it only when it was given in DeviceCMYK and replaced by

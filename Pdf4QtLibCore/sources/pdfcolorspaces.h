@@ -694,8 +694,8 @@ protected:
                                                                  int recursion,
                                                                  std::set<QByteArray>& usedNames);
 
-    /// Reads the ranges of the components (the entry Range). An array of another size, or with a minimum over the maximum, or with a number that is not
-    /// finite, is not valid, the ranges stay as they are then.
+    /// Reads the ranges of the components (the entry Range). An array of another size, or with an item that is not a finite number, or with a minimum over
+    /// the maximum, is not valid, all the ranges stay as they are then.
     /// \param document Document
     /// \param dictionary Dictionary with the entry
     /// \param ranges The minimum and the maximum of each component

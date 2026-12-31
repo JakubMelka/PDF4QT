@@ -219,72 +219,6 @@ public:
         return PDFContentColorSpace::createDevice(family).components;
     }
 
-    /// A number of a PDF object (an integer or a real)
-    static std::optional<PDFReal> getNumber(const PDFObject& object)
-    {
-        if (object.isInt())
-        {
-            return PDFReal(object.getInteger());
-        }
-        if (object.isReal())
-        {
-            return object.getReal();
-        }
-        return std::nullopt;
-    }
-
-    /// The numbers of the /Range array of a dictionary, as many as \p count (no value, when the array is not there, not of
-    /// numbers, or has a minimum over the maximum: PDFAbstractColorSpace::readRanges)
-    static std::optional<std::vector<PDFReal>> getRange(const PDFDocument* document, const PDFDictionary* dictionary, size_t count)
-    {
-        if (!dictionary || !dictionary->hasKey("Range"))
-        {
-            return std::nullopt;
-        }
-
-        const PDFObject rangeObject = document->getObject(dictionary->get("Range"));
-        if (!rangeObject.isArray() || rangeObject.getArray()->getCount() < count)
-        {
-            return std::nullopt;
-        }
-
-        std::vector<PDFReal> result;
-        for (size_t i = 0; i < count; ++i)
-        {
-            const std::optional<PDFReal> number = getNumber(document->getObject(rangeObject.getArray()->getItem(i)));
-            if (!number || !std::isfinite(*number))
-            {
-                return std::nullopt;
-            }
-            if (i % 2 == 1 && result.back() > *number)
-            {
-                return std::nullopt;
-            }
-            result.push_back(*number);
-        }
-        return result;
-    }
-
-    /// The dictionary of the second item of a color space array ([/Lab << ... >>], [/ICCBased stream])
-    static const PDFDictionary* getParameters(const PDFDocument* document, const PDFObject& colorSpaceObject, PDFObject* holder)
-    {
-        if (!colorSpaceObject.isArray() || colorSpaceObject.getArray()->getCount() < 2)
-        {
-            return nullptr;
-        }
-
-        *holder = document->getObject(colorSpaceObject.getArray()->getItem(1));
-        if (holder->isDictionary())
-        {
-            return holder->getDictionary();
-        }
-        if (holder->isStream())
-        {
-            return holder->getStream()->getDictionary();
-        }
-        return nullptr;
-    }
-
     static quint32 readBigEndian32(const QByteArray& data, qsizetype offset)
     {
         return (quint32(uchar(data[offset])) << 24) | (quint32(uchar(data[offset + 1])) << 16) | (quint32(uchar(data[offset + 2])) << 8) | quint32(uchar(data[offset + 3]));
@@ -389,17 +323,12 @@ public:
     }
 
     /// Fills the description of a space of the document from the space of the old core
-    /// \param document The document
-    /// \param colorSpaceObject The object of the space, as the resources have it, dereferenced
     /// \param oldSpace The space of the old core
-    static bool describe(const PDFDocument* document, const PDFObject& colorSpaceObject, const PDFAbstractColorSpace* oldSpace, PDFContentColorSpace* space)
+    static bool describe(const PDFAbstractColorSpace* oldSpace, PDFContentColorSpace* space)
     {
         space->family = getFamily(oldSpace);
         space->baseFamily = space->family;
         space->components.clear();
-
-        PDFObject parametersHolder;
-        const PDFDictionary* parameters = getParameters(document, colorSpaceObject, &parametersHolder);
 
         switch (space->family)
         {
@@ -426,10 +355,14 @@ public:
             case Family::Lab:
             {
                 // ISO 32000-2, 8.6.5.4: L* 0 ... 100; a*, b* by /Range [amin amax bmin bmax], default -100 ... 100
-                const std::vector<PDFReal> range = getRange(document, parameters, 4).value_or(std::vector<PDFReal>{ -100.0, 100.0, -100.0, 100.0 });
+                const PDFLabColorSpace* lab = dynamic_cast<const PDFLabColorSpace*>(oldSpace);
+                if (!lab)
+                {
+                    return false;
+                }
                 space->components = { createComponent(PDFContentColorSpaces::tr("L*"), 0.0, 0.0, 100.0),
-                                      createComponent(PDFContentColorSpaces::tr("a*"), 0.0, range[0], range[1]),
-                                      createComponent(PDFContentColorSpaces::tr("b*"), 0.0, range[2], range[3]) };
+                                      createComponent(PDFContentColorSpaces::tr("a*"), 0.0, lab->getAMin(), lab->getAMax()),
+                                      createComponent(PDFContentColorSpaces::tr("b*"), 0.0, lab->getBMin(), lab->getBMax()) };
                 for (PDFContentColorComponentInfo& info : space->components)
                 {
                     info.isPercent = false;
@@ -862,7 +795,7 @@ std::optional<PDFContentColorSpace> PDFContentColorSpaces::resolve(const PDFCont
 
     PDFContentColorSpace space;
     space.object = colorSpaceObject;
-    if (!oldSpace || !Helper::describe(document, object, oldSpace.data(), &space) || space.components.empty() ||
+    if (!oldSpace || !Helper::describe(oldSpace.data(), &space) || space.components.empty() ||
         space.components.size() > PDFContentColorSpace::MAXIMUM_COMPONENTS)
     {
         return refuse();
