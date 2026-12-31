@@ -91,6 +91,10 @@ private slots:
     void defaultSpaceIsSpaceOfGroup();
     void overprintModeWithDefaultCmyk();
     void equalProfiles();
+    void labProfile_data();
+    void labProfile();
+    void labProfileOfGroup();
+    void brokenProfile();
     void nearestValidColors_data();
     void nearestValidColors();
     void nearestValidColorsOfPage();
@@ -213,6 +217,9 @@ private:
     }
 
     static pdf::PDFRasterGroupColorsPointer createGroup(Model model, std::vector<QByteArray> inks) { return createGroup({ RasterTestTree::createSpace(model) }, std::move(inks)); }
+
+    /// The color in sRGB from 0 to 1, limited to its gamut
+    static Values getSrgbFromLab(const Values& lab);
 
     static pdf::PDFRasterConversionMode getMode() { return pdf::PDFRasterConversionMode(); }
 
@@ -1446,6 +1453,155 @@ void RasterColorTest::equalProfiles()
             // The last two have no profile, so their colors are those of the alternate spaces
             const bool isEqual = i == j || (i <= 1 && j <= 1);
             QVERIFY2(spaces[i]->equals(spaces[j].data()) == isEqual, qPrintable(QString("%1 and %2").arg(i).arg(j)));
+        }
+    }
+}
+
+RasterColorTest::Values RasterColorTest::getSrgbFromLab(const Values& lab)
+{
+    // CIE 15: L*a*b* of the white D50 to XYZ, then the matrix of sRGB adapted to D50 (Bradford) and the curve of IEC 61966-2-1
+    const auto decode = [](double t) { return t >= 6.0 / 29.0 ? t * t * t : 3.0 * (6.0 / 29.0) * (6.0 / 29.0) * (t - 4.0 / 29.0); };
+    const double y = (lab[0] + 16.0) / 116.0;
+    const std::array<double, 3> xyz = { 0.9642 * decode(y + lab[1] / 500.0), decode(y), 0.8249 * decode(y - lab[2] / 200.0) };
+    static constexpr std::array<std::array<double, 3>, 3> MATRIX = { { { 3.1338561, -1.6168667, -0.4906146 }, { -0.9787684, 1.9161415, 0.0334540 }, { 0.0719453, -0.2289914, 1.4052427 } } };
+    Values rgb;
+    for (const std::array<double, 3>& row : MATRIX)
+    {
+        const double linear = std::clamp(row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2], 0.0, 1.0);
+        rgb.push_back(linear <= 0.0031308 ? 12.92 * linear : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055);
+    }
+    return rgb;
+}
+
+void RasterColorTest::labProfile_data()
+{
+    QTest::addColumn<QByteArray>("entries");
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    // The ranges are those of Table 68, only a valid /Range of the document limits a* and b* more
+    QTest::newRow("no range") << QByteArray() << -128.0 << 127.0;
+    QTest::newRow("range with a wrong number of values") << QByteArray("/Range [0 1 0 1]") << -128.0 << 127.0;
+    QTest::newRow("range of the profile") << QByteArray("/Range [0 100 -128 127 -128 127]") << -128.0 << 127.0;
+    QTest::newRow("a part of the range") << QByteArray("/Range [0 100 -20 20 -20 20]") << -20.0 << 20.0;
+    QTest::newRow("alternate space Lab") << QByteArray("/Alternate [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 127 -128 127] >>]") << -128.0 << 127.0;
+    QTest::newRow("alternate space DeviceRGB") << QByteArray("/Alternate /DeviceRGB") << -128.0 << 127.0;
+}
+
+void RasterColorTest::labProfile()
+{
+    // 8.6.5.5: a profile, whose space is L*a*b*. A color of an operator and of a shading is limited to the ranges, the samples of an image and
+    // the bytes of an Indexed table are scaled to them (8.9.5.2, 8.6.6.3).
+    QFETCH(QByteArray, entries);
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    const std::vector<Values> colors = { { 60, 40, -30 }, { 80, -50, 50 }, { 40, 0, 0 } };
+
+    RasterTestPage page;
+    const QByteArray profile = page.addStream("/N 3 " + entries, RasterTestProfiles::createLab());
+    const QByteArray space = "[/ICCBased " + profile + "]";
+    const QByteArray name = page.addColorSpace(space);
+    const std::vector<QByteArray> kinds = { "color", "image of 8 bits", "image of 16 bits", "Indexed image", "shading" };
+    std::map<std::pair<size_t, size_t>, Values> expected;
+    const auto getArea = [](size_t kind, size_t color) { return QRectF(10.0 + 30.0 * double(kind), 10.0 + 30.0 * double(color), 20.0, 20.0); };
+    for (size_t i = 0; i < colors.size(); ++i)
+    {
+        const Values& color = colors[i];
+        // The bytes, which are the color itself for the whole range: 255 steps from -128 to 127
+        const std::vector<unsigned char> bytes = { static_cast<unsigned char>(std::lround(color[0] * 2.55)), static_cast<unsigned char>(color[1] + 128.0), static_cast<unsigned char>(color[2] + 128.0) };
+        const auto scale = [minimum, maximum](unsigned char byte) { return minimum + (maximum - minimum) * byte / 255.0; };
+        const Values limited = { color[0], std::clamp(color[1], minimum, maximum), std::clamp(color[2], minimum, maximum) };
+        const Values scaled = { bytes[0] / 2.55, scale(bytes[1]), scale(bytes[2]) };
+        const std::vector<RasterTestImageData> images = { { 1, 1, 8, space, { bytes[0], bytes[1], bytes[2] }, QByteArray() },
+                                                          { 1, 1, 16, space, { bytes[0] * 257u, bytes[1] * 257u, bytes[2] * 257u }, QByteArray() },
+                                                          { 1, 1, 8, RasterTestPage::createIndexed(space, bytes, 3), { 0 }, QByteArray() } };
+        page.add(name + " cs " + RasterTestPage::numbers(color) + " sc " + RasterTestPage::rect(getArea(0, i)) + "f ");
+        expected[{ 0, i }] = limited;
+        for (size_t j = 0; j < images.size(); ++j)
+        {
+            const QRectF area = getArea(j + 1, i);
+            page.add("q " + RasterTestPage::concat(QTransform(area.width(), 0, 0, area.height(), area.left(), area.top())) + page.addImage(images[j]) + " Do Q ");
+            expected[{ j + 1, i }] = scaled;
+        }
+        const QByteArray shading = page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction(color, color));
+        page.add("q " + RasterTestPage::rect(getArea(4, i)) + "W n " + shading + " sh Q ");
+        expected[{ 4, i }] = limited;
+    }
+
+    const pdf::PDFDocument document = page.build();
+    RasterTestDrawer::Drawers drawers = RasterTestDrawer::createNormalDrawers();
+    drawers.push_back(std::make_unique<RasterTestTileDrawer>(RasterTestImage::Kind::Paper));
+    for (const auto colorManagement : { RasterTestDrawOptions::ColorManagement::LittleCms, RasterTestDrawOptions::ColorManagement::Simple })
+    {
+        RasterTestDrawOptions options;
+        options.colorManagement = colorManagement;
+        for (const auto& drawer : drawers)
+        {
+            const RasterTestImage image = drawer->draw(document, 0, options);
+            QVERIFY2(image.isValid() && image.errors.isEmpty(), qPrintable(drawer->getName() + ": " + image.errors.join("; ")));
+            for (const auto& [square, lab] : expected)
+            {
+                const QPointF center = getArea(square.first, square.second).center();
+                const Values rgb = getSrgbFromLab(lab);
+                for (size_t channel = 0; channel < 3; ++channel)
+                {
+                    const double value = image.getValue(int(center.x()), image.height - 1 - int(center.y()), qsizetype(channel));
+                    QVERIFY2(std::abs(value - rgb[channel]) < 2.0 / 255.0, qPrintable(QString("%1, color management %2, %3, color %4, channel %5: %6, expected %7").arg(drawer->getName()).arg(int(colorManagement))
+                                                                                     .arg(QString::fromLatin1(kinds[square.first])).arg(square.second).arg(channel).arg(value * 255.0).arg(rgb[channel] * 255.0)));
+                }
+            }
+        }
+    }
+}
+
+void RasterColorTest::labProfileOfGroup()
+{
+    // 11.6.6: a space with a lightness and chromaticities is not for blending, the group is painted in the space of its parent
+    RasterTestPage page;
+    const QByteArray space = page.createIccBased(RasterTestProfiles::createLab(), 3);
+    page.setGroup("/CS /DeviceRGB");
+    page.add(page.addGroup("1 0.5 0 rg 50 50 100 100 re f", true, false, space) + " Do");
+    RasterTestDrawOptions options;
+    options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+    RasterTestImage image = draw(page, options);
+    QCOMPARE(image.errors, QStringList("Transparency group blending color space is invalid."));
+    image.errors.clear();
+    const QString failure = compare(image, 100, 100, { 1.0, 0.5, 0.0, 1.0 });
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+}
+
+void RasterColorTest::brokenProfile()
+{
+    // The color management cannot read the profile: DeviceRGB is used by /N (Table 65), and both renderers report it once
+    const std::vector<QByteArray> kinds = { "color", "image", "shading" };
+    for (const QByteArray& kind : kinds)
+    {
+        RasterTestPage page;
+        const QByteArray space = page.createIccBased("This is no profile, only a text that is long enough for the header of a profile. It has more than 128 bytes, so the reading ends by its content.", 3);
+        if (kind == "color")
+        {
+            page.add(page.addColorSpace(space) + " cs 1 0.2 0 sc 50 50 100 100 re f");
+        }
+        else if (kind == "image")
+        {
+            page.add("100 0 0 100 50 50 cm " + page.addImage(RasterTestImageData{ 1, 1, 8, space, { 255, 51, 0 }, QByteArray() }) + " Do");
+        }
+        else
+        {
+            page.add("50 50 100 100 re W n " + page.addShading("/ShadingType 2 /ColorSpace " + space + " /Coords [0 0 200 0] /Function " + RasterTestPage::createExponentialFunction({ 1, 0.2, 0 }, { 1, 0.2, 0 })) + " sh");
+        }
+
+        const pdf::PDFDocument document = page.build();
+        RasterTestDrawOptions options;
+        options.colorManagement = RasterTestDrawOptions::ColorManagement::LittleCms;
+        RasterTestDrawer::Drawers drawers = RasterTestDrawer::createNormalDrawers();
+        drawers.push_back(std::make_unique<RasterTestTileDrawer>(RasterTestImage::Kind::Paper));
+        for (const auto& drawer : drawers)
+        {
+            RasterTestImage image = drawer->draw(document, 0, options);
+            QVERIFY2(image.errors == QStringList("Conversion from icc profile space to output device using CMS failed."), qPrintable(kind + ", " + drawer->getName().toLatin1() + ": " + image.errors.join("; ").toLatin1()));
+            image.errors.clear();
+            const QString failure = compare(image, 100, 100, { 1.0, 0.2, 0.0 }, 1.5 / 255.0);
+            QVERIFY2(failure.isEmpty(), qPrintable(kind + ", " + drawer->getName().toLatin1() + ": " + failure.toLatin1()));
         }
     }
 }

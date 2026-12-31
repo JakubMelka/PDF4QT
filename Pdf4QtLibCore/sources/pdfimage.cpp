@@ -1564,7 +1564,7 @@ PDFImage PDFImage::createImage(const PDFDocument* document,
                     if (jpegImage->icc_profile_buf && jpegImage->icc_profile_len > 0 && image.m_colorSpace)
                     {
                         QByteArray iccProfileData(reinterpret_cast<const char*>(jpegImage->icc_profile_buf), jpegImage->icc_profile_len);
-                        PDFICCBasedColorSpace::Ranges ranges = { 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0 };
+                        const PDFICCBasedColorSpace::Ranges ranges = PDFICCBasedColorSpace::getProfileRanges(iccProfileData, image.m_colorSpace->getColorComponentCount());
                         image.m_colorSpace.reset(new PDFICCBasedColorSpace(image.m_colorSpace, ranges, qMove(iccProfileData), PDFObjectReference()));
                     }
                 }

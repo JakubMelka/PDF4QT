@@ -804,7 +804,10 @@ void ContentColorTest::resolveIccRange()
         PDFDictionaryBuilder resources;
         resources.addEntry(PDFInplaceOrMemoryString("ColorSpace"), Documents::createDictionaryObject({
             { "I1", addIcc(builder, 3, "ranged", { 0, 1, -1, 1, 0, 2 }) },
-            { "I2", addIcc(builder, 3, "shifted", { 0.5, 1, 0, 1, 0, 1 }) } }));
+            { "I2", addIcc(builder, 3, "shifted", { 0.5, 1, 0, 1, 0, 1 }) },
+            { "I3", addIcc(builder, 3, "Lab", { }, "Lab ") },
+            { "I4", addIcc(builder, 3, "Lab with a part", { 0, 1, -20, 20, 5, 30 }, "Lab ") },
+            { "I5", addIcc(builder, 3, "Lab with a wrong range", { 0, 1 }, "Lab ") } }));
         return resources;
     }));
     const Key key = fixture.page();
@@ -827,6 +830,29 @@ void ContentColorTest::resolveIccRange()
 
     const PDFContentColorSpace second = fixture.space(key, "I2");
     QCOMPARE(PDFContentColor::createInitial(second).components, std::vector<PDFReal>({ 0.5, 0.0, 0.0 }));
+
+    // The ranges of L*a*b* (Table 68) without a valid /Range; the components are never percents
+    struct Case
+    {
+        QByteArray name;
+        std::vector<PDFReal> ranges;
+        std::vector<PDFReal> initial;
+    };
+    const std::vector<Case> cases = { { "I3", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } }, { "I4", { 0, 1, -20, 20, 5, 30 }, { 0, 0, 5 } }, { "I5", { 0, 100, -128, 127, -128, 127 }, { 0, 0, 0 } } };
+    const std::vector<QString> names = { "L*", "a*", "b*" };
+    for (const Case& testCase : cases)
+    {
+        const PDFContentColorSpace space = fixture.space(key, testCase.name);
+        QCOMPARE(space.getComponentCount(), size_t(3));
+        QCOMPARE(PDFContentColor::createInitial(space).components, testCase.initial);
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            QCOMPARE(space.components[i].name, names[i]);
+            QCOMPARE(space.components[i].minimum, testCase.ranges[2 * i]);
+            QCOMPARE(space.components[i].maximum, testCase.ranges[2 * i + 1]);
+            QVERIFY(!space.components[i].isPercent);
+        }
+    }
 }
 
 void ContentColorTest::resolveIccLabel()

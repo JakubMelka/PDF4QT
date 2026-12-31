@@ -463,7 +463,7 @@ public:
     /// Returns true, if two color spaces are equal
     virtual bool equals(const PDFAbstractColorSpace* other) const;
 
-    /// Returns true, if this color space can be used for blending
+    /// Returns true, if this color space can be used for blending (an ICCBased space of L*a*b* cannot, ISO 32000-2, 11.6.6)
     bool isBlendColorSpace() const;
 
     /// Returns default color for the color space
@@ -939,12 +939,26 @@ public:
                                                          int recursion,
                                                          std::set<QByteArray>& usedNames);
 
+    /// Ranges of the components of the colors that the profile describes (ISO 32000-2, Table 68), used without a valid /Range
+    /// \param iccProfileData Data of the profile
+    /// \param componentCount Number of the components of the color space
+    static Ranges getProfileRanges(const QByteArray& iccProfileData, size_t componentCount);
+
+    /// Are the colors in L*a*b*? The other spaces of a profile have the components from 0 to 1.
+    bool isLab() const { return isLabProfile(m_iccProfileData, getColorComponentCount()); }
+
     const Ranges& getRange() const;
     const QByteArray& getIccProfileData() const;
     const QByteArray& getIccProfileDataChecksum() const;
     const PDFAbstractColorSpace* getAlternateColorSpace() const;
 
 private:
+    static bool isLabProfile(const QByteArray& iccProfileData, size_t componentCount);
+
+    /// The space used when the color management does not convert the profile. The values of L*a*b* mean nothing in another space, so the space
+    /// Lab with the white point of the profiles (D50) is used in place of it.
+    static PDFColorSpacePointer getUsableAlternateColorSpace(PDFColorSpacePointer alternateColorSpace, const Ranges& range, const QByteArray& iccProfileData);
+
     PDFColorSpacePointer m_alternateColorSpace;
     Ranges m_range;
     QByteArray m_iccProfileData;

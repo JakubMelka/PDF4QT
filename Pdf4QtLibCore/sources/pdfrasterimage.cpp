@@ -611,6 +611,10 @@ PDFRasterImageSource::PDFRasterImageSource(const PDFRasterSourceFactory::Request
     const PDFRasterState& state = request.item->state;
     const PDFColorSpacePointer& colorSpace = m_image->getSampleColorSpace();
     m_conversion.emplace(colorSpace, request.groupColors, PDFRasterConversionMode(state.renderingIntent, state.blackPointCompensation));
+    for (const QString& error : m_conversion->getErrors())
+    {
+        request.reportError(RenderErrorType::Error, error);
+    }
 
     const std::vector<float>& decode = m_image->getDecode();
     const std::vector<float>& matte = m_image->getMatte();

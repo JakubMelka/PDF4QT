@@ -590,8 +590,10 @@ bool PDFAbstractColorSpace::isBlendColorSpace() const
         case pdf::PDFAbstractColorSpace::ColorSpace::DeviceCMYK:
         case pdf::PDFAbstractColorSpace::ColorSpace::CalGray:
         case pdf::PDFAbstractColorSpace::ColorSpace::CalRGB:
-        case pdf::PDFAbstractColorSpace::ColorSpace::ICCBased:
             return true;
+
+        case pdf::PDFAbstractColorSpace::ColorSpace::ICCBased:
+            return !static_cast<const PDFICCBasedColorSpace*>(this)->isLab();
 
         default:
             return false;
@@ -1947,7 +1949,7 @@ PDFColor3 PDFLabColorSpace::getBlackPoint() const
 }
 
 PDFICCBasedColorSpace::PDFICCBasedColorSpace(PDFColorSpacePointer alternateColorSpace, Ranges range, QByteArray iccProfileData, PDFObjectReference metadata) :
-    m_alternateColorSpace(qMove(alternateColorSpace)),
+    m_alternateColorSpace(getUsableAlternateColorSpace(qMove(alternateColorSpace), range, iccProfileData)),
     m_range(range),
     m_iccProfileData(qMove(iccProfileData)),
     m_metadata(metadata)
@@ -1957,13 +1959,34 @@ PDFICCBasedColorSpace::PDFICCBasedColorSpace(PDFColorSpacePointer alternateColor
 }
 
 PDFICCBasedColorSpace::PDFICCBasedColorSpace(PDFColorSpacePointer alternateColorSpace, Ranges range, QByteArray iccProfileData, QByteArray iccProfileDataChecksum, PDFObjectReference metadata) :
-    m_alternateColorSpace(qMove(alternateColorSpace)),
+    m_alternateColorSpace(getUsableAlternateColorSpace(qMove(alternateColorSpace), range, iccProfileData)),
     m_range(range),
     m_iccProfileData(qMove(iccProfileData)),
     m_iccProfileDataChecksum(qMove(iccProfileDataChecksum)),
     m_metadata(metadata)
 {
 
+}
+
+PDFICCBasedColorSpace::Ranges PDFICCBasedColorSpace::getProfileRanges(const QByteArray& iccProfileData, size_t componentCount)
+{
+    static_assert(std::tuple_size_v<Ranges> == 8, "Fix initialization below!");
+    return isLabProfile(iccProfileData, componentCount) ? Ranges{ 0.0f, 100.0f, -128.0f, 127.0f, -128.0f, 127.0f, 0.0f, 1.0f } : Ranges{ 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f };
+}
+
+bool PDFICCBasedColorSpace::isLabProfile(const QByteArray& iccProfileData, size_t componentCount)
+{
+    // The signature of the data color space is in the bytes 16 to 19 of the header of a profile
+    return componentCount == 3 && iccProfileData.size() >= 20 && QByteArrayView(iccProfileData).sliced(16, 4) == QByteArrayView("Lab ");
+}
+
+PDFColorSpacePointer PDFICCBasedColorSpace::getUsableAlternateColorSpace(PDFColorSpacePointer alternateColorSpace, const Ranges& range, const QByteArray& iccProfileData)
+{
+    if (alternateColorSpace->getColorSpace() == ColorSpace::Lab || !isLabProfile(iccProfileData, alternateColorSpace->getColorComponentCount()))
+    {
+        return alternateColorSpace;
+    }
+    return PDFColorSpacePointer(new PDFLabColorSpace({ 0.9642f, 1.0f, 0.8249f }, { 0.0f, 0.0f, 0.0f }, range[2], range[3], range[4], range[5]));
 }
 
 PDFColor PDFICCBasedColorSpace::getDefaultColorOriginal() const
@@ -2116,10 +2139,8 @@ PDFColorSpacePointer PDFICCBasedColorSpace::createICCBasedColorSpace(const PDFDi
         throw PDFException(PDFTranslationContext::tr("Can't determine alternate color space for ICC based profile."));
     }
 
-    Ranges ranges = { 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f };
-    static_assert(ranges.size() == 8, "Fix initialization above!");
-
     const size_t components = alternateColorSpace->getColorComponentCount();
+    Ranges ranges = getProfileRanges(profile.data, components);
     const size_t rangeSize = 2 * components;
 
     if (rangeSize > ranges.size())

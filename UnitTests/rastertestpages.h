@@ -107,6 +107,9 @@ public:
     /// the black point compensation has no effect.
     static QByteArray createIntentRgb();
 
+    /// A profile of a color space (class spac), whose colors are L*a*b* themselves
+    static QByteArray createLab();
+
     /// Y of a linear sRGB color, the white has 1 (IEC 61966-2-1)
     static double getSrgbLuminosity(double r, double g, double b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 
