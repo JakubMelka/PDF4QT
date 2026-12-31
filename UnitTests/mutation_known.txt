@@ -1774,8 +1774,6 @@ edacf2fe6321 * -> /: only how often the exact v is computed
 bdedcf64ffb9 < -> <=: a size exactly at the limit, both ways read the same pixels
 391b62eb99fe 0.05 -> 0.05500000000000001: the tolerance is an estimate, a tenth has no meaning
 152c0fec9363 0.25 -> 0.275: the tolerance is an estimate, a tenth has no meaning
-457d4d4dca50 - -> +: the sum of the sides is larger, but the length of the other image or the other limit decides, unless both are at the zero
-f0edaaf49e20 - -> +: the sum of the sides is larger, but the length of the other image or the other limit decides, unless both are at the zero
 ffca59ce8a8c first, second -> second, first: the function is symmetrical
 2736059fd603 < -> <=: a difference exactly at the tolerance
 bd4ad735e754 < -> <=: a difference exactly at the tolerance
@@ -1785,8 +1783,6 @@ a73dcb27a513 bands.band, along -> along, bands.band: the function is symmetrical
 bbf48ead1e0b bands.all, across -> across, bands.all: the function is symmetrical
 0820e739f075 bands.band, bands.length -> bands.length, bands.band: the function is symmetrical
 2d60ec869236 bands.isFirstBand -> false: the images of one band are complete bands of the other direction
-d091bba6c4fb space -> true: one of the spaces is missing only for a pattern, the types are compared before
-7d06ad3224f7 first.fill.type == second.fill.type -> true: a paint with a pattern has a number of it, the others have none
 991a54a8e1b6 first.fill.colorSpace, second.fill.colorSpace -> second.fill.colorSpace, first.fill.colorSpace: the function is symmetrical
 3768354666ea item.image >= 0 -> true: the recorder gives only valid numbers of images
 9740634d6ccb < -> <=: the recorder gives only valid numbers of images
@@ -1796,12 +1792,6 @@ e1f1550bb51d size_t(item.image) < scene.images.size() -> true: the recorder give
 78e8d957fd1f other -> true: the recorder gives only valid numbers of images
 83f185982bf5 image->getSampleColorSpace(), other->getSampleColorSpace() -> other->getSampleColorSpace(), image->getSampleColorSpace(): the function is symmetrical
 89b011235e0f image -> true: the recorder gives only valid numbers of images
-70a51fa404ef 1e-6 -> 5e-07: a side exactly at the tolerance for the rounding of numbers
-bd97728e7e7e 1e-6 -> 2e-06: a side exactly at the tolerance for the rounding of numbers
-495f1661394c <= -> <: a side exactly at the tolerance for the rounding of numbers
-00f4eed2c466 >= -> >: a side exactly at the tolerance for the rounding of numbers
-d188db090833 <= -> <: a side exactly at the tolerance for the rounding of numbers
-eaffb12d7f4b >= -> >: a side exactly at the tolerance for the rounding of numbers
 48710e9bb995 64 -> 63: the period of the question for the cancellation
 b9c6d5688dce 64 -> 65: the period of the question for the cancellation
 926bc05636e2 m_strips.reserve(request.strips.size()) -> (nothing): the size reserved in advance, only the speed
@@ -1810,9 +1800,7 @@ b9c6d5688dce 64 -> 65: the period of the question for the cancellation
 476f30ff799f 0 -> 1: the period of the question for the cancellation
 266ef449f4a8 1.0f -> 1.1f: more memory, the sums give the same: equal alphas are 1 here
 bb8520c2b701 1.0f -> 0.9f: more memory, the sums give the same: equal alphas are 1 here
-b960a6da82ef 0 -> 1: the work does not depend on the place, only on the size
-ce93f6ff8914 0 -> 1: the work does not depend on the place, only on the size
-775153a2e915 < -> <=: the order of strips with the same top, the sum is the same to the rounding
+775153a2e915 < -> <=: the comparison is not a strict order (not defined for the library); the order of equal tops does not matter
 72a188848ded 0.0 -> 1.0: the choice of the faster direction, both give the same picture
 f0754172df0d 0.0 -> 1.0: the choice of the faster direction, both give the same picture
 74ea4ed7902d 1.0 -> 0.9: the choice of the faster direction, both give the same picture
@@ -1826,8 +1814,6 @@ c7fd99190519 1.0 -> 0.9: the choice of the faster direction, both give the same 
 40b8ef358f57 < -> <=: the planes have whole blocks: an empty block more, or the same numbers copied again
 9478cf08e0a9 < -> <=: the planes have whole blocks: an empty block more, or the same numbers copied again
 ff2a521a9b1c min -> max: the planes have whole blocks: an empty block more, or the same numbers copied again
-9e88a101c318 < -> <=: the planes have whole blocks: an empty block more, or the same numbers copied again
-7c5e3d3935d1 top -> bottom: more strips are visited, those outside of the area are left out by the intersection: only the speed
 a4806902c2d0 top -> bottom: more strips are visited, those outside of the area are left out by the intersection: only the speed
 e295204ef0cf < -> <=: more strips are visited, those outside of the area are left out by the intersection: only the speed
 e627d91bca0d strip.area.top() < first -> false: more strips are visited, those outside of the area are left out by the intersection: only the speed
@@ -1841,21 +1827,10 @@ e627d91bca0d strip.area.top() < first -> false: more strips are visited, those o
 a5fb10ed0596 common.height() > 0.0 -> true: an intersection without an area is an empty rectangle in both directions, or its parts are 0
 b1b345e0fcf3 height -> width: an intersection without an area is an empty rectangle in both directions, or its parts are 0
 c0523e2e39ee > -> >=: an intersection without an area is an empty rectangle in both directions, or its parts are 0
-8f1cef52c3d5 0 -> 1: the work does not depend on the place, only on the size
-e8816cafbcd9 0 -> 1: the work does not depend on the place, only on the size
-67091cf7850f + -> -: more pixels are read, their parts of the strip are 0
 6f8fdc0ac8f8 * -> /: more pixels are read, their parts of the strip are 0
-b69549a9c47d left -> right: more pixels are read, their parts of the strip are 0
-18fe8bda8f16 < -> <=: one step behind the end, in memory that is not used yet
-246922e89cbc && -> ||: a plane for a component that the strip does not have is 0, and the target has all the components of the strips
-2f2c44aac52d sums.colors[i] -> true: a plane for a component that the strip does not have is 0, and the target has all the components of the strips
-37532b2f881c & -> |: a plane for a component that the strip does not have is 0, and the target has all the components of the strips
-84fb89814959 >> -> <<: a plane for a component that the strip does not have is 0, and the target has all the components of the strips
-e6cf38046a5e ((components >> i) & 1) -> true: a plane for a component that the strip does not have is 0, and the target has all the components of the strips
+b69549a9c47d left -> right: the rows are longer than the planes, the next row or plane is written over the rest; behind the last one is unused memory of the same block, so no test sees it
+2f2c44aac52d sums.colors[i] -> true: the target has a plane for each component of the strips
 c8e0e1c89fb1 < -> <=: one step behind the end, in memory that is not used yet
-94e2cc0f260c + -> -: the planes are only cleared, their order does not matter
-e68f04bff6f7 + -> -: the planes are only cleared, their order does not matter
-b4f722ec1f99 < -> <=: one step behind the end, in memory that is not used yet
 a3cc05fb0bc2 1.0f -> 1.1f: the shape is over 1 only by the rounding
 d78abb399afa memory.release(mark) -> (nothing): the caller releases the memory to an earlier mark
 
@@ -1875,21 +1850,16 @@ e83f31ecf400 clip != 0 -> true: the intersection with no clip changes nothing
 9d2879d54384 1.0 -> 1.1: the opacity is limited to 1
 
 # pdfimage.cpp
-7f047dc46d12 <= -> >: the table only saves the time of the computation
-a10dd30b0456 precision <= TABLE_PRECISION -> !(precision <= TABLE_PRECISION): the table only saves the time of the computation
 b84f6df72749 <= -> <: the table only saves the time of the computation
-d58606ab37be precision <= TABLE_PRECISION -> true: the table only saves the time of the computation
 f87efb3f96fa precision <= TABLE_PRECISION -> false: the table only saves the time of the computation
 4e8523a22c73 1 -> 2: the first number is 0 as in a new table; the size of a table is larger by one, or the last number is computed
 70c6a9752ed4 1 -> 0: the last number is written behind the table, only a check of the memory can see it
 52cc950b9d4b 0 -> 1: the first number is 0 as in a new table; the size of a table is larger by one, or the last number is computed
 0b293559df16 1 -> 2: a number out of the samples stays out of them
-69cf0de7dc59 value > m_maximum -> false: a number out of the samples stays out of them
 9aabb8eec792 1 -> 2: a number out of the samples stays out of them
-a96abae96153 value < 0 -> false: a number out of the samples stays out of them
-51ba7a325b38 2 -> 1: /Decode has an even number of numbers
-fd8e27aee193 < -> <=: one step behind the end of the row, the next component writes over it
-b5de222e3354 qint64(source[i]) + m_correction, qint64(0) -> qint64(0), qint64(source[i]) + m_correction: clamp of a number between the limits is symmetrical, a smaller one gives the same 0
+51ba7a325b38 2 -> 1: /Decode with one number: the second one is read and written behind the array, then the image is refused; only a check of the memory can see it (jpeg2000ManyBits)
+fd8e27aee193 < -> <=: a sample is read and a pixel is written behind the row, at the last one behind the data; only a check of the memory can see it
+b5de222e3354 qint64(source[i]) + m_correction, qint64(0) -> qint64(0), qint64(source[i]) + m_correction: a sample over the largest one, which a palette in the data can have, reads behind the table; only a check of the memory can see it
 99c933b8aba1 !m_table.empty() -> false: the table only saves the time of the computation
 416f0c7c7e6b 16 -> 17: the table only saves the time of the computation
 98184282fbc4 16 -> 15: the table only saves the time of the computation
@@ -1899,13 +1869,11 @@ b5de222e3354 qint64(source[i]) + m_correction, qint64(0) -> qint64(0), qint64(so
 360374fcc1e5 < -> <=: both levels are right at exactly twice the reduction
 14bb8696eb75 part.image->m_isBitonal -> true: the scales of other images are powers of 4, and both scales have the same first step
 1cf78d1d483a x -> y: the scales of other images are powers of 4, and both scales have the same first step
-6224066dcdc9 2 -> 3: the larger one of the range is the second, the function max is only for a wrong range
 ccfbf5f782d4 first -> second: the larger one of the range is the second, the function max is only for a wrong range
-e6aa289c0972 2 -> 1: the larger one of the range is the second, the function max is only for a wrong range
 5dac63c0861a 16 -> 17: a sample has at most 16 bits here
 721bce744304 2 -> 3: the count is a power of two
 e040ce76a500 first -> second: the larger one of the range is the second, the function max is only for a wrong range
-1ac4597da0a1 limitedLength != 0.0 -> true: the length is 0, so any part of it is 0
+1ac4597da0a1 limitedLength != 0.0 -> true: a division of 0 by 0, the converted number is not defined; it is multiplied by the length 0
 4f0a9d7fe93a 0.0 -> 1.0: the length is 0, so any part of it is 0
 50a12098d501 part, 0.0 -> 0.0, part: the part is between 0 and 1
 7bd4d882f002 1.0 -> 1.1: the part is at most 1
