@@ -449,7 +449,7 @@ class Source:
                 before = self.text_of(index - 1)
                 words = [other.text for other in self.tokens[statement:index]]
                 if in_code or any(kind == 'code' for kind in stack):
-                    is_block = before in (')', 'else', 'do', 'try', ';', '{', '}', ':', 'const', 'noexcept', 'mutable') or '->' in words[-6:]
+                    is_block = before in (')', 'else', 'do', 'try', ';', '{', '}', ':', 'const', 'noexcept', 'mutable') or '->' in words[-6:] and before not in ('=', '(', ',', '[', '?')
                     kind = 'code' if is_block else 'list'
                     if is_block and any(word in ('struct', 'class', 'enum') for word in words[:2]):
                         kind = 'scope'
@@ -2953,6 +2953,12 @@ def self_test(tree):
     check('constant', source.get_switched(by_text[('LIMIT', '16 -> 17')]), None)
     check('the only return', source.get_switched(by_text[('getName', 'return nullptr -> (nothing)')]), None)
     check('a return before another one', source.get_switched(by_text[('getSize', 'return 10 -> (nothing)')]) is not None, True)
+
+    # A list assigned to a member of a pointer is no block, the body of a lambda with its type is one
+    lists = Source('list.cpp', None, 'void set(Space* space)\n{\n    space->items = { get(4), get(5) };\n    space->call([](int value) -> int { return value + 6; });\n}\n')
+    instrumenter = Instrumenter(lists)
+    places = {lists.describe(mutation): instrumenter.get_place(mutation) for mutation in lists.get_mutations() if mutation.rule == 'constant'}
+    check('places in a list and in a lambda', [lists.text[slice(*instrumenter.get_offsets(*places[change][:2]))] for change in ('5 -> 6', '6 -> 7')], ['space->items = { get(4), get(5) }', 'value + 6'])
 
     # A change of one function: only its fingerprint is another one, the keys of the others stay, also when it has the same line as they
     prints = {(unit.name, unit.fingerprint) for unit in (source.get_unit(mutation.begin) for mutation in mutations)}

@@ -3178,3 +3178,182 @@ a979350dfb0b > -> >=: exactly at the limit, which is more than a memory has
 f33bdddc8f83 count, sizeof(float) -> sizeof(float), count: the product is the same, and a count that would not fit is refused in both orders
 164a3a58e465 count, sizeof(int) -> sizeof(int), count: the product is the same, and a count that would not fit is refused in both orders
 3d7f162547d6 < -> <=: the same mark is set again
+
+# pdfrasterpattern.cpp
+fbd442abe3d3 1e-9 -> 2e-09: no box of a document differs from its step by such a small part and not by a larger one; with or without the limit of the planes the picture is the same
+826c9f289817 1e-9 -> 5e-10: no box of a document differs from its step by such a small part and not by a larger one; with or without the limit of the planes the picture is the same
+ec7beb24860e false -> true: the constructor assigns it in all cases
+97b6ba98bdca vector, otherVector -> otherVector, vector: only the sign of the cross product, its absolute value is used
+b8d1220ab681 <= -> <: a strip exactly as wide as the limit
+822e819bfd5b && -> ||: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+b21d00904c37 isRowDisjoint -> true: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+241e0dfb6907 m_box.width() > m_xStep * (1.0 + ROUNDING) -> true: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+a3b13a74612d > -> >=: a box exactly as large as the step has no strip, the limit of the sums changes nothing then
+5459f6eea60c * -> /: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+8766a088c655 1.0 -> 0.9: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+1fae339a46f0 + -> -: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+01c3ce5ee322 && -> ||: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+1396638af776 isColumnDisjoint -> true: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+b3e2f92272d0 m_box.height() > m_yStep * (1.0 + ROUNDING) -> true: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+e0519f8e28f8 > -> >=: a box exactly as large as the step has no strip, the limit of the sums changes nothing then
+0d16a37fe303 * -> /: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+98ea9e6150e1 1.0 -> 0.9: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+f3082c0bbdec + -> -: more often a strip than there is one: the sums of the cells are limited to 1, which changes nothing where none is larger
+4d354f28e08c tiling.cell < 0 -> false: a negative number is too large for the next condition
+8b9e85a0e54c 0 -> 1: the group 0 is the page, no pattern has it as its cell
+9686caa73520 >= -> >: a read or write out of an array, which these tests do not see: for AddressSanitizer
+e45571779aa7 0 -> 1: the pixel at the corner of the page: only the period is looked for in a page smaller by a row and a column
+f10f0e216e03 height -> width: a cell larger than the page is prepared as one moved cell too: the same picture, only more elements are prepared
+7508cc411fff floor -> ceil: the free pixel around the cell is on the other side, there are two of them
+621ad4e818e4 floor -> ceil: the free pixel around the cell is on the other side, there are two of them
+396b6570cd98 qCeil -> qFloor: the free pixel around the cell is there still, as the size has one more
+a81660ee67b0 true -> false: the shape of the cell is computed also where nobody needs it
+a538e1f265a2 !cell.drawList->isValid() -> false: an invalid list has no elements, so its cell is left out by summarizeCells
+9b37f95c4c51 > -> >=: the period 0 has no cells and no work: createPeriod is not reached by getRows, which asks the width again
+2227e731d583 1 -> 2: another limit of the work of a period, without it the cells are drawn
+03c087b015b0 29 -> 30: another limit of the work of a period, without it the cells are drawn
+045b07b27f4c 29 -> 28: another limit of the work of a period, without it the cells are drawn
+423810f82401 m_period.width, m_period.height -> m_period.height, m_period.width: the size of the period only for the estimate of its work
+943a87787dc4 width -> height: the size of the period only for the estimate of its work
+17b34064b636 height -> width: the size of the period only for the estimate of its work
+6508c705652d work > MAXIMUM_WORK -> false: a period with more work is prepared too, the budget limits it still
+a9f25bb86afd > -> >=: the work exactly at the limit
+a20e59145978 0 -> 1: the period has at least one pixel
+ac6c4194a384 + -> -: the cost of a cell is only an estimate for the limit of the elements
+269aaffa4115 0.5 -> 0.45: another part of the elements that the cells of one pattern can have
+138689fd7e2b true -> false: assigned by each cell; without a cell nothing is painted in both cases
+fda2e7c3c2bf m_cells.empty() -> false: without cells or without an area nothing is added below either
+c2dd58985a22 drawing.area.isEmpty() -> false: without cells or without an area nothing is added below either
+446c600d8a3d !m_isMoved -> false: the cells at their places would be counted as one moved cell: only the estimate of the pixels
+42d2feb5dcf0 1.0 -> 1.1: only the estimate of the pixels, which is told to the sources of the cell
+21dc93b27c48 1.0 -> 0.9: only the estimate of the pixels, which is told to the sources of the cell
+b0e6c6746041 16.0 -> 17.6: another number of the visited cells, above it the mean number is used: only the estimate of the pixels
+f2975d55ec33 16.0 -> 14.4: another number of the visited cells, above it the mean number is used: only the estimate of the pixels
+3358fca1dbeb 0 -> 1: the area of the cell only for the estimate of the pixels; a moved cell is the only one
+c1fed3ca5d9b 0 -> 1: the area of the cell only for the estimate of the pixels; a moved cell is the only one
+0201b933ba72 front -> back: the area of the cell only for the estimate of the pixels; a moved cell is the only one
+c75b3b21c3b1 m_lattice.getCellCount(drawing.area.size()) > MAXIMUM_VISITED_COUNT -> false: another number of the visited cells, above it the mean number is used: only the estimate of the pixels
+388ade0f56ed !area.isEmpty() -> true: the drawn part of the cell only for the estimate of the pixels
+57ed8f3ff5f1 1.0 -> 1.1: only the estimate of the pixels, which is told to the sources of the cell
+d3b90cf8b931 floor -> ceil: a number is equal to its ceiling, when it is equal to its floor
+fc07d7c47061 x -> y: fewer offsets are at whole pixels: the cells are drawn and not copied, with the same picture
+57d385e0f9e7 y -> x: fewer offsets are at whole pixels: the cells are drawn and not copied, with the same picture
+4ac8b7e57937 width -> height: both sides of the period are 0, or none
+d519f950220f 0 -> 1: a period of one pixel is drawn and not copied, with the same picture
+88f06761e346 m_lattice.hasStrip() -> true: the limit of the sums changes nothing where none is larger than 1
+f11c36b702ea overlap == Overlap::None && m_lattice.hasStrip() -> true: the limit of the sums changes nothing where none is larger than 1; painted planes are not larger than 1
+86dbc03c6c35 && -> ||: the limit of the sums changes nothing where none is larger than 1; painted planes are not larger than 1
+2622069e4d3e overlap == Overlap::None -> true: the limit of the sums changes nothing where none is larger than 1; painted planes are not larger than 1
+85167206783c m_lattice.hasStrip() -> true: the limit of the sums changes nothing where none is larger than 1; painted planes are not larger than 1
+b704e6be0aae m_cells.clear() -> (nothing): nothing uses the cells, when the pattern has reported an error: their list is not valid and paints nothing
+d1a9269606ed return -> (nothing): without the return summarizeCells removes the cells, which are not valid
+f0bf315a55bb m_cells.clear() -> (nothing): the cells of a pattern with too many repetitions are not valid and paint nothing
+4c90ea10382c summarizeCells() -> (nothing): the cells of the whole page have the same components and the same alpha as those of the period, only the estimate of the work is another one
+5c7512e9d635 return -> (nothing): without cells or without an area nothing is added below either
+
+# pdfrasterimage.cpp
+925a82aeecf6 63 -> 64: a little more memory is announced
+802bcfa708c6 63 -> 62: the size of the numbers is a multiple of 4, so the rounding gives the same
+9cdea793413c 64 -> 65: a little more memory is announced
+437124ae3ca6 2e-6 -> 1e-06: a side differs from the middle of a pixel by less than the arithmetic does
+74c582de6d3a strip.area.isEmpty() -> false: united with an empty rectangle the box stays
+3823112e8857 std::isfinite(toDevice.m11()) -> true: another number of such a matrix is not finite too, or its image has no area on the page; the check stays against hostile numbers
+b08b7e295db1 && -> ||: another number of such a matrix is not finite too, or its image has no area on the page; the check stays against hostile numbers
+0b2de0b4e458 std::isfinite(toDevice.m22()) -> true: another number of such a matrix is not finite too, or its image has no area on the page; the check stays against hostile numbers
+0f718ba79150 std::isfinite(toDevice.dx()) -> true: another number of such a matrix is not finite too, or its image has no area on the page; the check stays against hostile numbers
+4966064ee407 min -> max: an image smaller than a millionth of a pixel is not visible, with or without its source; the check stays against hostile numbers
+f12c4727ab20 std::min(std::abs(toDevice.m12()), std::abs(toDevice.m21())) > MINIMUM_SIZE -> true: an image smaller than a millionth of a pixel is not visible, with or without its source; the check stays against hostile numbers
+4ec44f858b69 area > MINIMUM_SIZE * MINIMUM_SIZE && area < MAXIMUM_AREA -> true: an image smaller than a millionth of a pixel is not visible, with or without its source; the check stays against hostile numbers
+7a8365d7fbe4 < -> <=: an area exactly at the limit
+6f4d4b654b36 + -> -: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+0f896092e0e9 0.5 -> 0.45: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+6b830e6046d9 0.5 -> 0.45: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+7de96975d89b 0.5 -> 0.55: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+f580a0d16ff9 2.0 -> 1.8: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+609d27d36c5f 2.0 -> 2.2: the margin of two cells is larger than the difference, more or fewer cells beside the used ones are prepared
+c2956ee0cc31 * -> /: the scale is at most 1, so only more memory is announced
+108361af4246 + -> -: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+46e83a211cff 2 -> 1: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+a4a7914c1f60 m_direction == Direction::Other -> !(m_direction == Direction::Other): the estimates of both kinds of images are exchanged, the larger part of the memory is that of the planes; the test of the exact memory has both kinds
+828bc0da24be + -> -: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+c6d3a30a3baa + -> -: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+0b77aaee185b 1 -> 2: one more row is announced
+4e88a647c0c3 * -> /: less memory is announced for the cells; the planes for the colors, which are taken when the pixels are ready, are a reserve that is large enough
+117f705ffdfe max -> min: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+d571dbb1801e + -> -: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+82a5a9457149 + -> -: a part of the announced memory; the planes for the colors, which are taken when the pixels are ready, are a larger reserve
+57bdbf9ecbce < -> <=: the element behind the last one is null and stays unused
+e5c033594ee1 left -> right: the filter is computed again before its first use, here only its memory is taken
+c3d64d3f0149 1 -> 2: longer rows of the cells, when their number is just a multiple of 16
+60d11dc8d4be 1 -> 0: the cell behind the last one is read with the weight 0, when their number is just a multiple of 16
+95f7d07e227f stride, 0.0f -> 0.0f, stride: a read or write out of an array, which these tests do not see: for AddressSanitizer
+080625d77154 < -> <=: the element behind the last one is null and stays unused
+88f6bece0734 weights -> true: the pointer is null in both cases, when there are no weights
+d321eb3cd632 isSmoothX || isSmoothY -> true: both functions read the same cells, when no direction is smooth
+409435601aff 1.0f -> 0.9f: more components do not use the number: only equal spaces with another /Decode have two tables in place of one
+20781a55088f 32 -> 31: another number of the compared spaces, further ones have their own tables
+0dac215869be 4 -> 5: a little more memory is announced
+b40a3f3c5a09 missingCount > 0 -> true: without missing values nothing is computed
+a8f3269de34f plane -> true: a read or write out of an array, which these tests do not see: for AddressSanitizer
+4a4697ceb099 m_paintSource -> false: a stencil mask has no soft mask, and neither patterns nor shadings have an opacity: the answer is no in both cases
+1425b1b1112f 1.0f -> 1.1f: a default value, assigned before the first use
+4e54a9f80b82 0 -> 1: a default value, assigned before the first use
+214ac79d95b8 1.0e9 -> 2000000000.0: another limit of the estimate of the work
+6373a1aa4a20 false -> true: a default value, assigned before the first use
+d74b20c85611 cost.work, cost.memory -> cost.memory, cost.work: work and memory of a level are taken from the budget together, a level without memory has no work
+49e16786900c reductionX, reductionY -> reductionY, reductionX: another or no level of the mask: more samples are read, the mean of them is the same within the tolerance
+a4c6fa023de0 1.0 -> 0.9: another or no level of the mask: more samples are read, the mean of them is the same within the tolerance
+4051e0979f00 1.0 -> 1.1: another or no level of the mask: more samples are read, the mean of them is the same within the tolerance
+35f6bc3d0c4c m_mask -> true: a matte color belongs to a soft mask, which is there
+7b9ca20261b9 > -> >=: the range of a component is not empty, the space refuses such a one
+b1c0d3b81383 range.second > range.first -> true: the range of a component is not empty, the space refuses such a one
+3edeac895cc1 1 -> 2: a little more memory is announced
+bd322bfe6cbb 1 -> 0: the memory of the values after /Decode is a reserve for the plane of the weights
+344e48d8a27a !m_paintSource -> true: the mask is copied before the pattern writes its own values there
+7eaec8c5d0a8 m_colors -> true: a read or write out of an array, which these tests do not see: for AddressSanitizer
+45c0dc625346 value == 0.0f -> false: the colors are computed, although nothing of them is visible
+ad3fa464ff46 across, bands.bandSides -> bands.bandSides, across: the comparison gives the same for exchanged sides
+8e2998704d82 across, bands.all -> bands.all, across: the comparison gives the same for exchanged sides
+8292520760fe !area.isEmpty() -> true: an empty area is not thin as the only one: it needs another thin one, or the areas are joined with the same picture
+99da61355237 m_paintSource && m_paintSource->isBackdropUsed() -> true: the backdrop is prepared, although nobody reads it
+c72d2ee5b905 m_paintSource->isBackdropUsed() -> true: the backdrop is prepared, although nobody reads it
+bbebbd0ef055 1.0f -> 1.1f: a default value, assigned before the first use
+877043528f9d false -> true: a default value, assigned before the first use
+2f9bbadbf1b5 false -> true: a default value, assigned before the first use
+18803fe810b9 0 -> 1: the work depends on the size of the area only
+25f0be620d28 0 -> 1: a little more memory is announced
+d31a61ff2a78 2 -> 3: a little more memory is announced
+9a7ac07c2453 3 -> 4: a little more memory is announced
+369cca7c7b6b top -> bottom: another start of the transposed rows, whose alignment only the check of the scalar kernels asks for
+9f0619d8c531 1 -> 0: another start of the transposed rows, whose alignment only the check of the scalar kernels asks for
+3a7f6f7af924 item.image < 0 -> false: a negative number is too large for the next condition
+b6a5d59309b8 clip != 0 && clips.intersect(&shape, clip) -> false: the clip is applied by its coverage and not by the exact area, only the pixels cut by a side of both differ a little
+431b2f3a56ce shape.isEmpty() -> false: an empty rectangle gives an empty shape again
+cb0937dec4eb >= -> >: a side exactly at the limit
+febee2351dc4 PDFRasterImageSampler::isInvertible(toDevice) -> true: the shape of a matrix without an area is empty or not visible
+d21b5cb27cdb return std::min(std::abs(toDevice.m12()), std::abs(toDevice.m21())) > MINIMUM_SIZE -> (not: an image smaller than a millionth of a pixel is not visible, with or without its source; the check stays against hostile numbers
+a1abc1d291a3 return area > MINIMUM_SIZE * MINIMUM_SIZE && area < MAXIMUM_AREA -> (nothing): an image smaller than a millionth of a pixel is not visible, with or without its source; the check stays against hostile numbers
+8f2dc6e6dbf4 factor = isSingle ? factor : 1.0f -> (nothing): more components do not use the number: only equal spaces with another /Decode have two tables in place of one
+4a2c72dbedd0 memory.release(mark) -> (nothing): the memory is released by the caller
+5a20a57ee1ce region.isContinuous = rows.rowLength == region.count -> (nothing): the rows are copied through the memory, slower with the same picture
+9ebbd08bb936 m_paintSource->addObject(bounds) -> (nothing): the pattern is prepared for fewer objects: slower with the same picture
+61fa14a8b60a return PDFRasterShape() -> (nothing): the shape of a matrix without an area is empty or not visible
+
+# pdfrasterimage.h
+2d7cb1c6046f 1024.0 -> 1126.4: another limit of a turned image; near it both ways give nearly the same, as its side moves by a small part of a pixel
+019ddf6698ef 1024.0 -> 921.6: another limit of a turned image; near it both ways give nearly the same, as its side moves by a small part of a pixel
+fe9cc3afb849 1.0 -> 1.1: only the estimate of the work
+290e87ccd812 1.0 -> 1.1: only the estimate of the work
+4d039507a336 1.0 -> 0.9: only the estimate of the work
+05e7d2e6b6ba 0.0 -> 1.0: a default value, assigned before the first use
+802bfeb369d5 1.0 -> 0.9: a default value, assigned before the first use
+e5a5c17e431e m_conversion.isPainted() -> true: the table is made also for colors that are not painted
+
+# pdfrastershading.cpp
+76502718470d tile.shape = tile.clipShape -> (nothing): the shape of the clip instead of an empty one at a corner without any painted point: the clip covers it by the rounding of its coverage only
+
+# pdftilerenderer.cpp
+66c8b7feb53d < -> <=: a read or write out of an array, which these tests do not see: for AddressSanitizer
+
+# pdfrastersink.cpp
+f70a4953d2c2 0 -> 1: an invalid list has no elements, nothing is drawn with it
