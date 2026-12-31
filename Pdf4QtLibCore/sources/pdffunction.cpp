@@ -32,6 +32,7 @@
 
 #include "pdfdbgheap.h"
 
+#include <algorithm>
 #include <iterator>
 #include <type_traits>
 
@@ -45,6 +46,74 @@ PDFFunction::PDFFunction(uint32_t m, uint32_t n, std::vector<PDFReal>&& domain, 
     m_range(std::move(range))
 {
 
+}
+
+bool PDFFunction::isEqual(const PDFFunctionPtr& first, const PDFFunctionPtr& second)
+{
+    return first == second || (first && second && first->equals(*second));
+}
+
+bool PDFFunction::hasSameVariables(const PDFFunction& other) const
+{
+    return m_m == other.m_m && m_n == other.m_n && m_domain == other.m_domain && m_range == other.m_range;
+}
+
+bool PDFIdentityFunction::equals(const PDFFunction& other) const
+{
+    return dynamic_cast<const PDFIdentityFunction*>(&other) != nullptr;
+}
+
+bool PDFSampledFunction::equals(const PDFFunction& other) const
+{
+    // The order of the interpolation is not used
+    const PDFSampledFunction* function = dynamic_cast<const PDFSampledFunction*>(&other);
+    return function && hasSameVariables(other) && m_size == function->m_size && m_sampleMaximalValue == function->m_sampleMaximalValue &&
+           m_encoder == function->m_encoder && m_decoder == function->m_decoder && m_samples == function->m_samples;
+}
+
+bool PDFExponentialFunction::equals(const PDFFunction& other) const
+{
+    const PDFExponentialFunction* function = dynamic_cast<const PDFExponentialFunction*>(&other);
+    return function && hasSameVariables(other) && m_exponent == function->m_exponent && m_c0 == function->m_c0 && m_c1 == function->m_c1;
+}
+
+bool PDFStitchingFunction::equals(const PDFFunction& other) const
+{
+    const PDFStitchingFunction* function = dynamic_cast<const PDFStitchingFunction*>(&other);
+    const auto isEqualPart = [](const PartialFunction& first, const PartialFunction& second)
+    {
+        return first.bound0 == second.bound0 && first.bound1 == second.bound1 && first.encode0 == second.encode0 && first.encode1 == second.encode1 && isEqual(first.function, second.function);
+    };
+    return function && hasSameVariables(other) && std::equal(m_partialFunctions.cbegin(), m_partialFunctions.cend(), function->m_partialFunctions.cbegin(), function->m_partialFunctions.cend(), isEqualPart);
+}
+
+bool PDFPostScriptFunction::equals(const PDFFunction& other) const
+{
+    const auto isEqualOperand = [](const OperandObject& first, const OperandObject& second)
+    {
+        if (first.type != second.type)
+        {
+            return false;
+        }
+        switch (first.type)
+        {
+            case OperandType::Real:
+                return first.realNumber == second.realNumber;
+            case OperandType::Integer:
+                return first.integerNumber == second.integerNumber;
+            case OperandType::Boolean:
+                return first.boolean == second.boolean;
+            case OperandType::InstructionPointer:
+                return first.instructionPointer == second.instructionPointer;
+        }
+        return false;
+    };
+    const auto isEqualCode = [&isEqualOperand](const CodeObject& first, const CodeObject& second)
+    {
+        return first.code == second.code && first.next == second.next && isEqualOperand(first.operand, second.operand);
+    };
+    const PDFPostScriptFunction* function = dynamic_cast<const PDFPostScriptFunction*>(&other);
+    return function && hasSameVariables(other) && std::equal(m_program.cbegin(), m_program.cend(), function->m_program.cbegin(), function->m_program.cend(), isEqualCode);
 }
 
 PDFFunctionPtr PDFFunction::createFunction(const PDFDocument* document, const PDFObject& object)

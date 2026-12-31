@@ -460,7 +460,8 @@ public:
     /// Returns color space identification
     virtual ColorSpace getColorSpace() const = 0;
 
-    /// Returns true, if two color spaces are equal
+    /// Returns true, if two color spaces are equal: each color means the same in both of them. All what a color depends on is compared, also the
+    /// functions of the tints. The same object is found at once. The spaces /Pattern are equal only, if they are the same object.
     virtual bool equals(const PDFAbstractColorSpace* other) const;
 
     /// Returns true, if this color space can be used for blending (an ICCBased space of L*a*b* cannot, ISO 32000-2, 11.6.6)
@@ -953,6 +954,9 @@ public:
     const PDFAbstractColorSpace* getAlternateColorSpace() const;
 
 private:
+    /// Is it a profile of a space with this number of components, which the color management can use? It is decided by its header only.
+    bool isProfileKnown() const;
+
     static bool isLabProfile(const QByteArray& iccProfileData, size_t componentCount);
 
     /// The space used when the color management does not convert the profile. The values of L*a*b* mean nothing in another space, so the space

@@ -1736,6 +1736,10 @@ PDFCalGrayColorSpace::PDFCalGrayColorSpace(PDFColor3 whitePoint, PDFColor3 black
 
 bool PDFCalGrayColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFXYZColorSpace::equals(other))
     {
         return false;
@@ -1780,6 +1784,10 @@ PDFCalRGBColorSpace::PDFCalRGBColorSpace(PDFColor3 whitePoint, PDFColor3 blackPo
 
 bool PDFCalRGBColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFXYZColorSpace::equals(other))
     {
         return false;
@@ -1853,6 +1861,10 @@ PDFLabColorSpace::PDFLabColorSpace(PDFColor3 whitePoint,
 
 bool PDFLabColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFXYZColorSpace::equals(other))
     {
         return false;
@@ -1974,6 +1986,27 @@ PDFICCBasedColorSpace::Ranges PDFICCBasedColorSpace::getProfileRanges(const QByt
     return isLabProfile(iccProfileData, componentCount) ? Ranges{ 0.0f, 100.0f, -128.0f, 127.0f, -128.0f, 127.0f, 0.0f, 1.0f } : Ranges{ 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f };
 }
 
+bool PDFICCBasedColorSpace::isProfileKnown() const
+{
+    // The header has 128 bytes, the signature of the format is in the bytes 36 to 39 and that of the data color space in the bytes 16 to 19
+    if (m_iccProfileData.size() < 128 || QByteArrayView(m_iccProfileData).sliced(36, 4) != QByteArrayView("acsp"))
+    {
+        return false;
+    }
+    const QByteArrayView space = QByteArrayView(m_iccProfileData).sliced(16, 4);
+    switch (getColorComponentCount())
+    {
+        case 1:
+            return space == QByteArrayView("GRAY");
+        case 3:
+            return space == QByteArrayView("RGB ") || space == QByteArrayView("Lab ") || space == QByteArrayView("XYZ ");
+        case 4:
+            return space == QByteArrayView("CMYK");
+        default:
+            return false;
+    }
+}
+
 bool PDFICCBasedColorSpace::isLabProfile(const QByteArray& iccProfileData, size_t componentCount)
 {
     // The signature of the data color space is in the bytes 16 to 19 of the header of a profile
@@ -2056,6 +2089,10 @@ void PDFICCBasedColorSpace::fillRGBBuffer(const std::vector<float>& colors, unsi
 
 bool PDFICCBasedColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFAbstractColorSpace::equals(other))
     {
         return false;
@@ -2070,8 +2107,8 @@ bool PDFICCBasedColorSpace::equals(const PDFAbstractColorSpace* other) const
     }
 
     // The colors are given by the profile, whatever the alternate space is (8.6.5.5). It is often another object also for the same profile: a
-    // device space remapped by a default color space (8.6.5.6), or not. Only without a profile the alternate space is used.
-    if (m_iccProfileData.isEmpty() && !m_alternateColorSpace->equals(typedOther->getAlternateColorSpace()))
+    // device space remapped by a default color space (8.6.5.6), or not. Only without a profile that can be used the alternate space matters.
+    if (!isProfileKnown() && !m_alternateColorSpace->equals(typedOther->getAlternateColorSpace()))
     {
         return false;
     }
@@ -2185,6 +2222,10 @@ PDFIndexedColorSpace::PDFIndexedColorSpace(PDFColorSpacePointer baseColorSpace, 
 
 bool PDFIndexedColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFAbstractColorSpace::equals(other))
     {
         return false;
@@ -2446,6 +2487,10 @@ PDFSeparationColorSpace::PDFSeparationColorSpace(QByteArray&& colorName, PDFColo
 
 bool PDFSeparationColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFAbstractColorSpace::equals(other))
     {
         return false;
@@ -2466,7 +2511,7 @@ bool PDFSeparationColorSpace::equals(const PDFAbstractColorSpace* other) const
         return false;
     }
 
-    return m_colorName == typedOther->getColorName();
+    return m_colorName == typedOther->getColorName() && PDFFunction::isEqual(m_tintTransform, typedOther->getTintTransform());
 }
 
 PDFColor PDFSeparationColorSpace::getDefaultColorOriginal() const
@@ -2690,6 +2735,10 @@ PDFDeviceNColorSpace::PDFDeviceNColorSpace(PDFDeviceNColorSpace::Type type,
 
 bool PDFDeviceNColorSpace::equals(const PDFAbstractColorSpace* other) const
 {
+    if (this == other)
+    {
+        return true;
+    }
     if (!PDFAbstractColorSpace::equals(other))
     {
         return false;
@@ -2725,7 +2774,8 @@ bool PDFDeviceNColorSpace::equals(const PDFAbstractColorSpace* other) const
         }
     }
 
-    return true;
+    // The attributes (/Colorants, /Process, /MixingHints) are not used for a conversion of a color
+    return PDFFunction::isEqual(m_tintTransform, typedOther->getTintTransform());
 }
 
 PDFColor PDFDeviceNColorSpace::getDefaultColorOriginal() const
