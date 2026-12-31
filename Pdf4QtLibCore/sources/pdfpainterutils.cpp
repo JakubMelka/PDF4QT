@@ -247,9 +247,10 @@ public:
     /// \param isClosed Is the line closed?
     /// \param dashes Dash pattern (not empty)
     /// \param pointDashLength Length of the dash, which stands for a dash of zero length; 0 = it has no caps, so it is left out
+    /// \param firstPosition Position of the first point (PDFDeviceGeometry::Stroke::positions), the others are in steps of 1; nullopt = not needed
     /// \param addDash Function, which gets the points of a dash and the information, that it is a closed line
     template<typename Function>
-    static void divide(const Points& points, bool isClosed, const Dashes& dashes, PDFReal pointDashLength, Function addDash);
+    static void divide(const Points& points, bool isClosed, const Dashes& dashes, PDFReal pointDashLength, std::optional<PDFReal> firstPosition, Function addDash);
 
     /// Returns the square from -limit to limit
     static QRectF getSquare(PDFReal limit) { return QRectF(QPointF(-limit, -limit), QPointF(limit, limit)); }
@@ -681,7 +682,7 @@ std::optional<PDFReal> PDFDeviceGeometryHelper::getRectangleWidth(const QPainter
 }
 
 template<typename Function>
-void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const Dashes& dashes, PDFReal pointDashLength, Function addDash)
+void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const Dashes& dashes, PDFReal pointDashLength, std::optional<PDFReal> firstPosition, Function addDash)
 {
     size_t index = dashes.startIndex;
     PDFReal remaining = dashes.startRemaining;
@@ -689,10 +690,20 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
     const bool isStartingByDash = index % 2 == 0;
     bool isDashInterrupted = false;     // Has a gap been reached?
     Points firstDash;                   // The first dash of a closed line, it can be joined with the last one
+    std::vector<PDFReal> firstPositions;
     Points dash;
+    std::vector<PDFReal> positions;     // Of the points of the dash
+    auto addDashPoint = [&dash, &positions, &firstPosition](const QPointF& point, size_t line, PDFReal part)
+    {
+        dash.push_back(point);
+        if (firstPosition)
+        {
+            positions.push_back(*firstPosition + PDFReal(line) + part);
+        }
+    };
     if (isStartingByDash)
     {
-        dash.push_back(points.front());
+        addDashPoint(points.front(), 0, 0.0);
     }
 
     auto finishDash = [&](const QPointF& direction)
@@ -702,6 +713,7 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
             if (!(pointDashLength > 0.0))
             {
                 dash.clear();
+                positions.clear();
                 isDashInterrupted = true;
                 return;
             }
@@ -710,17 +722,23 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
             const QPointF center = dash.front();
             const QPointF half = direction * (0.5 * pointDashLength);
             dash = { center - half, center + half };
+            if (firstPosition)
+            {
+                positions = { positions.front(), positions.front() };
+            }
         }
 
         if (isClosed && isStartingByDash && !isDashInterrupted)
         {
             firstDash = std::move(dash);
+            firstPositions = std::move(positions);
         }
         else
         {
-            addDash(dash, false);
+            addDash(dash, positions, false);
         }
         dash.clear();
+        positions.clear();
         isDashInterrupted = true;
     };
 
@@ -743,21 +761,21 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
             const QPointF point = start + direction * position;
             if (index % 2 == 0)
             {
-                dash.push_back(point);
+                addDashPoint(point, i, position / length);
                 finishDash(direction);
             }
             index = (index + 1) % dashes.lengths.size();
             remaining = dashes.lengths[index];
             if (index % 2 == 0)
             {
-                dash.push_back(point);
+                addDashPoint(point, i, position / length);
             }
         }
 
         remaining -= length - position;
         if (index % 2 == 0)
         {
-            dash.push_back(points[i + 1]);
+            addDashPoint(points[i + 1], i + 1, 0.0);
         }
     }
 
@@ -769,7 +787,7 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
             if (!isDashInterrupted)
             {
                 // The whole line is one dash
-                addDash(dash, true);
+                addDash(dash, positions, true);
                 return;
             }
 
@@ -777,17 +795,21 @@ void PDFDeviceGeometryHelper::divide(const Points& points, bool isClosed, const 
             if (!firstDash.empty())
             {
                 dash.insert(dash.end(), std::next(firstDash.cbegin()), firstDash.cend());
+                if (firstPosition)
+                {
+                    positions.insert(positions.end(), std::next(firstPositions.cbegin()), firstPositions.cend());
+                }
             }
-            addDash(dash, false);
+            addDash(dash, positions, false);
             return;
         }
 
-        addDash(dash, false);
+        addDash(dash, positions, false);
     }
 
     if (!firstDash.empty())
     {
-        addDash(firstDash, false);
+        addDash(firstDash, firstPositions, false);
     }
 }
 
@@ -806,38 +828,22 @@ PDFDeviceGeometry::PDFDeviceGeometry(const QTransform& userToDevice, PDFReal pix
     m_minimumScale = 0.5 * std::abs(sum - difference);
 }
 
-PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path, const QPen& pen) const
+PDFDeviceGeometry::Stroke PDFDeviceGeometry::getStroke(const QPainterPath& path, const QPen& pen, bool hasPositions) const
 {
-    return createStroke(path, pen, MAXIMUM_COORDINATE);
+    return createStroke(path, pen, MAXIMUM_COORDINATE, hasPositions);
 }
 
-PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize) const
+PDFDeviceGeometry::Stroke PDFDeviceGeometry::getPenSpace(const QPen& pen) const
 {
     using Helper = PDFDeviceGeometryHelper;
 
     Stroke stroke;
     stroke.matrix = m_matrix;
     stroke.pen = pen;
+    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
 
     const PDFReal width = pen.widthF();
     const PDFReal minimumWidth = width > 0.0 ? m_minimumWidth : m_hairlineWidth;
-    Helper::Dashes dashes = Helper::getDashes(pen);
-    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
-    if (pen.style() == Qt::NoPen || path.isEmpty())
-    {
-        return stroke;
-    }
-
-    // A pen can have the largest number only, when it is widened
-    const PDFReal penSize = qMax(width * m_maximumScale, minimumWidth);
-    const Range range = getBoxRange(path, m_matrix);
-    if (!(penSize <= maximumPenSize) || range == Range::Invalid || !std::isfinite(m_maximumScale) || !(m_maximumScale > 0.0) || !m_matrix.isAffine())
-    {
-        stroke.pen.setStyle(Qt::NoPen);
-        return stroke;
-    }
-
-    // 1) The space of the center line: the pen is a circle there
     constexpr PDFReal TOLERANCE = 1e-6;
     if (!(width * m_minimumScale >= minimumWidth * (1.0 - TOLERANCE)))
     {
@@ -881,6 +887,37 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
             }
         }
     }
+    return stroke;
+}
+
+PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& path, const QPen& pen, PDFReal maximumPenSize, bool hasPositions) const
+{
+    using Helper = PDFDeviceGeometryHelper;
+
+    Stroke stroke;
+    stroke.matrix = m_matrix;
+    stroke.pen = pen;
+
+    const PDFReal width = pen.widthF();
+    const PDFReal minimumWidth = width > 0.0 ? m_minimumWidth : m_hairlineWidth;
+    Helper::Dashes dashes = Helper::getDashes(pen);
+    stroke.pen.setStyle(pen.style() == Qt::NoPen ? Qt::NoPen : Qt::SolidLine);
+    if (pen.style() == Qt::NoPen || path.isEmpty())
+    {
+        return stroke;
+    }
+
+    // A pen can have the largest number only, when it is widened
+    const PDFReal penSize = qMax(width * m_maximumScale, minimumWidth);
+    const Range range = getBoxRange(path, m_matrix);
+    if (!(penSize <= maximumPenSize) || range == Range::Invalid || !std::isfinite(m_maximumScale) || !(m_maximumScale > 0.0) || !m_matrix.isAffine())
+    {
+        stroke.pen.setStyle(Qt::NoPen);
+        return stroke;
+    }
+
+    // 1) The space of the center line
+    stroke = getPenSpace(pen);
 
     // 2) The center line. The dashes, which are too many, are too short to be seen: the line is solid. Only the dashes near of the device
     // are created, a long line has them too.
@@ -910,16 +947,39 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
     const PDFReal flattenScale = Helper::CURVE_PRECISION * m_maximumScale;
     const QTransform userToFlatten = QTransform::fromScale(flattenScale, flattenScale);
 
-    auto addLine = [&stroke, &userToStroke](const std::vector<QPointF>& points, bool isClosed)
+    constexpr PDFReal UNKNOWN_POSITION = std::numeric_limits<PDFReal>::quiet_NaN();
+    auto getFirstPosition = [hasPositions](PDFReal position) { return hasPositions ? std::make_optional(position) : std::nullopt; };
+    auto addLine = [&stroke, &userToStroke](const std::vector<QPointF>& points, const std::vector<PDFReal>& positions, bool isClosed)
     {
+        // There are no positions, if they are not needed. A line to the current point is not added to the path.
+        auto addPosition = [&stroke, &positions](size_t index)
+        {
+            if (index < positions.size() && stroke.positions.size() < size_t(stroke.path.elementCount()))
+            {
+                stroke.positions.push_back(positions[index]);
+            }
+        };
         stroke.path.moveTo(userToStroke.map(points.front()));
+        addPosition(0);
         for (size_t i = 1; i < points.size(); ++i)
         {
             stroke.path.lineTo(userToStroke.map(points[i]));
+            addPosition(i);
         }
         if (isClosed)
         {
             stroke.path.closeSubpath();
+            addPosition(0);
+        }
+    };
+
+    // A whole subpath, whose elements are the same ones
+    auto addSubpath = [&stroke, &userToStroke, hasPositions](const QPainterPath& line, int firstElement)
+    {
+        stroke.path.addPath(stroke.isUserSpace ? line : userToStroke.map(line));
+        for (int i = 0; hasPositions && stroke.positions.size() < size_t(stroke.path.elementCount()); ++i)
+        {
+            stroke.positions.push_back(PDFReal(firstElement + i));
         }
     };
 
@@ -941,6 +1001,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
                 const QPointF center = userToStroke.map(Helper::getPoint(path, subpath.begin));
                 stroke.path.moveTo(center - QPointF(0.5 * pointLength, 0.0));
                 stroke.path.lineTo(center + QPointF(0.5 * pointLength, 0.0));
+                stroke.positions.resize(hasPositions ? size_t(stroke.path.elementCount()) : 0, UNKNOWN_POSITION);
             }
             continue;
         }
@@ -961,7 +1022,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
                 Helper::Dashes partDashes = dashes;
                 partDashes.move(part.start);
                 const bool isClosed = isWhole && part.points.size() > 2 && Helper::getPoint(path, subpath.begin) == Helper::getPoint(path, subpath.end - 1);
-                Helper::divide(part.points, isClosed, partDashes, pointDashLength, addLine);
+                Helper::divide(part.points, isClosed, partDashes, pointDashLength, getFirstPosition(UNKNOWN_POSITION), addLine);
             }
             continue;
         }
@@ -994,7 +1055,7 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
 
         if (dashes.lengths.empty())
         {
-            stroke.path.addPath(stroke.isUserSpace ? line : userToStroke.map(line));
+            addSubpath(line, subpath.begin);
             continue;
         }
 
@@ -1013,12 +1074,12 @@ PDFDeviceGeometry::Stroke PDFDeviceGeometry::createStroke(const QPainterPath& pa
         if (points.size() < 2)
         {
             // The curve is smaller than the precision of its division
-            stroke.path.addPath(stroke.isUserSpace ? line : userToStroke.map(line));
+            addSubpath(line, subpath.begin);
             continue;
         }
 
         const bool isClosed = points.size() > 2 && Helper::getPoint(path, subpath.begin) == Helper::getPoint(path, subpath.end - 1);
-        Helper::divide(points, isClosed, dashes, pointDashLength, addLine);
+        Helper::divide(points, isClosed, dashes, pointDashLength, getFirstPosition(hasCurve ? UNKNOWN_POSITION : PDFReal(subpath.begin)), addLine);
     }
 
     limitStroke(&stroke);
@@ -1046,6 +1107,7 @@ void PDFDeviceGeometry::limitStroke(Stroke* stroke) const
     else if (!isStrokeDrawable(box))
     {
         stroke->path = Helper::cutLines(stroke->path, stroke->matrix, Helper::getSquare(LIMITED_COORDINATE + penSize));
+        stroke->positions.assign(size_t(stroke->path.elementCount()), std::numeric_limits<PDFReal>::quiet_NaN());
     }
 }
 
@@ -1146,7 +1208,7 @@ QPainterPath PDFDeviceGeometry::getStrokeOutline(const QPainterPath& path, const
 
     // The outline is an area, which can be cut, so the pen can be larger here
     const bool isPenLarge = pen.widthF() * m_maximumScale > MAXIMUM_COORDINATE;
-    const Stroke stroke = createStroke(path, pen, isPenLarge ? PDFDeviceGeometryHelper::MAXIMUM_OUTLINED_PEN : MAXIMUM_COORDINATE);
+    const Stroke stroke = createStroke(path, pen, isPenLarge ? PDFDeviceGeometryHelper::MAXIMUM_OUTLINED_PEN : MAXIMUM_COORDINATE, false);
     if (stroke.pen.style() == Qt::NoPen || stroke.path.isEmpty() || !m_matrix.isInvertible())
     {
         return QPainterPath();
