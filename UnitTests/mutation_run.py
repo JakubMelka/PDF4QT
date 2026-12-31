@@ -247,7 +247,8 @@ struct MutationWriter
         }
     }
 };
-inline const MutationWriter s_mutationWriter;
+// Not inline: the compiler of MSVC does not always call the destructor of such a variable
+static const MutationWriter s_mutationWriter;
 inline void countMutation(std::atomic<unsigned>& count)
 {
     const unsigned value = count.load(std::memory_order_relaxed);
@@ -263,23 +264,6 @@ inline void reachMutations(std::initializer_list<int> numbers)
         countMutation(s_mutationReached[number]);
         countMutation(s_mutationDifferent[number]);
     }
-}
-struct MutationOfCondition
-{
-    int number;
-    int kind;       // 0 = false, 1 = true, 2 = negated
-};
-inline bool compareConditions(std::initializer_list<MutationOfCondition> mutations, bool value)
-{
-    for (const MutationOfCondition& mutation : mutations)
-    {
-        countMutation(s_mutationReached[mutation.number]);
-        if (mutation.kind == 2 || (mutation.kind == 1) != value)
-        {
-            countMutation(s_mutationDifferent[mutation.number]);
-        }
-    }
-    return value;
 }
 template<typename Function>
 bool tryMutation(const Function& function)
@@ -893,7 +877,8 @@ PURE_FUNCTIONS = {'size', 'length', 'empty', 'width', 'height', 'left', 'right',
 PURE_NAME = re.compile(r'(?:is|has)[A-Z](?!\w*(?:ancel|top))\w*')
 
 # The operators by their precedence, the weakest first
-PRECEDENCE = (('?', ':'), ('||',), ('&&',), ('|',), ('^',), ('&',), ('==', '!='), ('<', '>', '<=', '>=', '<=>'), ('<<', '>>'), ('+', '-'), ('*', '/', '%'))
+PRECEDENCE = (('||',), ('&&',), ('|',), ('^',), ('&',), ('==', '!='), ('<', '>', '<=', '>=', '<=>'), ('<<', '>>'), ('+', '-'), ('*', '/', '%'))
+ALL_ASSIGNMENTS = ('=', *ASSIGNMENTS, '%=', '^=', '<<=', '>>=')
 
 
 class Instrumenter:
@@ -1108,7 +1093,7 @@ class Instrumenter:
             token = self.source.tokens[index]
             text = token.text
             if token.kind == 'operator':
-                if text in ('=', '++', '--', ';') or text in ASSIGNMENTS or text in ('%=', '^=', '<<=', '>>='):
+                if text in ('++', '--', ';') or text in ALL_ASSIGNMENTS:
                     return False
                 if text == '[' and self.source.tokens[index - 1].kind != 'name' and self.text_of(index - 1) not in (')', ']'):
                     return False            # A lambda
@@ -1138,8 +1123,12 @@ class Instrumenter:
                     break
             else:
                 return parts
-            for operators in PRECEDENCE:
-                begin, end = self.get_operand(begin, end, first, last, operators)
+            marks = list(self.get_operators(begin, end, ALL_ASSIGNMENTS + ('?',)))
+            for operators in ((ALL_ASSIGNMENTS,) if marks and self.text_of(marks[0]) != '?' else ()) + (('?', ':'), ALL_ASSIGNMENTS) + PRECEDENCE:
+                operand = self.get_operand(begin, end, first, last, operators)
+                if not operand:
+                    return parts
+                begin, end = operand
                 parts.append((begin, end))
             # Into the bracket around the tokens
             index = begin
@@ -1154,20 +1143,25 @@ class Instrumenter:
             if self.text_of(begin - 1) == '{' and begin - 1 in self.source.is_block:
                 return parts
 
-    def get_operand(self, begin, end, first, last, operators):
-        """The operand of the operators, in which the tokens are; the same range, if the tokens contain one of them"""
-        left = begin
+    def get_operators(self, begin, end, operators):
+        """The places of the operators, which are not in a bracket"""
         index = begin
         while index <= end:
-            if self.text_of(index) in operators and not self.source.skipped[index] and (self.text_of(index) in ('?', ':') or self.source.is_binary(index)):
-                if index < first:
-                    left = index + 1
-                elif index > last:
-                    return left, index - 1
-                else:
-                    return begin, end
+            text = self.text_of(index)
+            if text in operators and not self.source.skipped[index] and (text in ('?', ':') or text in ALL_ASSIGNMENTS or self.source.is_binary(index)):
+                yield index
             index = self.jump(index) + 1
-        return left, end
+
+    def get_operand(self, begin, end, first, last, operators):
+        """The operand of the operators, in which the tokens are. None, if the tokens contain one of them: they have no smaller expression around."""
+        for index in self.get_operators(begin, end, operators):
+            if index < first:
+                begin = index + 1
+            elif index > last:
+                return begin, index - 1
+            else:
+                return None
+        return begin, end
 
     # ---- the text ----
 
@@ -1285,11 +1279,8 @@ class Instrumenter:
                     continue
                 parts = self.get_parts(first, last, place) if level == 0 else [place[:2]]
                 pure = next((part for part in parts if self.is_pure(*part)), None) if level == 0 else None
-                kind = {'false': 0, 'true': 1}.get(mutation.text.strip(), 2 if mutation.text.startswith('!(') else None) if mutation.rule in ('condition', 'operand') else None
                 if pure:
                     self.record[(*self.get_offsets(*pure), 'condition' if pure == place[:2] and place[2] == 'condition' else 'expression')]['compare'].append(number)
-                elif kind is not None and level == 0:
-                    self.record[(*self.get_offsets(first, last), 'condition' if (first, last) == place[:2] and place[2] == 'condition' else 'expression')]['bool'].append((number, kind))
                 else:
                     self.record[(*self.get_offsets(*place[:2]), 'condition' if place[2] == 'condition' else 'expression')]['reach'].append(number)
                 continue
@@ -1305,7 +1296,7 @@ class Instrumenter:
             while opened and opened[-1] <= key[0]:
                 opened.pop()
             if opened and key[1] > opened[-1]:
-                for number in self.record[key]['reach'] + self.record[key]['compare'] + [number for number, _ in self.record[key]['bool']]:
+                for number in self.record[key]['reach'] + self.record[key]['compare']:
                     levels[number] = 3      # It does not fit into the other expression
                 continue
             opened.append(key[1])
@@ -1330,11 +1321,6 @@ class Instrumenter:
             for number in numbers:
                 parts.append((',\n[&] {{ return {}{}); }}\n'.format(opening, self.get_text(node.begin, node.end, self.mutations[number])), (number,)))
             parts.append(('), ', ()))
-        if record['bool']:
-            numbers = tuple(number for number, _ in record['bool'])
-            values = ', '.join('{{ {}, {} }}'.format(number, kind) for number, kind in record['bool'])
-            parts.append(('\ncompareConditions({{ {} }}, static_cast<bool>('.format(values), numbers))
-            return parts + inner + [('))\n)', numbers)]
         return parts + [(opening, ())] + inner + [('))', ())]
 
 
@@ -1925,20 +1911,29 @@ def get_wrong_numbers(error, name, source, lines, origins):
     """The numbers of the mutations, from which the errors of the compiler come"""
     pattern = re.compile(re.escape(name) + r'\((\d+)(?:,\d+)?\)')
     blocks = []
+    followers = set()                   # The variable has no type because of an error before it
     for line in error.splitlines():
         kind = re.search(r'\) ?: (?:fatal )?(error|warning)', line)
         if kind:
             blocks.append([] if kind.group(1) == 'error' else None)
+            if 'C3536' in line:
+                followers.add(len(blocks) - 1)
         if blocks and blocks[-1] is not None:
             blocks[-1] += [int(number) for number in pattern.findall(line)]
     wrong = set()
     units = set()
     everything = set().union(*lines.values()) if lines else set()
-    for block in blocks:
+    spoiled = set()
+    for index, block in enumerate(blocks):
         if block is None:
             continue
         numbers = next((lines[line] for line in block if line in lines), None)
         if numbers:
+            unit = source.unit_of_number.get(min(numbers))
+            if index in followers and wrong:
+                spoiled.add(unit)
+            if unit in spoiled:
+                continue
             wrong |= numbers
             continue
         # The error is in another place: a constant is not constant any more
@@ -2558,7 +2553,8 @@ void testCalls()
         std::printf("first;");
     }
     const int third = next() + next() * 10;
-    std::printf("%d %d", third, s_calls);
+    const bool isLast = next() > third && third < s_calls;
+    std::printf("%d %d %d", third, s_calls, int(isLast));
 }
 
 void testNumbers()
@@ -2622,7 +2618,6 @@ def test_programs(tree_path, check):
     environment = get_compiler_environment(Tree.read_cache(tree_path))
     tests = ('testLimit', 'testEdge', 'testCalls', 'testNumbers', 'testObjects')
     source = Source('program.cpp', None, SELF_TEST_PROGRAM)
-    source.newline = '\\n'
     instrumenter = Instrumenter(source)
     end = source.text.index('int main(')
     mutations = [mutation for mutation in source.get_mutations() if mutation.end <= end]
@@ -2650,18 +2645,27 @@ def test_programs(tree_path, check):
             while True:
                 text, lines, origins = get_text()
                 is_built, error = build(name, text)
-                if is_built:
-                    return
-                leave_out(get_wrong_numbers(error, name + '.cpp', source, lines, origins))
+                numbers = set() if is_built else get_wrong_numbers(error, name + '.cpp', source, lines, origins)
+                if not numbers:
+                    check('the program of the ' + name, error if not is_built else '', '')
+                    return is_built
+                leave_out(numbers)
+
+        is_built, error = build('original', source.text)
+        check('the original program', '' if is_built else error, '')
+        if not is_built:
+            return
 
         with concurrent.futures.ThreadPoolExecutor(3) as executor:
             alone = [is_built for is_built, _ in executor.map(lambda item: build('alone{}'.format(item[0]), source.apply([item[1]])), enumerate(ordered))]
         left_out = set()
         levels = collections.Counter()
-        build_all('conditions', lambda: instrumenter.get_run_text(ordered, left_out), left_out.update)
-        build_all('recording', lambda: copy.copy(instrumenter).get_record_text(ordered, levels), levels.update)
-        check('the original program', build('original', source.text)[0], True)
-        check('left out of the common program, but not wrong', [source.describe(ordered[number]) for number in sorted(left_out) if alone[number]], [])
+        if not build_all('conditions', lambda: instrumenter.get_run_text(ordered, left_out), left_out.update):
+            return
+        if not build_all('recording', lambda: copy.copy(instrumenter).get_record_text(ordered, levels), levels.update):
+            return
+        # The other type of the variable would be the type of both, and it is used in the line after it
+        check('left out of the common program, but not wrong', [source.describe(ordered[number]) for number in sorted(left_out) if alone[number]], ['first -> second'])
         check('mutations with less than a comparison', [source.describe(ordered[number]) for number in sorted(levels) if alone[number]], [])
 
         reached = collections.defaultdict(set)
@@ -2683,17 +2687,19 @@ def test_programs(tree_path, check):
                 os.remove(name)
 
         killed = 0
-        for number, mutation in enumerate(ordered):
-            if not alone[number] or number in left_out:
-                continue
-            for test in tests:
-                name = '{}: {}: {}'.format(mutation.line, source.describe(mutation), test)
-                expected = run('alone{}'.format(number), test)
-                check(name, run('conditions', test, PDF4QT_MUTATION=str(number)), expected)
-                killed += expected != original[test]
-                if expected != original[test]:
-                    # What a test finds, has to be recorded as another value
-                    check(name + ' is different', test in different[number], True)
+        # An index out of the range reads any value
+        compared = [(number, test) for number, mutation in enumerate(ordered) if alone[number] and number not in left_out and
+                    (source.get_unit(mutation.begin).name, source.describe(mutation)) != ('visit', '< -> <=') for test in tests]
+        with concurrent.futures.ThreadPoolExecutor(3) as executor:
+            outputs = list(executor.map(lambda item: (run('alone{}'.format(item[0]), item[1]), run('conditions', item[1], PDF4QT_MUTATION=str(item[0]))), compared))
+        for (number, test), (expected, output) in zip(compared, outputs):
+            mutation = ordered[number]
+            name = '{}: {}: {}'.format(mutation.line, source.describe(mutation), test)
+            check(name, output, expected)
+            killed += expected != original[test]
+            if expected != original[test]:
+                # What a test finds, has to be recorded as another value
+                check(name + ' is different', test in different[number], True)
         check('differences', killed > 100, True)
 
         def get_tests(unit, change, values):
