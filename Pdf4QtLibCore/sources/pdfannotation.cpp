@@ -1471,14 +1471,8 @@ QTransform PDFAnnotationManager::prepareTransformations(const QTransform& pagePo
 
     if (annotationFlags.testFlag(PDFAnnotation::NoZoom))
     {
-        // Jakub Melka: we must adjust annotation rectangle to disable zoom. We calculate
-        // inverse zoom as square root of absolute value of determinant of scale matrix.
-        // Determinant corresponds approximately to zoom squared, and if we will have
-        // unrotated matrix, and both axes are scaled by same value, then determinant will
-        // be exactly zoom squared. Also, we will adjust to target device logical DPI,
-        // if we, for example are using 4K, or 8K monitors.
-        qreal zoom = 1.0 / qSqrt(qAbs(pagePointToDevicePointMatrix.determinant()));
-        zoom = device->logicalDpiX() / 96.0;
+        // Scale the annotation rectangle for the target device's logical DPI.
+        const qreal zoom = device->logicalDpiX() / 96.0;
 
         QRectF unzoomedRect(annotationRectangle.bottomLeft(), annotationRectangle.size() * zoom);
         unzoomedRect.translate(0, -unzoomedRect.height());

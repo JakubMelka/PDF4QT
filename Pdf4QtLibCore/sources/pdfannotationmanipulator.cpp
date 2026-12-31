@@ -2124,14 +2124,19 @@ QRectF PDFAnnotationManipulator::getFreeTextRectangle(const PDFObjectStorage* st
 
 bool PDFAnnotationManipulator::setFreeTextRectangle(PDFDocumentBuilder* builder, PDFObjectReference annotation, const QRectF& textRectangle)
 {
-    const QRectF newTextRectangle = textRectangle.normalized();
-    const QRectF oldTextRectangle = builder ? getFreeTextRectangle(builder->getStorage(), annotation) : QRectF();
-    if (!oldTextRectangle.isValid() || !newTextRectangle.isValid())
+    if (!builder)
     {
         return false;
     }
 
     const PDFObjectStorage* storage = builder->getStorage();
+    const QRectF newTextRectangle = textRectangle.normalized();
+    const QRectF oldTextRectangle = getFreeTextRectangle(storage, annotation);
+    if (!oldTextRectangle.isValid() || !newTextRectangle.isValid())
+    {
+        return false;
+    }
+
     const PDFDictionary* dictionary = storage->getDictionaryFromObject(storage->getObject(annotation));
     const PDFAnnotationPtr parsedAnnotation = PDFAnnotation::parse(storage, annotation);
     const QRectF rectangle = readRectangle(storage, dictionary, "Rect");
@@ -2174,14 +2179,19 @@ bool PDFAnnotationManipulator::setFreeTextRectangle(PDFDocumentBuilder* builder,
 
 bool PDFAnnotationManipulator::setFreeTextCalloutLine(PDFDocumentBuilder* builder, PDFObjectReference annotation, const std::vector<QPointF>& calloutLine)
 {
-    const QRectF textRectangle = builder ? getFreeTextRectangle(builder->getStorage(), annotation) : QRectF();
+    if (!builder)
+    {
+        return false;
+    }
+
+    const PDFObjectStorage* storage = builder->getStorage();
+    const QRectF textRectangle = getFreeTextRectangle(storage, annotation);
     const bool isCountValid = calloutLine.empty() || calloutLine.size() == 2 || calloutLine.size() == 3;
     if (!textRectangle.isValid() || !isCountValid)
     {
         return false;
     }
 
-    const PDFObjectStorage* storage = builder->getStorage();
     const PDFDictionary* dictionary = storage->getDictionaryFromObject(storage->getObject(annotation));
     const PDFAnnotationPtr parsedAnnotation = PDFAnnotation::parse(storage, annotation);
 
