@@ -1144,6 +1144,9 @@ bool PDFAppToolGUIInkCoverage::exportTable(PDFDocumentToolTableFormat format)
         case PDFDocumentToolTableFormat::Xml:
             formatText = tr("XML");
             break;
+        case PDFDocumentToolTableFormat::Pdf:
+            formatText = tr("PDF");
+            break;
         case PDFDocumentToolTableFormat::None:
             break;
     }
