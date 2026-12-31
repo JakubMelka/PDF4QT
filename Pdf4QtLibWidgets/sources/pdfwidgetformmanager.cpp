@@ -1664,11 +1664,11 @@ void PDFFormFieldComboBoxEditor::updateListBoxSelection()
 
 void PDFFormFieldComboBoxEditor::reloadValue()
 {
-    const PDFFormFieldChoice* parentField = dynamic_cast<const PDFFormFieldChoice*>(m_formWidget.getParent());
-    Q_ASSERT(parentField);
+    const PDFFormField* parentField = m_formWidget.getParent();
+    Q_ASSERT(dynamic_cast<const PDFFormFieldChoice*>(parentField));
 
     PDFDocumentDataLoaderDecorator loader(m_formManager->getDocument());
-    m_textEdit.setText(loader.readTextString(m_formWidget.getParent()->getValue(), QString()));
+    m_textEdit.setText(loader.readTextString(parentField->getValue(), QString()));
 
     m_listBoxVisible = false;
 }

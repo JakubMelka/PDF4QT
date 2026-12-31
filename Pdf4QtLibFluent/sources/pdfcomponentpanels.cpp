@@ -5166,7 +5166,7 @@ bool PDFColorSwatchRow::moveFocus(PDFColorSwatch* swatch, int key)
     // The arrows Left and Right go by the picture (mirrored in the right-to-left
     // layout), Up and Down go to the previous and to the next color
     const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
-    int target = index;
+    int target;
     switch (key)
     {
         case Qt::Key_Left:
