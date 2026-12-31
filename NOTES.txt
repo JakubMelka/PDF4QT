@@ -120,6 +120,15 @@ Section 8: Issues
    parameter dictionary (TR, TR2, BG, BG2, UCR, UCR2, HT) and the painting of
    an image, which the specification forbids there too, are applied (read
    from the code on 2026-11-26, not tested)
+ - 8.7.4.5.4 The circles of a radial shading (type 3), whose difference of the
+   radii differs from the distance of the centers by less than about 1e-6 of it,
+   are taken as circles that touch each other from inside, because producers
+   round the numbers of such circles. With /Extend the area is then a half plane,
+   as for circles that touch exactly. Read literally, a slightly larger
+   difference of the radii would paint also the rest of the page, and a slightly
+   smaller one also the inside of the first circle, by circles about a million
+   times larger or farther away (PDFShadingGeometry, both renderers;
+   owner 2026-12-31)
  - 7.8.2, 8.4.2 Nested contents (a form XObject, a cell of a tiling pattern, a
    glyph procedure of a Type 3 font) share the stack of q / Q, the marked
    content stack and the level of BX / EX with the content, which uses them:
