@@ -34,7 +34,7 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --sample N       only N mutations of each source, chosen by --seed (default 1)
     --base COMMIT    only the lines changed since the commit
     --lines A-B      only these lines of the source (one source without its header)
-    --functions A,B  only the member functions with these names (one source without its header)
+    --functions A,B  only the member functions with these names (one source without its header); --functions=-A all but this one
     --rules A,B      only these rules (RULES below)
     --repeat S,S     repeat the mutations with these results: survived, timeout, killed, broken, equivalent, or a key;
                      those of mutation_known.txt only by their key
@@ -42,7 +42,8 @@ Usage (only the standard library; run it with python -I, Windows with a release 
     --report         print the table and the survivors of the results, run nothing
     --minutes N      end after this time (it is always possible to continue, also after a break by Ctrl+C)
     --users N        a header read by more sources is not mutated, one compilation of them would take minutes (default 40)
-    --self-test      checks the script itself; with --tree also by the compiler of the tree (two minutes)
+    --self-test      checks the script itself; with --tree, or with a build directory in the variable of the environment
+                     PDF4QT_MUTATION_RUN_TREE, also by the compiler of the tree (two minutes)
     --alone          a program for each mutation and all the tests, for a result that surprises
 
 The sources are never changed: a worker compiles a changed copy, links the libraries and the tests, which contain the source, again
@@ -232,10 +233,25 @@ RECORD_TEXT = '''
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <memory>
 #include <type_traits>
+#include <utility>
 #include <excpt.h>
 inline std::atomic<unsigned> s_mutationReached[@COUNT@];
 inline std::atomic<unsigned> s_mutationDifferent[@COUNT@];
+/// The object of an expression, or its value: with another object, which has the same value now, an assignment or a reference has another effect
+template<typename Value>
+auto getMutationObject(Value&& value)
+{
+    if constexpr (std::is_lvalue_reference_v<Value>)
+    {
+        return static_cast<const volatile void*>(std::addressof(value));
+    }
+    else
+    {
+        return std::decay_t<Value>(std::forward<Value>(value));
+    }
+}
 struct MutationWriter
 {
     ~MutationWriter()
@@ -1024,7 +1040,7 @@ class Instrumenter:
                 index = first
                 while index <= last and self.text_of(index) != ':':
                     index = self.jump(index) + 1
-                self.add_host(index + 1, last)
+                self.scan_elements(index + 1, last)         # It can be a list in braces
             elif len(parts) == 3:
                 self.scan_simple(*parts[0])
                 self.add_host(*parts[1], 'condition')
@@ -1121,6 +1137,18 @@ class Instrumenter:
             elif text in ('new', 'delete', 'throw', 'co_await', 'return'):
                 return False
         return True
+
+    def is_read(self, first, last):
+        """Is only the value of the expression used? Else it can be assigned, or a reference can be made of it."""
+        before, after = self.text_of(first - 1), self.text_of(last + 1)
+        if after in ALL_ASSIGNMENTS or after in ('?', ':') or before in ('?', ':'):
+            return after == '?'
+        if before in ALL_ASSIGNMENTS:
+            # Type& name = ..., auto& [a, b] = ...
+            index = first - 2
+            index = self.source.partner.get(index, index) if self.text_of(index) == ']' else index
+            return self.text_of(index - 1) not in ('&', '&&')
+        return before == '[' or self.source.is_binary(first - 1) or self.source.is_binary(last + 1)
 
     def get_parts(self, first, last, host):
         """Expressions around the tokens, from the whole one to the smallest one"""
@@ -1292,7 +1320,10 @@ class Instrumenter:
                 parts = self.get_parts(first, last, place) if level == 0 else [place[:2]]
                 pure = next((part for part in parts if self.is_pure(*part)), None) if level == 0 else None
                 if pure:
-                    self.record[(*self.get_offsets(*pure), 'condition' if pure == place[:2] and place[2] == 'condition' else 'expression')]['compare'].append(number)
+                    key = (*self.get_offsets(*pure), 'condition' if pure == place[:2] and place[2] == 'condition' else 'expression')
+                    self.record[key]['compare'].append(number)
+                    if key[2] != 'condition' and not self.is_read(*pure):
+                        self.record[key]['object'].append(number)
                 else:
                     self.record[(*self.get_offsets(*place[:2]), 'condition' if place[2] == 'condition' else 'expression')]['reach'].append(number)
                 continue
@@ -1329,9 +1360,10 @@ class Instrumenter:
             parts.append(('\n' + reach + ',\n', tuple(reached)))
         if record['compare']:
             numbers = record['compare']
-            parts.append(('compareMutations({{ {} }}, [&] {{ return {}{}); }}'.format(', '.join(str(number) for number in numbers), opening, self.get_text(node.begin, node.end)), tuple(numbers)))
+            value = 'getMutationObject(' if record['object'] else opening
+            parts.append(('compareMutations({{ {} }}, [&] {{ return {}{}); }}'.format(', '.join(str(number) for number in numbers), value, self.get_text(node.begin, node.end)), tuple(numbers)))
             for number in numbers:
-                parts.append((',\n[&] {{ return {}{}); }}\n'.format(opening, self.get_text(node.begin, node.end, self.mutations[number])), (number,)))
+                parts.append((',\n[&] {{ return {}{}); }}\n'.format(value, self.get_text(node.begin, node.end, self.mutations[number])), (number,)))
             parts.append(('), ', ()))
         return parts + [(opening, ())] + inner + [('))', ())]
 
@@ -2646,9 +2678,14 @@ void testCalls()
     {
         std::printf("first;");
     }
-    const int third = next() + next() * 10;
+    const int tens = next() * 10;       // The order of two calls in one expression is not specified
+    const int third = tens + next();
     const bool isLast = next() > third && third < s_calls;
     std::printf("%d %d %d", third, s_calls, int(isLast));
+    for (const int value : { 7, 8 })
+    {
+        std::printf(";%d", value);
+    }
 }
 
 void testNumbers()
@@ -2678,6 +2715,14 @@ void testObjects()
     Base base(3, "name");
     const std::vector<int> items = { 4, base.getValue(), 6 };
     std::vector<int> others;
+    std::vector<int> zeros(3, 0);
+    zeros.front() = 1;
+    int& zero = zeros[1];
+    zero = 2;
+    for (const int value : zeros)
+    {
+        std::printf("%d,", value);
+    }
     visit(items, [&others](int item)
     {
         if (item % 2 == 1)
@@ -2904,7 +2949,7 @@ def main():
     parser.add_argument('--self-test', action='store_true')
     arguments = parser.parse_args()
     if arguments.self_test:
-        return self_test(arguments.tree)
+        return self_test(arguments.tree or os.environ.get('PDF4QT_MUTATION_RUN_TREE'))
     if not arguments.tree or not arguments.sources:
         parser.error('--tree and a source are needed')
     if os.name != 'nt':
@@ -2955,8 +3000,11 @@ def main():
                 first, last = (int(value) for value in arguments.lines.split('-'))
                 mutations = [mutation for mutation in mutations if first <= mutation.line <= last and source is run.sources[0]]
             if arguments.functions:
-                lines = get_function_lines(source, arguments.functions.split(',')) if source is run.sources[0] else ()
-                mutations = [mutation for mutation in mutations if mutation.line in lines]
+                names = arguments.functions.split(',')
+                left_out = get_function_lines(source, [name[1:] for name in names if name.startswith('-')]) if source is run.sources[0] else ()
+                names = [name for name in names if not name.startswith('-')]
+                lines = get_function_lines(source, names) if source is run.sources[0] else ()
+                mutations = [mutation for mutation in mutations if mutation.line not in left_out and (mutation.line in lines or not names)]
             selected += mutations
         # A part of a random order is a sample, and the tests learn from all places of the source
         random.Random('{}{}'.format(arguments.seed, stem)).shuffle(selected)
