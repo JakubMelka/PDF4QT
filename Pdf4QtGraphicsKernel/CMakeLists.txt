@@ -148,6 +148,8 @@ if(PDF4QT_BUILD_TESTS)
     else()
         pdf4qt_add_graphics_kernel(Scalar ${PDF4QT_KERNEL_SCALAR_FLAGS})
     endif()
+    # It checks the rules of the rows in a release build too: the tests with the suffix ScalarKernels run with it
+    target_compile_definitions(Pdf4QtGraphicsKernelScalar PRIVATE PDF4QT_KERNEL_CHECKED)
 endif()
 
 if(PDF4QT_GRAPHICS_KERNEL_IS_X64)

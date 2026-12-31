@@ -501,7 +501,7 @@ void PDFTileRenderer::divideByBox(float* plane, const Region& region) const
     for (int y = 0; y < region.rows; ++y)
     {
         const qsizetype offset = region.offset + qsizetype(y) * m_rowLength;
-        m_kernel.unpremultiply(plane + offset, plane + offset, m_boxPlane + offset, region.count);
+        m_kernel.unpremultiplyBy(plane + offset, m_boxPlane + offset, region.count);
     }
 }
 
@@ -1286,12 +1286,19 @@ const float* PDFTileRenderer::getLayerRow(const Layer& layer, int component, con
 void PDFTileRenderer::accumulateRow(Buffers& buffers, int component, const float* keep, const Layer* layers, int layerCount, const float* const* rows, qsizetype offset, int count)
 {
     float* group = getPaintedPlane(buffers, component) + offset;
+    float* color = getRow(RowMix);
     if (layerCount == 1)
     {
-        m_kernel.accumulate(group, keep, layers[0].weight, rows[0], count);
+        const float* source = rows[0];
+        if (source == group)
+        {
+            // The source of a kept component is the backdrop, which is the plane of the group itself, when the group has no initial backdrop
+            m_kernel.scale(color, group, 1.0f, count);
+            source = color;
+        }
+        m_kernel.accumulate(group, keep, layers[0].weight, source, count);
         return;
     }
-    float* color = getRow(RowMix);
     m_kernel.mix(color, layers[0].weight, rows[0], layers[1].weight, rows[1], count);
     m_kernel.accumulatePremultiplied(group, keep, color, count);
 }

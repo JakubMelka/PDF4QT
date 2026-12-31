@@ -49,8 +49,13 @@ extern "C" float sqrtf(float value);
 #define PDF4QT_KERNEL_SQRT(value) __builtin_sqrtf(value)
 #endif
 
-// Debug builds check the rules of the rows (pdfgraphicskernel.h): the first \p writtenCount rows are written
-#if defined(NDEBUG)
+// The rules of the rows (pdfgraphicskernel.h) are checked by the debug builds and by the scalar set of the tests: the first \p writtenCount
+// rows are written
+#if !defined(NDEBUG) && !defined(PDF4QT_KERNEL_CHECKED)
+#define PDF4QT_KERNEL_CHECKED
+#endif
+
+#if !defined(PDF4QT_KERNEL_CHECKED)
 #define PDF4QT_CHECK_ROWS(writtenCount, ...)
 #else
 #define PDF4QT_CHECK_ROWS(writtenCount, ...) \
@@ -75,7 +80,7 @@ private:
     static constexpr int ROW_MASK = ~15;           ///< A multiple of 16 pixels, then the compilers add no loop for the rest
     static constexpr int BLOCK_SIZE = 64;          ///< Pixels of a row computed in more steps
 
-#if !defined(NDEBUG)
+#if defined(PDF4QT_KERNEL_CHECKED)
     /// The first pixel of a row and the size of a pixel, which can have more values
     struct Row
     {
@@ -139,6 +144,7 @@ private:
     static void mix(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT firstWeight, const float* PDF4QT_RESTRICT first, const float* PDF4QT_RESTRICT secondWeight, const float* PDF4QT_RESTRICT second, int count);
     static void mixConstant(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT firstWeight, float first, const float* PDF4QT_RESTRICT secondWeight, float second, int count);
     static void unpremultiply(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT source, const float* PDF4QT_RESTRICT alpha, int count);
+    static void unpremultiplyBy(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT alpha, int count);
     static void blendMultiply(float* PDF4QT_RESTRICT result, const float* PDF4QT_RESTRICT backdrop, const float* PDF4QT_RESTRICT backdropAlpha, const float* PDF4QT_RESTRICT source, int count);
     static void blendMultiplyConstant(float* PDF4QT_RESTRICT result, const float* PDF4QT_RESTRICT backdrop, const float* PDF4QT_RESTRICT backdropAlpha, float source, int count);
     static void blendScreen(float* PDF4QT_RESTRICT result, const float* PDF4QT_RESTRICT backdrop, const float* PDF4QT_RESTRICT backdropAlpha, const float* PDF4QT_RESTRICT source, int count);
@@ -201,7 +207,7 @@ private:
     static float sum(const float* PDF4QT_RESTRICT source, int count);
 };
 
-#if !defined(NDEBUG)
+#if defined(PDF4QT_KERNEL_CHECKED)
 PDF4QT_KERNEL_CLASS::Row::Row(const float* data, int valueCount) :
     m_begin(reinterpret_cast<const char*>(data)),
     m_pixelSize(valueCount * static_cast<int>(sizeof(*data)))
@@ -230,21 +236,21 @@ void PDF4QT_KERNEL_CLASS::checkRows(const Row* rows, int writtenCount, int rowCo
 {
     if (count < 0 || (count & 15) != 0)
     {
-        PDFGraphicsKernel::reportBrokenRule("the number of the pixels is not a multiple of 16");
+        PDFGraphicsKernel::reportBrokenRule(PDFGraphicsKernel::Rule::PixelCount);
     }
 
     for (int i = 0; i < rowCount; ++i)
     {
         if (reinterpret_cast<unsigned long long>(rows[i].m_begin) % 64 != 0)
         {
-            PDFGraphicsKernel::reportBrokenRule("a row is not aligned to 64 bytes");
+            PDFGraphicsKernel::reportBrokenRule(PDFGraphicsKernel::Rule::Alignment);
         }
 
         for (int j = 0; j < writtenCount; ++j)
         {
             if (i != j && rows[i].m_begin < rows[j].m_begin + count * rows[j].m_pixelSize && rows[j].m_begin < rows[i].m_begin + count * rows[i].m_pixelSize)
             {
-                PDFGraphicsKernel::reportBrokenRule("a written row overlaps another row");
+                PDFGraphicsKernel::reportBrokenRule(PDFGraphicsKernel::Rule::Overlap);
             }
         }
     }
@@ -621,6 +627,16 @@ void PDF4QT_KERNEL_CLASS::unpremultiply(float* PDF4QT_RESTRICT target, const flo
     for (int i = 0; i < end; ++i)
     {
         target[i] = min(max(source[i] / max(alpha[i], EPSILON), 0.0f), 1.0f);
+    }
+}
+
+void PDF4QT_KERNEL_CLASS::unpremultiplyBy(float* PDF4QT_RESTRICT target, const float* PDF4QT_RESTRICT alpha, int count)
+{
+    PDF4QT_CHECK_ROWS(1, target, alpha);
+    const int end = count & ROW_MASK;
+    for (int i = 0; i < end; ++i)
+    {
+        target[i] = min(max(target[i] / max(alpha[i], EPSILON), 0.0f), 1.0f);
     }
 }
 
@@ -1701,6 +1717,7 @@ constinit const PDFGraphicsKernelTable PDF4QT_KERNEL_CLASS::s_table =
     .mix = mix,
     .mixConstant = mixConstant,
     .unpremultiply = unpremultiply,
+    .unpremultiplyBy = unpremultiplyBy,
     // The first row has additive values, the second one tints (see the comment of the blend modes)
     .blend =
     {

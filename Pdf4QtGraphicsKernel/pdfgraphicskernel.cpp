@@ -304,8 +304,21 @@ unsigned int PDFGraphicsKernel::getSupportedSets()
 #endif
 }
 
-void PDFGraphicsKernel::reportBrokenRule(const char* message)
+void PDFGraphicsKernel::reportBrokenRule(Rule rule)
 {
+    const char* message = nullptr;
+    switch (rule)
+    {
+        case Rule::PixelCount:
+            message = "the number of the pixels is not a multiple of 16";
+            break;
+        case Rule::Alignment:
+            message = "a row is not aligned to 64 bytes";
+            break;
+        case Rule::Overlap:
+            message = "a written row overlaps another row";
+            break;
+    }
     std::fprintf(stderr, "Pdf4QtGraphicsKernel: %s\n", message);
     std::fflush(stderr);
     std::abort();
