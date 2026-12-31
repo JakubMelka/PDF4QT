@@ -2805,9 +2805,8 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
     }
 
     {
-        // (9) The own expand animation of a tree view (QTreeViewPrivate::animatedOperation, connected by Qt to the view
-        // itself) is the named exception; another animation without a parent, connected to the retired view, is still
-        // reported - the only findings, after the close and at the deletion
+        // (9) The foreign animation must be reported at both stages. Without Qt6::WidgetsPrivate the
+        // detector cannot identify the view's own expand animation by address, so it must report it too.
         Check check(&fixture);
         QVariantAnimation foreignAnimation;
         foreignAnimation.setObjectName(QStringLiteral("foreignAnimation"));
@@ -2816,14 +2815,16 @@ void AppPagesLifetimeTest::victimCheckSelfTest()
         QVERIFY(check.retire(view, Mode::Retire));
         PagesLifetimeHelper::settle();
         const QStringList findings = findingsOf(check.finish(), QStringLiteral("(9)"));
-        QVERIFY2(findings.size() == 2, qPrintable(findings.join(QLatin1Char('\n'))));
-        for (const QString& finding : findings)
+        const QString text = findings.join(QLatin1Char('\n'));
+        QVERIFY2(findings.size() == (PDF4QT_LIFETIME_TREE_VIEW_PRIVATE ? 2 : 4), qPrintable(text));
+        for (const QString& stage : { QStringLiteral("after the close"), QStringLiteral("at the deletion") })
         {
-            QVERIFY2(finding.contains(QStringLiteral("QVariantAnimation::finished")) && finding.contains(QStringLiteral("foreignAnimation")) &&
-                     finding.contains(QStringLiteral("pdf::PDFLifetimeTestTreeView")), qPrintable(finding));
+            const QStringList atStage = findings.filter(stage).filter(QStringLiteral("QVariantAnimation::finished")).filter(QStringLiteral("pdf::PDFLifetimeTestTreeView"));
+            QVERIFY2(atStage.filter(QStringLiteral("QVariantAnimation 'foreignAnimation'")).size() == 1, qPrintable(text));
+#if !PDF4QT_LIFETIME_TREE_VIEW_PRIVATE
+            QVERIFY2(atStage.filter(QStringLiteral("QVariantAnimation ''")).filter(QStringLiteral("Qt6::WidgetsPrivate")).size() == 1, qPrintable(text));
+#endif
         }
-        QVERIFY2(findings.join(QLatin1Char('\n')).contains(QStringLiteral("after the close")) && findings.join(QLatin1Char('\n')).contains(QStringLiteral("at the deletion")),
-                 qPrintable(findings.join(QLatin1Char('\n'))));
     }
 
     {
