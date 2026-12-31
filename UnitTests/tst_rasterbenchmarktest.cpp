@@ -82,6 +82,10 @@
 #include <optional>
 #include <thread>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -126,7 +130,7 @@ class RasterBenchmarkMemory
 {
 public:
     RasterBenchmarkMemory() :
-        m_begin(getUsedMemory()),
+        m_begin(getMemoryAtBegin()),
         m_peak(m_begin),
         m_thread([this]() { run(); })
     {
@@ -172,6 +176,16 @@ public:
     }
 
 private:
+    /// The allocator of glibc keeps released memory, and a new block taken from it does not make the process larger. So the
+    /// free memory is returned to the system first, otherwise the peak would depend on what was drawn before.
+    static qint64 getMemoryAtBegin()
+    {
+#if defined(__GLIBC__)
+        malloc_trim(0);
+#endif
+        return getUsedMemory();
+    }
+
     void run()
     {
         while (!m_isStopped)
