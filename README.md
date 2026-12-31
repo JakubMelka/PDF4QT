@@ -110,11 +110,60 @@ The executable names are: PDF4QT and PdfTool. Releases before the version 2.0 co
 
 This software can be compiled on both Windows and Linux. A compiler supporting the C++20 standard is needed.
 
-On Windows, you can use Visual Studio 2022 or MinGW.
+On Windows, you can use Visual Studio 2022 or MSYS2 UCRT64 (MinGW-w64 GCC).
 
 On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
-### Compiling from sources
+### MSYS2 UCRT64
+
+Start an [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) and install the 64-bit Windows build tools and libraries.
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,ninja} \
+  mingw-w64-ucrt-x86_64-qt6-{base,tools,svg,speech,translations} \
+  mingw-w64-ucrt-x86_64-{openssl,zlib,freetype,openjpeg2,libjpeg-turbo,libpng,lcms2,clipper2,sqlite3}
+```
+
+Build [Blend2D](https://github.com/blend2d/blend2d) with the same compiler. For example, use the revision pinned in
+[`vcpkg/overlays/general/blend2d/portfile.cmake`](vcpkg/overlays/general/blend2d/portfile.cmake) and install it to a separate directory.
+The example disables the optional JIT to avoid a separate AsmJit build. Run the following from the PDF4QT source directory with Blend2D checked out alongside it.
+
+```bash
+cmake -S ../blend2d -B build-blend2d -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DBLEND2D_NO_JIT=ON -DBLEND2D_STATIC=ON
+cmake --build build-blend2d
+cmake --install build-blend2d --prefix "$PWD/build-blend2d/install"
+cmake -S . -B build-ucrt64 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
+  -DCMAKE_PREFIX_PATH="$PWD/build-blend2d/install" -DCMAKE_BUILD_TYPE=Release \
+  -DPDF4QT_ENABLE_OCR=OFF
+cmake --build build-ucrt64
+ctest --test-dir build-ucrt64 --output-on-failure
+```
+
+Use the UCRT64 build of CMake or pass `-DPDF4QT_UCRT64_ROOT=C:/msys64/ucrt64` for a custom installation.
+Run `build-ucrt64/bin/PDF4QT.exe` in this shell to load the matching runtime DLLs and Qt plugins.
+OCR requires a UCRT64 build of Tesseract and Leptonica. The scanner backend requires WIA 2.0 transfer interfaces
+and WRL. Set `PDF4QT_SCANNER_REQUIRED=ON` to reject a build without scanner support.
+
+#### Cross-compiling from Linux
+
+Install a UCRT-targeting `x86_64-w64-mingw32` GCC toolchain including `windres`. Extract the Windows dependency
+packages into a common prefix and install the UCRT64 build of Blend2D there. Use the same Qt version for the
+host tools (including Linguist Tools) and the target libraries. Configure a fresh build tree with the paths
+to the target prefix and the host Qt installation.
+
+```bash
+cmake -S . -B build-cross-ucrt64 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
+  -DPDF4QT_UCRT64_ROOT=/opt/msys64/ucrt64 -DQT_HOST_PATH=/opt/qt-host \
+  -DCMAKE_BUILD_TYPE=Release -DPDF4QT_ENABLE_OCR=OFF
+cmake --build build-cross-ucrt64 --target Pdf4QtApp PdfTool
+```
+
+The toolchain looks up programs on the host and libraries, headers and package configurations in the target prefix.
+Configuration checks the compiler's UCRT and x86-64 target macros before looking for Qt. Run the resulting binaries
+and tests on Windows with the corresponding UCRT64 runtime dependencies.
+
+### Compiling with vcpkg
 
 1. Install [vcpkg](https://vcpkg.io/en/getting-started.html)
 
@@ -203,7 +252,6 @@ to be able to built Debug build on MS Windows.
 
 ### Tested Compilers - Windows
  - Visual Studio 2022 (Microsoft Visual C++ Compiler 17.1)
- - MinGW 11.2.0
  
 ### Tested Compilers - Linux
  - GCC 13.1.1

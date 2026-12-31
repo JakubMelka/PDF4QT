@@ -62,6 +62,20 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(GNUInstallDirs)
 
+if(PDF4QT_UCRT64_ROOT)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles([[
+        #include <_mingw.h>
+        #if !defined(_UCRT) || !defined(__MINGW64__) || !defined(__x86_64__)
+        #error Expected a 64-bit MinGW-w64 compiler targeting UCRT
+        #endif
+        int main() { return 0; }
+    ]] PDF4QT_HAS_UCRT64)
+    if(NOT PDF4QT_HAS_UCRT64)
+        message(FATAL_ERROR "Use an x86_64 MinGW-w64 compiler built for UCRT and a fresh build directory.")
+    endif()
+endif()
+
 find_package(Qt6 REQUIRED COMPONENTS Core LinguistTools)
 
 if(PDF4QT_BUILD_ONLY_CORE_LIBRARY)
@@ -101,7 +115,25 @@ endif()
 # The scanning of Scan to PDF: the backend of the system, empty = the build cannot scan (the tool says so)
 set(PDF4QT_SCANNER_BACKEND "")
 if(PDF4QT_ENABLE_SCANNER AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
-    if(WIN32)
+    if(MINGW)
+        # Some MinGW-w64 releases provide wia.h but lack the WIA 2.0 transfer API.
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles([[
+            #include <windows.h>
+            #include <sti.h>
+            #include <wia.h>
+            #include <wrl/client.h>
+            int main()
+            {
+                Microsoft::WRL::ComPtr<IWiaTransfer> transfer;
+                static_assert(sizeof(IWiaAppErrorHandler) > 0);
+                return WIA_IPS_DOCUMENT_HANDLING_SELECT;
+            }
+        ]] PDF4QT_HAS_WIA_TRANSFER)
+        if(PDF4QT_HAS_WIA_TRANSFER)
+            set(PDF4QT_SCANNER_BACKEND "WIA")
+        endif()
+    elseif(WIN32)
         set(PDF4QT_SCANNER_BACKEND "WIA")
     elseif(UNIX AND NOT APPLE)
         find_path(SANE_INCLUDE_DIR sane/sane.h)
@@ -110,10 +142,15 @@ if(PDF4QT_ENABLE_SCANNER AND NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         endif()
     endif()
     if(NOT PDF4QT_SCANNER_BACKEND)
-        if(PDF4QT_SCANNER_REQUIRED)
-            message(FATAL_ERROR "The scanning cannot be built (the header sane/sane.h was not found, or the system has no scanning), but PDF4QT_SCANNER_REQUIRED is ON. Install the package libsane-dev or set PDF4QT_SCANNER_REQUIRED=OFF.")
+        if(MINGW)
+            set(PDF4QT_SCANNER_REASON "the Windows SDK lacks WIA 2.0 transfer or WRL support")
+        else()
+            set(PDF4QT_SCANNER_REASON "the header sane/sane.h was not found (package libsane-dev), or the system has no scanning")
         endif()
-        message(WARNING "The scanning of Scan to PDF is not built: the header sane/sane.h was not found (package libsane-dev), or the system has no scanning. Set PDF4QT_ENABLE_SCANNER=OFF to build without it.")
+        if(PDF4QT_SCANNER_REQUIRED)
+            message(FATAL_ERROR "Scan to PDF is required but ${PDF4QT_SCANNER_REASON}.")
+        endif()
+        message(WARNING "Scan to PDF is disabled because ${PDF4QT_SCANNER_REASON}. Set PDF4QT_ENABLE_SCANNER=OFF to build without it.")
     endif()
 elseif(PDF4QT_SCANNER_REQUIRED)
     message(FATAL_ERROR "PDF4QT_SCANNER_REQUIRED is ON, but the scanning is not built (PDF4QT_ENABLE_SCANNER=OFF or PDF4QT_BUILD_ONLY_CORE_LIBRARY=ON).")
@@ -267,8 +304,21 @@ endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrecompiledHeaders.cmake)
 
 if (MINGW)
-    add_compile_options("-Wa,-mbig-obj")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wa,-mbig-obj>")
 endif()
+
+function(pdf4qt_add_windows_manifest target manifest)
+    if(MSVC)
+        target_sources(${target} PRIVATE ${manifest})
+    elseif(MINGW)
+        # windres embeds the manifest before linking. Rebuild the resource when the XML changes.
+        set(PDF4QT_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/${manifest}")
+        set(resource "${CMAKE_CURRENT_BINARY_DIR}/${target}_manifest.rc")
+        configure_file("${PROJECT_SOURCE_DIR}/cmake/WindowsManifest.rc.in" "${resource}" @ONLY)
+        set_property(SOURCE "${resource}" PROPERTY OBJECT_DEPENDS "${PDF4QT_MANIFEST}")
+        target_sources(${target} PRIVATE "${resource}")
+    endif()
+endfunction()
 
 if (UNIX AND NOT APPLE AND CMAKE_COMPILER_IS_GNUCXX)
     set(LINUX_GCC ON)

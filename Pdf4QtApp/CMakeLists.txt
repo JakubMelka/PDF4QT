@@ -38,9 +38,7 @@ if(WIN32)
     configure_file(app.rc.in app.rc @ONLY)
     target_sources(Pdf4QtApp PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
 endif()
-if(MSVC)
-    target_sources(Pdf4QtApp PRIVATE app.manifest)
-endif()
+pdf4qt_add_windows_manifest(Pdf4QtApp app.manifest)
 
 target_link_libraries(Pdf4QtApp PRIVATE Pdf4QtLibApp Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets)
 

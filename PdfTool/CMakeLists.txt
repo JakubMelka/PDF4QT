@@ -59,9 +59,7 @@ add_executable(PdfTool
     pdftoolocr.h
 )
 
-if(MSVC)
-    target_sources(PdfTool PRIVATE PdfTool.manifest)
-endif()
+pdf4qt_add_windows_manifest(PdfTool PdfTool.manifest)
 
 target_link_libraries(PdfTool PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Xml)
 
