@@ -818,6 +818,8 @@ private slots:
     void limits_data();
     void limits();
     void memoryOfMaskLevel();
+    void wrongMatte();
+    void defaultCmyk();
     void depth();
     void depthOfCellsAndMasks();
     void nestedPatterns();
@@ -2264,6 +2266,9 @@ void RasterSceneTest::limits_data()
     limits = PDFRasterSceneLimits();
     limits.maximumMemory = 3 * sizeof(PDFRasterItem);
     QTest::newRow("memory") << limits << QByteArray("1 0 9 9 re f 2 0 9 9 re f 3 0 9 9 re f 4 0 9 9 re f") << QString("1 2") << tooLarge;
+    // Each part of the object needs more than that
+    limits.maximumMemory = 1;
+    QTest::newRow("memory of one object") << limits << QByteArray("1 0 9 9 re f") << QString() << tooLarge;
     limits.maximumMemory = 5000;
     QTest::newRow("memory of an image") << limits << QByteArray("1 0 9 9 re f IMAGE Do 2 0 9 9 re f") << QString("1") << tooLarge;
 
@@ -2293,6 +2298,47 @@ void RasterSceneTest::memoryOfMaskLevel()
     constexpr size_t LEVEL_SIZE = 2 * (10000 + 625);
     QCOMPARE(getImageSize(10 * SIZE), qint64(SIZE + LEVEL_SIZE));
     QCOMPARE(getImageSize(SIZE + LEVEL_SIZE / 2), qint64(SIZE));
+
+    // The level takes the memory of the next object: there is a place for the path without the level only
+    RasterTestPage otherPage;
+    const QByteArray otherMask = otherPage.addImageObject({ 400, 400, 8, "/DeviceGray", std::vector<unsigned int>(160000, 100), QByteArray() });
+    otherPage.add(otherPage.addImage({ 10, 10, 8, "/DeviceGray", std::vector<unsigned int>(100, 0), "/SMask " + otherMask }) + " Do 1 0 9 9 re f");
+    const PDFDocument otherDocument = otherPage.build();
+    PDFRasterSceneLimits limits;
+    limits.maximumMemory = sizeof(PDFDecodedImage) + SIZE + LEVEL_SIZE + sizeof(PDFRasterItem);
+    const RecordedScene recorded = RecordedScene::record(otherDocument, nullptr, limits);
+    QCOMPARE(recorded.errors, QStringList("The page needs too much memory, the rest of it is not painted."));
+    QCOMPARE(recorded.scene->items.size(), size_t(1));
+}
+
+void RasterSceneTest::wrongMatte()
+{
+    // Table 144: /Matte has as many numbers as the color space of the image has components. Another number of them is reported and not used.
+    for (const auto& [matte, isWrong] : { std::pair("[0.5]", false), std::pair("[0.5 0.5]", true) })
+    {
+        RasterTestPage page;
+        const QByteArray mask = page.addImageObject({ 1, 1, 8, "/DeviceGray", { 128 }, QByteArray("/Matte ") + matte });
+        page.add(page.addImage({ 1, 1, 8, "/DeviceGray", { 0 }, "/SMask " + mask }) + " Do");
+        const PDFDocument document = page.build();
+        const RecordedScene recorded = RecordedScene::record(document);
+        QCOMPARE(recorded.errors, isWrong ? QStringList("The matte color of an image does not agree with its color space, it is not used.") : QStringList());
+        QCOMPARE(recorded.scene->items.size(), size_t(1));
+        QCOMPARE(recorded.scene->images.front()->isMatteInvalid(), isWrong);
+    }
+}
+
+void RasterSceneTest::defaultCmyk()
+{
+    // 8.6.5.6, 8.6.5.7: the paint knows that its color was given in DeviceCMYK, also when /DefaultCMYK has replaced the space. The same space by its name is not such a color.
+    RasterTestPage page;
+    page.setResource("ColorSpace", "DefaultCMYK", page.createDeviceN({ "A", "B", "C", "D" }, { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } }));
+    page.add("0 0.8 0 0 k 0 0 9 9 re f /DefaultCMYK cs 0 0.8 0 0 scn 0 0 9 9 re f 0.5 g 0 0 9 9 re f");
+    const PDFDocument document = page.build();
+    const RecordedScene recorded = RecordedScene::record(document);
+    QVERIFY2(recorded.errors.isEmpty(), qPrintable(recorded.errors.join("; ")));
+    QVERIFY(recorded.getItem(0, 0).fill.isDefaultCmyk);
+    QVERIFY(!recorded.getItem(0, 1).fill.isDefaultCmyk);
+    QVERIFY(!recorded.getItem(0, 2).fill.isDefaultCmyk);
 }
 
 void RasterSceneTest::limits()

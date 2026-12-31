@@ -1804,6 +1804,22 @@ void RasterShadingTest::edgeOfMesh()
     QCOMPARE(image.getAlpha(150, 100), 2.0 / 64.0);
     QCOMPARE(image.getAlpha(100, 60), 2.0 / 64.0);
     QCOMPARE(image.getAlpha(100, 160), 62.0 / 64.0);
+
+    // Also an odd number of the columns and rows
+    for (const int count : { 1, 3, 33, 63 })
+    {
+        const double part = count / 64.0;
+        RasterTestMeshData oddMesh(0.0, 1.0 / 128.0);
+        for (const QPointF& point : { QPointF(50.0 + part, 60.0 + part), QPointF(150.0 + part, 60.0 + part), QPointF(50.0 + part, 160.0 + part), QPointF(150.0 + part, 160.0 + part) })
+        {
+            oddMesh.addPoint(point).addColor({ 1.0, 0.0, 0.0 });
+        }
+        const Image oddImage(writeMesh("/ShadingType 5 /VerticesPerRow 2 /ColorSpace /DeviceRGB", oddMesh, 3, false));
+        QCOMPARE(oddImage.getAlpha(50, 100), 1.0 - part);
+        QCOMPARE(oddImage.getAlpha(150, 100), part);
+        QCOMPARE(oddImage.getAlpha(100, 60), 1.0 - part);
+        QCOMPARE(oddImage.getAlpha(100, 160), part);
+    }
 }
 
 void RasterShadingTest::edgeInCenter_data()

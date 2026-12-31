@@ -315,7 +315,7 @@ Facts needed to run them:
 | `ToolKeysSelfTest` | [tool_keys_probe](../UnitTests/tool_keys_probe) | The gate's detection on the marked snippets. |
 | `ScannerNoDialogs` | [scanner_no_dialogs.py](../UnitTests/scanner_no_dialogs.py) | Gate (Python 3): no dialog of the system or of a driver, no TWAIN and no start of a program in `Pdf4QtScanner` and the files of Scan to PDF. |
 | `ScannerNoDialogsSelfTest` | [scanner_no_dialogs_probe](../UnitTests/scanner_no_dialogs_probe) | The gate's detection on the marked snippets. |
-| `MutationRunSelfTest` | [mutation_run.py](../UnitTests/mutation_run.py) | The mutation run itself: which old results are used again, the copies of the functions, the keys. In a tree of MSVC and Ninja also each mutation of a small program as a condition and in a program of its own: the same output, and the recording knows each difference. |
+| `MutationRunSelfTest` | [mutation_run.py](../UnitTests/mutation_run.py) | The mutation run itself: which old results are used again, the copies of the functions, the keys. Only when the variable `PDF4QT_MUTATION_RUN_TREE` of the environment names a build directory of MSVC and Ninja (run it so after a change of the script, two minutes): also each mutation of a small program as a condition and in a program of its own: the same output, and the recording knows each difference. |
 | `UnitTestsAppMcp` | [tst_appmcptest.cpp](../UnitTests/tst_appmcptest.cpp) | MCP in the application: contract, permissions, read tools, catalog bridge. |
 | `UnitTestsAppMcpEdit` | [tst_appmcpedittest.cpp](../UnitTests/tst_appmcpedittest.cpp) | MCP edit tools and their confirmations. |
 | `UnitTestsAppAi` | [tst_appaitest.cpp](../UnitTests/tst_appaitest.cpp) | The page AI. |
